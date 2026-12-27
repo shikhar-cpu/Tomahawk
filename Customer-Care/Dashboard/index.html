@@ -6514,6 +6514,8 @@ window.TMSku = (function () {
       var put = function (html) { delHtml[r.claim_id] = html; var el = document.getElementById('rq-delivered'); if (el && openReqId === r.claim_id) el.innerHTML = html; };
       api('ccDeliveredDate&claim_id=' + encodeURIComponent(r.claim_id)).then(function (res) {
         if (res && res.ok && res.delivered_at) { r.delivered_at = res.delivered_at; put(esc(fmtDay(String(res.delivered_at).slice(0, 10)))); }
+        else if (res && res.ok && res.about)
+          put(esc(fmtDay(res.about)) + (res.about_source === 'delivered' ? '' : '<div class="pay-hint">' + (res.about_source === 'estimate' ? 'estimated by ' + esc(r.platform) : 'estimated from the order date') + '</div>'));
         else if (res && res.ok && res.status === 'Delivered')
           put('<span class="co-ok">&#10003; Delivered</span><div class="pay-hint">date not shared by ' + esc(r.platform || 'the marketplace') + '</div>');
         else put('<span class="muted" title="' + esc((res && (res.reason || res.error)) || '') + '">' +
@@ -6607,7 +6609,7 @@ window.TMSku = (function () {
     return n < 0 ? '' : ' · <b>' + (n === 0 ? 'today' : dayWord(n) + ' ago') + '</b>';
   }
   function deliveredCell(r, cell) {
-    if (isDRN(r)) return cell(isMarketDRN(r) ? 'Delivered (as per customer)' : 'Delivered', esc(r.delivered_at ? fmtDay(String(r.delivered_at).slice(0, 10)) : '—') +
+    if (isDRN(r)) return cell(dlvLabel(r), esc(r.delivered_at ? fmtDay(String(r.delivered_at).slice(0, 10)) : '—') +
       (r.delivered_at ? '<div class="pay-hint">reported ' + drnDaysAfter(r) + ' day(s) after delivery</div>' : ''));
     return cell('Delivered', '<span id="rq-delivered">' + (r.delivered_at ? esc(fmtDay(String(r.delivered_at).slice(0, 10))) : delHtml[r.claim_id] || '<span class="muted">Checking…</span>') + '</span>');
   }
@@ -6821,6 +6823,11 @@ window.TMSku = (function () {
   // Convert to WRN, or Close (No delivery issue found / Refund approved — Admin + Shikhar).
   function isDRN(r) { return /^(TEST-)?DRN-/.test(r.claim_id || ''); }
   // Marketplace delivery issue (17-Nov-2026): Amazon / Flipkart order; delivery date typed by the customer
+  // Amazon / Flipkart delivery date: real, estimated by us, or typed by the customer (old form)
+  function dlvLabel(r) {
+    if (!isMarketDRN(r)) return 'Delivered';
+    return { delivered: 'Delivered', estimate: 'Delivered (estimated by Amazon)', usual: 'Delivered (estimated from order date)' }[r.delivered_source] || 'Delivered (as per customer)';
+  }
   function isMarketDRN(r) { return isDRN(r) && /^(Amazon|Flipkart)$/.test(r.platform || ''); }
   function isFreeReq(r) { return !!r && (r.warranty_status === 'Under warranty' || r.warranty_status === 'Delivery issue'); }
   // Payment link sent, not paid yet (26-Dec-2026) → "Waiting for customer". Once paid (or the link
@@ -7189,7 +7196,7 @@ window.TMSku = (function () {
         cell('Purchase date', r.order_date ? esc(fmtDay(r.order_date)) + agoText(r.order_date) : '—') +
         // Badge only — the end date is just purchase date + 6 months (03-Nov-2026)
         (isDRN(r)
-          ? cell(isMarketDRN(r) ? 'Delivered (as per customer)' : 'Delivered', '<span class="rq-wty ok">' + esc(r.delivered_at ? fmtDay(String(r.delivered_at).slice(0, 10)) : '—') + '</span>' +
+          ? cell(dlvLabel(r), '<span class="rq-wty ok">' + esc(r.delivered_at ? fmtDay(String(r.delivered_at).slice(0, 10)) : '—') + '</span>' +
               (r.delivered_at ? '<div class="pay-hint">reported ' + drnDaysAfter(r) + ' day(s) after delivery</div>' : ''))
           : cell('Warranty', '<span class="rq-wty ' + (under ? 'ok' : 'out') + '">' + (under ? '&#10003; Under warranty' : '&#10007; Out of warranty') + '</span>' + (r.warranty_until ? '<div class="pay-hint">till ' + esc(fmtDay(r.warranty_until)) + '</div>' : ''))) +
         // Delivery date (25-Nov-2026) — website orders looked up live, then saved on the request

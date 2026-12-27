@@ -4348,7 +4348,9 @@ const portalWorker = {
           } catch (e) { /* ignore — the submit check still applies */ }
           return json({ ok: true, format_ok: true, order_id: oc.order_id, platform_detected: oc.platform, open_request: openRequest,
             ...(openRequest ? { open_request_message: 'A request already exists for this order. If it is yours, track it on the Track Your Request page using the mobile number you gave then.' } : {}),
-            ...(await withWebsiteDeliveredAt(env, oc.order_id, await warrantyLookup(env, oc.order_id), isTest)) });
+            // One form (Amazon / Flipkart): delivery date from our data. Asked for by that form only, so the older pages see no change.
+            ...(await withMarketDeliveredAt(env, oc, await withWebsiteDeliveredAt(env, oc.order_id, await warrantyLookup(env, oc.order_id), isTest),
+              isTest, isTest || url.searchParams.get('one_form') === '1')) });
         } catch (e) {
           return json({ ok: false, error: 'Lookup failed — please try again later.' }, 502);
         }
@@ -4506,7 +4508,7 @@ const portalWorker = {
         await ensureServiceRequestCols(env.DB);
         const days = Math.min(365, Math.max(1, parseInt(url.searchParams.get('days') || '90', 10) || 90));
         const rows = (await env.DB.prepare(
-          "SELECT claim_id, created_at, updated_at, order_id, platform, product, name, phone, email, issue_type, description, address, pincode, city, state, warranty_status, order_date, warranty_until, order_skus, file_count, status, case_id, events_json, prev_claim_id, confirmed_sku, confirmed_product, repeat_of, repeat_kind, repeat_delivered_at, request_type, issue_detail, delivered_at, line_id, spare_only, call_tries, call_try_at FROM warranty_claims WHERE created_at > datetime('now', ?) OR COALESCE(status, 'new') NOT IN ('closed','not_covered') ORDER BY created_at DESC LIMIT 500"
+          "SELECT claim_id, created_at, updated_at, order_id, platform, product, name, phone, email, issue_type, description, address, pincode, city, state, warranty_status, order_date, warranty_until, order_skus, file_count, status, case_id, events_json, prev_claim_id, confirmed_sku, confirmed_product, repeat_of, repeat_kind, repeat_delivered_at, request_type, issue_detail, delivered_at, delivered_source, line_id, spare_only, call_tries, call_try_at FROM warranty_claims WHERE created_at > datetime('now', ?) OR COALESCE(status, 'new') NOT IN ('closed','not_covered') ORDER BY created_at DESC LIMIT 500"
         ).bind('-' + days + ' days').all()).results || [];
         // Payment chip for the list (16-Nov-2026): latest advance per step →
         // 'free' (Free service) | 'pending' (a link is out) | 'paid' (all sent links paid)
@@ -11184,6 +11186,8 @@ async function ensureServiceRequestColsOnce(DB) {
                      // Delivery issue requests (17-Nov-2026): request_type 'DRN' (or 'WRN_FROM_DRN' once converted),
                      // line_id = Shopify line item, issue_detail = what's missing / received / damaged, delivered_at = parcel delivered
                      'request_type TEXT', 'line_id TEXT', 'issue_detail TEXT', 'delivered_at TEXT',
+                     // Amazon / Flipkart (27-Dec-2026): delivered | estimate | usual | customer = where delivered_at came from
+                     'delivered_source TEXT',
                      // 1 = closed without pickup → free warranty claim not used (23-Nov-2026)
                      'claim_not_used INTEGER',
                      'is_spare INTEGER',   // 1 = the request is for a spare part bought on its own (no warranty)
@@ -16308,12 +16312,17 @@ async function withWebsiteDeliveredAt(env, orderId, w, test) {
 // Live courier check of one website parcel → { stage, delivered_at } (best effort).
 async function ccDeliveredDate(env, claimId) {
   await ensureServiceRequestCols(env.DB);
-  const r = await env.DB.prepare('SELECT claim_id, platform, order_id, delivered_at FROM warranty_claims WHERE claim_id = ?').bind(claimId).first();
+  const r = await env.DB.prepare('SELECT claim_id, platform, order_id, order_date, delivered_at FROM warranty_claims WHERE claim_id = ?').bind(claimId).first();
   if (!r) return { ok: false, error: 'No such request' };
   if (r.delivered_at) return { ok: true, delivered_at: r.delivered_at, cached: true };
   const num = String(r.order_id || '').replace(/\D/g, '');
   // Amazon / Flipkart / others: Unicommerce mirror — package status, and the date when UC has it
-  if (!/website|shopify/i.test(r.platform || '') || !num || num.length > 6) return ccDeliveredFromUc(env, claimId, r.order_id);
+  if (!/website|shopify/i.test(r.platform || '') || !num || num.length > 6) {
+    const u = await ccDeliveredFromUc(env, claimId, r.order_id);
+    if (u.delivered_at || !/^(amazon|flipkart)$/i.test(r.platform || '') || /RETURN|CANCEL/i.test(u.status || '')) return u;
+    const d = await marketDeliveredOn(env, /flipkart/i.test(r.platform) ? 'Flipkart' : 'Amazon', r.order_id, r.order_date).catch(() => null);
+    return d ? { ...u, about: d.day, about_source: d.source } : u;   // shown as "about", never saved as the real date
+  }
   if (!shopifyConfigured(env)) return { ok: true, delivered_at: null, reason: 'Shopify not configured' };
   const data = await shopifyGql(env, `query($q: String!) { orders(first: 5, query: $q) { nodes {
       name fulfillments(first: 10) { status deliveredAt displayStatus trackingInfo(first: 3) { company number } } } } }`, { q: shopifyNameQuery(num) });
@@ -16502,20 +16511,70 @@ async function drnMarketOrder(env, raw, deliveredOn, test) {
     placed_at: w.order_date || null, window_days: win, needs_contact: true, needs_delivered_on: true, items };
 }
 
+// Delivery date of an Amazon / Flipkart order from our own data (Naimuddin, 27-Dec-2026: never ask the customer).
+//   delivered = real date (Unicommerce for Amazon Flex, Flipkart order file)
+//   estimate  = Amazon's estimated arrival date of the shipment (44 of 50 checked were within 1 day)
+//   usual     = no date anywhere: order date + the usual delivery days
+// A date still ahead counts as today: the customer already has the parcel. → { day: 'YYYY-MM-DD', source } or null
+const MARKET_USUAL_DAYS = 6;
+async function marketDeliveredOn(env, platform, orderId, orderDate) {
+  const base = env.SUPABASE_URL.replace(/\/$/, '') + '/rest/v1/';
+  const get = async path => { try { const x = await fetch(base + path, { headers: supabaseHeaders(env) }); return x.ok ? (await x.json()) || [] : []; } catch (e) { return []; } };
+  const id = String(orderId || '').replace(/[(),"]/g, ''), enc = encodeURIComponent(id);
+  const istDay = v => {
+    const t = /^\d{12,13}$/.test(String(v || '')) ? Number(v) : Date.parse(String(v || ''));
+    return Number.isFinite(t) ? new Date(t + 5.5 * 3600 * 1000).toISOString().slice(0, 10) : '';
+  };
+  const today = istDay(Date.now());
+  const out = (days, source) => {
+    const day = days.filter(Boolean).sort().pop();   // several parcels: the last one
+    return day ? { day: day > today ? today : day, source } : null;
+  };
+  const fromUc = async () => {
+    const o = await get('uc_orders?select=code&or=(display_order_code.eq.' + enc + ',code.eq.' + enc + ')&limit=5');
+    if (!o.length) return null;
+    const p = await get('uc_shipping_packages?select=status,delivered:raw->>delivered&sale_order_code=in.(' + o.map(x => encodeURIComponent(x.code)).join(',') + ')');
+    return out(p.filter(x => x.status === 'DELIVERED').map(x => istDay(x.delivered)), 'delivered');
+  };
+  let d = null;
+  if (platform === 'Flipkart') {
+    d = out((await get('fk_orders?select=d:raw->>order_delivery_date&order_id=eq.' + enc + '&limit=10')).map(x => istDay(x.d)), 'delivered') || await fromUc();
+  } else {
+    const [real, eta] = await Promise.all([fromUc(),
+      get('amz_flex_shipments?select=raw&amazon_order_id=eq.' + enc + '&limit=10')]);
+    d = real || out(eta.map(x => istDay((x.raw || {})['estimated-arrival-date'])), 'estimate');
+  }
+  const od = String(orderDate || '').slice(0, 10);
+  if (!d && /^\d{4}-\d{2}-\d{2}$/.test(od)) d = out([istDay(Date.parse(od + 'T12:00:00Z') + MARKET_USUAL_DAYS * 86400000)], 'usual');
+  if (d && od && d.day < od) d.day = od;
+  return d;
+}
+async function withMarketDeliveredAt(env, oc, w, test, on) {
+  if (!on || !w || !w.found || w.cancelled || !/^(Amazon|Flipkart)$/.test(oc.platform || '')) return w;
+  try {
+    const d = await marketDeliveredOn(env, oc.platform, oc.order_id, w.order_date);
+    if (!d) return w;
+    const ord = await drnMarketOrder(env, oc.order_id, d.day, test);
+    const mine = ((ord.ok && ord.items) || []).filter(x => x.line_id !== 'mp:other');
+    const drn = mine.some(x => x.state === 'open') && !mine.some(x => x.state === 'reported');
+    return { ...w, delivered_at: d.day, delivered_source: d.source, days_since_delivery: istDaysSince(d.day + 'T12:00:00+05:30'), use_delivery_issue: drn };
+  } catch (e) { console.warn('market delivered date', e.message); return w; }
+}
+
 // One form (27-Dec-2026): is this order inside its delivery-issue days? → the same answers as a
 // delivery issue ({ ...b, line_id, issue_type, issue_detail }), or null = normal service request.
-// Same rule as the page had: website by its real delivery date, Amazon / Flipkart by the date the
-// customer gives; an order that already had a delivery issue goes on as a service request.
+// Website by its real delivery date, Amazon / Flipkart by marketDeliveredOn (what the page sends is not used); an order that already had a delivery issue goes on as a service request.
 async function oneFormDelivery(env, b) {
   const test = b.test === true;
   const oc = checkOrderId(String(b.platform || '').trim(), String(b.order_id || '').trim().slice(0, 40));
   if (!oc.ok) return null;
   const product = String(b.product || '').replace(/\s+/g, ' ').trim().slice(0, 120);
-  let ord, sku = '';
+  let ord, sku = '', got = null;
   if (oc.platform === 'Amazon' || oc.platform === 'Flipkart') {
-    if (!b.delivered_on) return null;
-    ord = await drnMarketOrder(env, oc.order_id, String(b.delivered_on).trim().slice(0, 10), test);
-    if (!ord.ok && ord.code === 'bad_date') throw claimErr(ord.error);
+    const w = await warrantyLookup(env, oc.order_id);
+    got = w.found && !w.cancelled ? await marketDeliveredOn(env, oc.platform, oc.order_id, w.order_date) : null;
+    if (!got) return null;
+    ord = await drnMarketOrder(env, oc.order_id, got.day, test);
     if (!ord.ok || !ord.found) return null;
     ord.items = ord.items.filter(x => x.line_id !== 'mp:other');
   } else {
@@ -16536,7 +16595,8 @@ async function oneFormDelivery(env, b) {
     : said === 'Broken / damaged part' ? 'Damaged in transit' : 'Not working on arrival';
   const detail = String(b.issue_detail || '').trim() || (b.wrong_item === true ? 'Wrong product / fewer items received'
     : type === 'Not working on arrival' ? said : String(b.description || '').replace(/\s+/g, ' ').trim().slice(0, 300));
-  return { ...b, request_type: 'DRN', order_id: oc.order_id, line_id: it.line_id, issue_type: type, issue_detail: detail };
+  return { ...b, request_type: 'DRN', order_id: oc.order_id, line_id: it.line_id, issue_type: type, issue_detail: detail,
+    ...(got ? { delivered_on: got.day } : {}), delivered_source: got ? got.source : null };
 }
 
 async function submitDeliveryIssue(env, b, ip, opts) {
@@ -16566,6 +16626,9 @@ async function submitDeliveryIssue(env, b, ip, opts) {
   // One form (27-Dec-2026): a website customer types name + address like everybody else, so there is
   // no mobile / email match — and nothing from the order's own customer details is used or sent.
   const mp = drnMarketplaceOf(f.order_id), oneForm = !!(opts && opts.oneForm), typed = !!mp || oneForm;
+  // Where the marketplace date came from. Trusted only from oneFormDelivery (our own data)
+  const dSrc = mp ? (oneForm && b.delivered_source) || 'customer' : null;
+  const dSay = { delivered: 'as per our records', estimate: 'estimated by Amazon', usual: 'estimated from the order date', customer: 'as per customer' }[dSrc] || '';
   const typedContact = () => {
     const name = clean(b.name, 80), address = clean(b.address, 300), pincode = clean(b.pincode, 6);
     if (name.length < 2) throw claimErr('Please enter your full name.');
@@ -16618,7 +16681,7 @@ async function submitDeliveryIssue(env, b, ip, opts) {
   // Same mobile + same product already open under another order → add it there (23-Dec-2026)
   const same = await srProductTicket(env, f.phone, it.sku, drnKey);
   if (same) return srAddToTicket(env, same, { ...f, product: it.title }, files, { order_id: ord.order_id,
-    info: 'delivered ' + String(it.delivered_at).slice(0, 10) + (mp ? ' as per customer' : ''),
+    info: 'delivered ' + String(it.delivered_at).slice(0, 10) + (mp ? ' ' + dSay : ''),
     address: [p.address, p.city, p.state].filter(Boolean).join(', ') + ' - ' + p.pincode });
   const orderDate = String(ord.placed_at || '').slice(0, 10) || null;
   const until = orderDate ? warrantyFromDate(orderDate).until : null;
@@ -16628,13 +16691,13 @@ async function submitDeliveryIssue(env, b, ip, opts) {
   const claimId = await insertWithSerialId(env.DB, test ? 'TEST-DRN' : 'DRN', 'warranty_claims', 'claim_id', id => env.DB.prepare(
     `INSERT INTO warranty_claims (claim_id, order_id, order_key, platform, product, name, phone, email,
       issue_type, description, address, pincode, city, state, warranty_status, order_date, warranty_until, order_skus, file_count, ip,
-      request_type, line_id, issue_detail, delivered_at)
-    SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+      request_type, line_id, issue_detail, delivered_at, delivered_source)
+    SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
     WHERE NOT EXISTS (SELECT 1 FROM warranty_claims WHERE order_key = ? AND phone = ? AND created_at > datetime('now', '-2 minutes') AND COALESCE(status, 'new') NOT IN ('closed','not_covered'))`).bind(
     id, ord.order_id, drnKey, mp ? mp.platform : 'Website (Shopify)', it.title, name, f.phone, email || null,
     f.issue_type, f.description, p.address, p.pincode, p.city, p.state,
     'Delivery issue', orderDate, until, sku, files.length, ip,
-    'DRN', it.line_id, f.issue_detail || null, it.delivered_at,
+    'DRN', it.line_id, f.issue_detail || null, it.delivered_at, dSrc,
     drnKey, f.phone
   ));
   if (!claimId) {   // sent twice at the same moment — the other one won
@@ -16645,7 +16708,7 @@ async function submitDeliveryIssue(env, b, ip, opts) {
   const mine = await srMarkUpload(env, files, claimId);
   const deliveredDay = String(it.delivered_at).slice(0, 10);
   await srAddEvent(env.DB, claimId, { by: 'customer', kind: 'note',
-    note: 'Delivery issue · ' + f.issue_type + (f.issue_detail ? ' — ' + f.issue_detail : '') + ' · delivered ' + deliveredDay + (mp ? ' as per customer (' + mp.platform + ' order)' : '') + ' (' + it.days_since + ' day(s) before reporting)' + (!mp && DRN_LATE_OK[ord.order_id] ? ' · LATE — ' + DRN_LATE_OK[ord.order_id] : '') }, {});
+    note: 'Delivery issue · ' + f.issue_type + (f.issue_detail ? ' — ' + f.issue_detail : '') + ' · delivered ' + deliveredDay + (mp ? ' ' + dSay + ' (' + mp.platform + ' order)' : '') + ' (' + it.days_since + ' day(s) before reporting)' + (!mp && DRN_LATE_OK[ord.order_id] ? ' · LATE — ' + DRN_LATE_OK[ord.order_id] : '') }, {});
 
   // Team email (photos attached) — same mailbox as service requests
   const v = x => x ? String(x) : '-';
@@ -16653,7 +16716,7 @@ async function submitDeliveryIssue(env, b, ip, opts) {
     'A new DELIVERY ISSUE was reported on the website (within ' + drnWindowDays(mp && mp.platform) + ' days of delivery).', '',
     'Request ID      : ' + claimId,
     'Issue           : ' + f.issue_type + (f.issue_detail ? ' — ' + f.issue_detail : ''),
-    'Delivered       : ' + deliveredDay + ' (' + it.days_since + ' day(s) ago)' + (mp ? ' — as per customer' : ''), '',
+    'Delivered       : ' + deliveredDay + ' (' + it.days_since + ' day(s) ago)' + (mp ? ' — ' + dSay : ''), '',
     ...(mp ? ['Marketplace     : ' + mp.platform + ' order — if it should be returned, close with "Return via marketplace"', ''] : []),
     '— Customer —',
     'Name            : ' + name, 'Mobile          : ' + f.phone, 'Email           : ' + v(email),
