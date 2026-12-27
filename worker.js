@@ -16540,9 +16540,10 @@ async function marketDeliveredOn(env, platform, orderId, orderDate) {
   if (platform === 'Flipkart') {
     d = out((await get('fk_orders?select=d:raw->>order_delivery_date&order_id=eq.' + enc + '&limit=10')).map(x => istDay(x.d)), 'delivered') || await fromUc();
   } else {
-    const [real, eta] = await Promise.all([fromUc(),
-      get('amz_flex_shipments?select=raw&amazon_order_id=eq.' + enc + '&limit=10')]);
-    d = real || out(eta.map(x => istDay((x.raw || {})['estimated-arrival-date'])), 'estimate');
+    const eta = t => get(t + '?select=raw&amazon_order_id=eq.' + enc + '&limit=10');
+    // amz_fba_shipments = all other Amazon warehouses (SK request 309); empty until SK's sync fills it
+    const [real, flex, fba] = await Promise.all([fromUc(), eta('amz_flex_shipments'), eta('amz_fba_shipments')]);
+    d = real || out(flex.concat(fba).map(x => istDay((x.raw || {})['estimated-arrival-date'])), 'estimate');
   }
   const od = String(orderDate || '').slice(0, 10);
   if (!d && /^\d{4}-\d{2}-\d{2}$/.test(od)) d = out([istDay(Date.parse(od + 'T12:00:00Z') + MARKET_USUAL_DAYS * 86400000)], 'usual');
