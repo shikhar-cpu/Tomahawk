@@ -11041,19 +11041,71 @@ async function warrantyLookup(env, orderId) {
   const today = new Date(Date.UTC(todayIst.getUTCFullYear(), todayIst.getUTCMonth(), todayIst.getUTCDate()));
   const daysLeft = Math.round((until - today) / 86400000);
   const cancelled = /cancel/i.test(r.status || '');
+  const list = (await realOrderItems(env, orderId, r)).map(it => ({ ...it, is_spare: srIsSpare(it) }));
+  const spareOnly = list.length > 0 && list.every(it => it.is_spare);   // nothing on this order has a warranty
   return {
     found: true,
     platform: r.platform,
     order_date: r.order_date,
-    warranty_until: until.toISOString().slice(0, 10),
-    under_warranty: !cancelled && daysLeft >= 0,
-    days_left: daysLeft,
+    warranty_until: spareOnly ? r.order_date : until.toISOString().slice(0, 10),
+    under_warranty: !cancelled && !spareOnly && daysLeft >= 0,
+    days_left: spareOnly ? 0 : daysLeft,
     cancelled,
-    items: (r.items || []).map(it => ({
+    ...(spareOnly ? { spare_only: true } : {}),
+    items: list.map(it => ({
       sku: it.sku, qty: it.qty,
-      name: it.name && it.name !== it.sku ? it.name : null
+      name: it.name && it.name !== it.sku ? it.name : null,
+      is_spare: it.is_spare, ...(it.photo ? { photo: it.photo } : {})
     }))
   };
+}
+
+// Unicommerce links spare parts (and listings it does not know) to placeholder SKUs such as
+// RECO-DUMMY. The customer must see the part they bought (Naimuddin, 27-Dec-2026): the real SKU is
+// on the order line (seller_sku), the name and photo come from the website order. Never fails the lookup.
+const PLACEHOLDER_SKU = /^(reco-dummy|unlinked-)/i;
+// Spare parts bought on their own have no warranty (Naimuddin, 27-Dec-2026). Batteries and chargers
+// are not in this list: the website promises 6 months on them.
+const SPARE_SKU = /^(spr[_-]|spare[-_ ]|cutting-wheel|grinding-wheel|dc-wheel|gcs-bar|bmc-box|jump-starter-cable|pm4-hex-rod|t-7020-rod|tspb-rod)|leaf[- ]picker[-_ ]blade|magnetic[- ]bracket/i;
+function srIsSpare(it) {
+  const t = String(it.sku || '') + ' ' + String(it.name || '');
+  if (/^(tba|tpba|tllb|cha)-?\d|batter(y|ies)|charger|replacement unit/i.test(t)) return false;
+  return it.web_part === true || SPARE_SKU.test(String(it.sku || ''));
+}
+// Team notes in free-replacement lines are not for the customer: "Chain 4 - FREE replacement (warranty)" → "Chain 4"
+function spareName(t) {
+  return String(t || '').replace(/^\s*tomahawk\s+/i, '').replace(/\s+-+\s*(free replacement|missing from).*$/i, '')
+    .replace(/\s*[-\u2013\u2014]\s*\u20b9\s*[\d,.]+/g, '').replace(/\s*\([^)]*\b(FOC|ticket|warranty|as per photo)\b[^)]*\)/ig, '').replace(/\s+/g, ' ').trim().slice(0, 120).trim();
+}
+async function realOrderItems(env, orderId, r) {
+  const items = r.items || [];
+  if (!items.some(it => PLACEHOLDER_SKU.test(it.sku || ''))) return items;
+  const out = items.filter(it => !PLACEHOLDER_SKU.test(it.sku || '')).map(it => ({ ...it }));
+  const add = x => { const had = out.find(o => o.sku === x.sku); if (had) had.qty = (Number(had.qty) || 0) + x.qty; else out.push(x); };
+  try {
+    const base = env.SUPABASE_URL.replace(/\/$/, '') + '/rest/v1/';
+    const get = async path => { const x = await fetch(base + path, { headers: supabaseHeaders(env) }); if (!x.ok) throw new Error('Supabase ' + x.status); return (await x.json()) || []; };
+    const enc = encodeURIComponent(normOrderId(orderId).replace(/[(),"]/g, ''));
+    const o = (await get('uc_orders?select=code&or=(display_order_code.eq.' + enc + ',code.eq.' + enc + ')&order=order_created&limit=1'))[0];
+    if (!o) throw new Error('order not in uc_orders');
+    const code = encodeURIComponent(o.code), web = r.platform === 'Shopify';
+    const [lines, shop] = await Promise.all([
+      get('uc_order_items?select=sku,seller_sku,status_code&sale_order_code=eq.' + code),
+      web && /^\d+$/.test(o.code) ? get('shopify_order_items?select=sku,title,variant_id&order_id=eq.' + code) : []
+    ]);
+    const vids = [...new Set(shop.map(x => x.variant_id).filter(Boolean))];
+    const pics = vids.length ? await get('shopify_products?select=variant_id,main_image_url&variant_id=in.(' + vids.join(',') + ')').catch(() => []) : [];
+    lines.filter(l => PLACEHOLDER_SKU.test(l.sku || '') && l.status_code !== 'CANCELLED').forEach(l => {
+      const real = String(l.seller_sku || '').trim();
+      const s = real && shop.find(x => x.sku === real || String(x.title || '').trim() === real);
+      const name = web ? spareName((s && s.title) || real) || 'Spare part' : null;
+      const pic = s && pics.find(p => p.variant_id === s.variant_id);
+      // free-text lines have no SKU: the cleaned name stands in for it (no commas, order_skus is a comma list)
+      add({ sku: /^[\w.+/-]+$/.test(real) ? real : (name || real || 'Spare part').replace(/\s*,\s*/g, ' '), qty: 1, name, web_part: web, photo: (pic && pic.main_image_url) || null });
+    });
+  } catch (e) { console.warn('realOrderItems', e.message); }
+  if (!out.length) out.push({ sku: 'Spare part', qty: 1, name: 'Spare part', web_part: true });
+  return out;
 }
 
 // ── Warranty claims ───────────────────────────────────────────────
@@ -11134,6 +11186,7 @@ async function ensureServiceRequestColsOnce(DB) {
                      'request_type TEXT', 'line_id TEXT', 'issue_detail TEXT', 'delivered_at TEXT',
                      // 1 = closed without pickup → free warranty claim not used (23-Nov-2026)
                      'claim_not_used INTEGER',
+                     'is_spare INTEGER',   // 1 = the request is for a spare part bought on its own (no warranty)
                      // 1 = "Send spare part" (10-Dec-2026): out of warranty, the customer repairs it
                      // themselves — we only sell + ship the part (one advance: part(s) + delivery), no pickup
                      'spare_only INTEGER',
@@ -14097,7 +14150,7 @@ async function srEarlierClaim(DB, orderKey, row) {
   try { rep = await srLastDelivery(DB, orderKey); } catch (e) { console.error('earlier-claim (delivery) check failed:', e.message); }
   if (rep && rep.ref) return { ref: rep.ref };
   const prev = await DB.prepare(
-    "SELECT claim_id, created_at FROM warranty_claims WHERE order_key = ? AND claim_id <> ? AND COALESCE(prev_claim_id, '') <> ? AND COALESCE(request_type, '') <> 'DRN' AND COALESCE(claim_not_used, 0) = 0 AND NOT (COALESCE(case_id, '') = '' AND close_reason IN ('Solved without pickup', 'Customer not responding', 'Customer doesn''t want the service', 'Duplicate request')) AND (claim_id LIKE 'WRN-%' OR warranty_status = 'Under warranty') ORDER BY created_at DESC LIMIT 1"
+    "SELECT claim_id, created_at FROM warranty_claims WHERE order_key = ? AND claim_id <> ? AND COALESCE(prev_claim_id, '') <> ? AND COALESCE(request_type, '') <> 'DRN' AND COALESCE(claim_not_used, 0) = 0 AND COALESCE(is_spare, 0) = 0 AND NOT (COALESCE(case_id, '') = '' AND close_reason IN ('Solved without pickup', 'Customer not responding', 'Customer doesn''t want the service', 'Duplicate request')) AND (claim_id LIKE 'WRN-%' OR warranty_status = 'Under warranty') ORDER BY created_at DESC LIMIT 1"
   ).bind(orderKey, row.claim_id, row.claim_id).first();
   return prev ? { ref: prev.claim_id } : null;
 }
@@ -15976,11 +16029,14 @@ async function submitWarrantyClaim(env, b, ip, opts) {
   // Only delivered products (21-Dec-2026) — same check as the page, so it can't be skipped
   w = await withWebsiteDeliveredAt(env, f.order_id, w, test);
   if (w.can_request === false) throw claimErr(w.use_delivery_issue ? USE_DELIVERY_ISSUE_MSG : NOT_DELIVERED_MSG);
+  // Spare part bought on its own: no warranty, also when a machine on the same order has one
+  const pickedSku = w.found ? srPickSku(w.items, f.product) : '';
+  const spare = w.found && !w.cancelled && (!!w.spare_only || (w.items || []).some(it => it.is_spare && it.sku === pickedSku));
   let warrantyStatus = !w.found ? 'Order not verified' : w.cancelled ? 'Order cancelled'
-    : w.under_warranty ? 'Under warranty' : 'Out of warranty';
+    : w.under_warranty && !spare ? 'Under warranty' : 'Out of warranty';
   // Same mobile + same product already open under another order → add it there (23-Dec-2026)
   if (w.found) {
-    const same = await srProductTicket(env, f.phone, srPickSku(w.items, f.product), orderKey);
+    const same = await srProductTicket(env, f.phone, pickedSku, orderKey);
     if (same) return srAddToTicket(env, same, f, files, { order_id: f.order_id,
       info: 'bought ' + w.order_date + ', ' + warrantyStatus.toLowerCase(),
       address: [f.address, f.city, f.state].filter(Boolean).join(', ') + ' - ' + f.pincode });
@@ -15996,11 +16052,12 @@ async function submitWarrantyClaim(env, b, ip, opts) {
   if (!repeat) {
     try {
       const prev = await env.DB.prepare(
-        "SELECT claim_id, created_at FROM warranty_claims WHERE order_key = ? AND COALESCE(request_type, '') <> 'DRN' AND COALESCE(claim_not_used, 0) = 0 AND NOT (COALESCE(case_id, '') = '' AND close_reason IN ('Solved without pickup', 'Customer not responding', 'Customer doesn''t want the service', 'Duplicate request')) AND (claim_id LIKE 'WRN-%' OR warranty_status = 'Under warranty') ORDER BY created_at DESC LIMIT 1"
+        "SELECT claim_id, created_at FROM warranty_claims WHERE order_key = ? AND COALESCE(request_type, '') <> 'DRN' AND COALESCE(claim_not_used, 0) = 0 AND COALESCE(is_spare, 0) = 0 AND NOT (COALESCE(case_id, '') = '' AND close_reason IN ('Solved without pickup', 'Customer not responding', 'Customer doesn''t want the service', 'Duplicate request')) AND (claim_id LIKE 'WRN-%' OR warranty_status = 'Under warranty') ORDER BY created_at DESC LIMIT 1"
       ).bind(orderKey).first();
       if (prev) repeat = { ref: prev.claim_id, at: String(prev.created_at || ''), ms: Date.now() };
     } catch (e) { console.error('earlier-claim check failed:', e.message); }
   }
+  if (spare) repeat = null;   // never had a free claim to use up
   if (repeat) {
     repeat.kind = 'used';
     warrantyStatus = 'Out of warranty';
@@ -16037,7 +16094,7 @@ async function submitWarrantyClaim(env, b, ip, opts) {
   const text = [
     'A new service request was submitted on the website.', '',
     'Claim ID        : ' + claimId,
-    'Warranty status : ' + warrantyStatus + (w.found ? ' (ordered ' + w.order_date + ', valid until ' + w.warranty_until + ')' : ''),
+    'Warranty status : ' + warrantyStatus + (spare ? ' (spare part, no warranty; ordered ' + w.order_date + ')' : w.found ? ' (ordered ' + w.order_date + ', valid until ' + w.warranty_until + ')' : ''),
     'Charges agreed  : ' + (chargesConsent ? 'Yes (ticked on website)' : 'No'),
     '', '— Customer —',
     'Name            : ' + f.name,
@@ -16062,6 +16119,12 @@ async function submitWarrantyClaim(env, b, ip, opts) {
     text, attachments: files.map((x, i) => ({ ...x, filename: claimId + '_' + (i + 1) + '_' + x.filename }))
   });
   await env.DB.prepare("UPDATE warranty_claims SET emailed_at = datetime('now') WHERE claim_id = ?").bind(claimId).run();
+  if (spare) {
+    try {
+      await env.DB.prepare('UPDATE warranty_claims SET is_spare = 1 WHERE claim_id = ?').bind(claimId).run();
+      await srAddEvent(env.DB, claimId, { by: 'system', kind: 'note', note: 'Spare part bought on its own: no warranty. The machine keeps its own warranty.' }, {});
+    } catch (e) { console.error('spare mark failed:', e.message); }
+  }
   if (repeat) {
     try {
       await env.DB.prepare('UPDATE warranty_claims SET repeat_of = ?, repeat_kind = ?, repeat_delivered_at = ? WHERE claim_id = ?')
@@ -16465,7 +16528,7 @@ async function oneFormDelivery(env, b) {
   const open = ord.items.filter(x => x.state === 'open');
   if (!open.length) return null;
   const same = (x, y) => !!x && !!y && String(x).replace(/\s+/g, ' ').trim().slice(0, 120).trim().toLowerCase() === String(y).toLowerCase();
-  const it = open.find(x => same(x.title, product) || same(x.sku, product)) || open.find(x => same(x.sku, sku)) || open[0];
+  const it = open.find(x => same(x.title, product) || same(x.sku, product) || same(spareName(x.title), product)) || open.find(x => same(x.sku, sku)) || open[0];
   const said = String(b.issue_type || '').trim();
   const type = b.wrong_item === true ? 'Wrong product' : said === 'Missing part / accessory' ? said
     : said === 'Broken / damaged part' ? 'Damaged in transit' : 'Not working on arrival';
