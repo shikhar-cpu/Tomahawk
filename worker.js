@@ -15922,6 +15922,12 @@ async function ccSecondOutward(DB, o, user) {
 async function submitWarrantyClaim(env, b, ip, opts) {
   // Delivery issue (DRN-, 17-Nov-2026) — its own rules, same table. See submitDeliveryIssue.
   if (String(b.request_type || '').toUpperCase() === 'DRN') return submitDeliveryIssue(env, b, ip, opts);
+  // One form for every customer (27-Dec-2026): the page sends one_form: true and never says which
+  // type it is. A new delivery is saved as a delivery issue here, everything else goes on below.
+  if (b.one_form === true) {
+    const d = await oneFormDelivery(env, b);
+    if (d) return submitDeliveryIssue(env, d, ip, { ...(opts || {}), oneForm: true });
+  }
   const silent = !!(opts && opts.silent);   // staff route ccCaseAddSilent only: no customer WhatsApp / email
   const test = b.test === true;             // hidden test page → TEST- ID
   const clean = (v, max) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, max);
@@ -16305,11 +16311,11 @@ async function drnParcelDelivered(env, company, awb) {
 // Find the Shopify order (order no. + mobile OR email must match) and work out,
 // item by item, whether it can be reported. Never trusts the browser: the
 // submit runs this again. Same "not found" answer for no order / wrong contact.
-async function drnOrder(env, orderRaw, phoneRaw, emailRaw, test) {
+async function drnOrder(env, orderRaw, phoneRaw, emailRaw, test, oneForm) {   // oneForm: our own call at submit, nothing goes back to the page
   const num = String(orderRaw || '').replace(/\D/g, '');
   const phone = normPhone(phoneRaw);
   const email = String(emailRaw || '').trim().toLowerCase();
-  if (!num || num.length > 10 || (!phone && !validEmail(email)))
+  if (!num || num.length > 10 || (!oneForm && !phone && !validEmail(email)))
     return { ok: false, code: 'bad_input', error: 'Enter your order number and the mobile number or email used on the order.' };
   if (!shopifyConfigured(env)) return { ok: false, code: 'not_configured', error: "This isn't available right now — please chat with us on WhatsApp " + SR_HELP_WHATSAPP + '.' };
   const data = await shopifyGql(env, `query($q: String!) {
@@ -16329,7 +16335,7 @@ async function drnOrder(env, orderRaw, phoneRaw, emailRaw, test) {
   const phones = [o.phone, o.shippingAddress && o.shippingAddress.phone, o.billingAddress && o.billingAddress.phone].map(normPhone).filter(Boolean);
   const byPhone = !!phone && phones.includes(phone);
   const byEmail = !!email && String(o.email || '').toLowerCase() === email;
-  if (!byPhone && !byEmail) return notFound;
+  if (!byPhone && !byEmail && !oneForm) return notFound;
   if (o.cancelledAt) return { ok: false, code: 'cancelled', error: 'This order was cancelled, so there is nothing to report here.' };
 
   // Parcels → delivered time (live courier scan first, Shopify's own as fallback)
@@ -16431,6 +16437,43 @@ async function drnMarketOrder(env, raw, deliveredOn, test) {
     placed_at: w.order_date || null, window_days: win, needs_contact: true, needs_delivered_on: true, items };
 }
 
+// One form (27-Dec-2026): is this order inside its delivery-issue days? → the same answers as a
+// delivery issue ({ ...b, line_id, issue_type, issue_detail }), or null = normal service request.
+// Same rule as the page had: website by its real delivery date, Amazon / Flipkart by the date the
+// customer gives; an order that already had a delivery issue goes on as a service request.
+async function oneFormDelivery(env, b) {
+  const test = b.test === true;
+  const oc = checkOrderId(String(b.platform || '').trim(), String(b.order_id || '').trim().slice(0, 40));
+  if (!oc.ok) return null;
+  const product = String(b.product || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  let ord, sku = '';
+  if (oc.platform === 'Amazon' || oc.platform === 'Flipkart') {
+    if (!b.delivered_on) return null;
+    ord = await drnMarketOrder(env, oc.order_id, String(b.delivered_on).trim().slice(0, 10), test);
+    if (!ord.ok && ord.code === 'bad_date') throw claimErr(ord.error);
+    if (!ord.ok || !ord.found) return null;
+    ord.items = ord.items.filter(x => x.line_id !== 'mp:other');
+  } else {
+    if (oc.platform !== 'Website (Shopify)') return null;
+    const w = await withWebsiteDeliveredAt(env, oc.order_id, await warrantyLookup(env, oc.order_id), test);
+    if (!w.use_delivery_issue) return null;
+    sku = srPickSku(w.items, product);
+    ord = await drnOrder(env, oc.order_id, '', '', test, true);
+    if (!ord.ok) return null;
+  }
+  if (ord.items.some(x => x.state === 'reported')) return null;
+  const open = ord.items.filter(x => x.state === 'open');
+  if (!open.length) return null;
+  const same = (x, y) => !!x && !!y && String(x).replace(/\s+/g, ' ').trim().slice(0, 120).trim().toLowerCase() === String(y).toLowerCase();
+  const it = open.find(x => same(x.title, product) || same(x.sku, product)) || open.find(x => same(x.sku, sku)) || open[0];
+  const said = String(b.issue_type || '').trim();
+  const type = b.wrong_item === true ? 'Wrong product' : said === 'Missing part / accessory' ? said
+    : said === 'Broken / damaged part' ? 'Damaged in transit' : 'Not working on arrival';
+  const detail = String(b.issue_detail || '').trim() || (b.wrong_item === true ? 'Wrong product / fewer items received'
+    : type === 'Not working on arrival' ? said : String(b.description || '').replace(/\s+/g, ' ').trim().slice(0, 300));
+  return { ...b, request_type: 'DRN', order_id: oc.order_id, line_id: it.line_id, issue_type: type, issue_detail: detail };
+}
+
 async function submitDeliveryIssue(env, b, ip, opts) {
   const silent = !!(opts && opts.silent);   // staff route ccCaseAddSilent only: no customer WhatsApp / email
   const test = b.test === true;             // hidden test page → TEST- ID
@@ -16455,18 +16498,23 @@ async function submitDeliveryIssue(env, b, ip, opts) {
 
   // Order + item checked again on our side (lookup_phone / lookup_email = what was typed on step 1).
   // Marketplace orders: delivery date + contact / address typed by the customer.
-  const mp = drnMarketplaceOf(f.order_id);
+  // One form (27-Dec-2026): a website customer types name + address like everybody else, so there is
+  // no mobile / email match — and nothing from the order's own customer details is used or sent.
+  const mp = drnMarketplaceOf(f.order_id), oneForm = !!(opts && opts.oneForm), typed = !!mp || oneForm;
+  const typedContact = () => {
+    const name = clean(b.name, 80), address = clean(b.address, 300), pincode = clean(b.pincode, 6);
+    if (name.length < 2) throw claimErr('Please enter your full name.');
+    if (address.length < 10) throw claimErr('Please enter your full address.');
+    if (!/^[1-9]\d{5}$/.test(pincode)) throw claimErr('Please enter a valid 6-digit pincode.');
+    return { name, email: f.email, address, pincode, city: clean(b.city, 60), state: clean(b.state, 60) };
+  };
   let ord;
   if (mp) {
     const dd = drnCheckDeliveredOn(clean(b.delivered_on, 10));
     if (dd.error) throw claimErr(dd.error);
     ord = await drnMarketOrder(env, f.order_id, clean(b.delivered_on, 10), test);
     if (!ord.ok) throw claimErr(ord.error);
-    const name = clean(b.name, 80), address = clean(b.address, 300), pincode = clean(b.pincode, 6);
-    if (name.length < 2) throw claimErr('Please enter your full name.');
-    if (address.length < 10) throw claimErr('Please enter your full address.');
-    if (!/^[1-9]\d{5}$/.test(pincode)) throw claimErr('Please enter a valid 6-digit pincode.');
-    ord._private = { name, email: f.email, address, pincode, city: clean(b.city, 60), state: clean(b.state, 60) };
+    ord._private = typedContact();
     const other = ord.items.find(x => x.line_id === 'mp:other');
     if (other && f.line_id === 'mp:other') {
       const prod = clean(b.product, 120);
@@ -16474,15 +16522,16 @@ async function submitDeliveryIssue(env, b, ip, opts) {
       other.title = prod;
     }
   } else {
-    ord = await drnOrder(env, f.order_id, b.lookup_phone || f.phone, b.lookup_email || f.email, test);
+    ord = await drnOrder(env, f.order_id, b.lookup_phone || f.phone, b.lookup_email || f.email, test, oneForm);
     if (!ord.ok) throw claimErr(ord.error);
+    if (oneForm) ord._private = typedContact();
   }
   const it = ord.items.find(x => x.line_id === f.line_id);
   if (!it) throw claimErr('That item is not on this order.');
   await ensureServiceRequestCols(env.DB);
   const drnKey = srOrderKey(ord.order_id, test), drnPlat = mp ? mp.platform : 'Website (Shopify)';
-  // One open request per order, any type (21-Dec-2026). Website orders were matched by mobile / email above.
-  const open = await srTicketFor(env.DB, drnKey, f.phone, drnPlat, !mp);
+  // One open request per order, any type (21-Dec-2026). Website orders were matched by mobile / email above (not in the one form).
+  const open = await srTicketFor(env.DB, drnKey, f.phone, drnPlat, !typed);
   if (it.state === 'reported' && !open) {
     const ex = await env.DB.prepare('SELECT claim_id, phone FROM warranty_claims WHERE claim_id = ?').bind(it.drn).first();
     if (ex && ex.phone === f.phone) return { ok: true, existing: true, claim_id: it.drn };
@@ -16524,7 +16573,7 @@ async function submitDeliveryIssue(env, b, ip, opts) {
     drnKey, f.phone
   ));
   if (!claimId) {   // sent twice at the same moment — the other one won
-    const twin = await srTicketFor(env.DB, drnKey, f.phone, drnPlat, !mp);
+    const twin = await srTicketFor(env.DB, drnKey, f.phone, drnPlat, !typed);
     if (twin) return srAddToTicket(env, twin, { ...f, product: it.title }, files);
     throw claimErr('Please try again in a minute.');
   }
