@@ -16569,7 +16569,8 @@ async function withItemPhotos(env, items) {
   const inList = a => 'in.(' + a.map(v => encodeURIComponent('"' + String(v).replace(/["\\]/g, '') + '"')).join(',') + ')';
   const url = u => {
     u = String(u || '');
-    if (/^https:\/\/cdn\.shopify\.com\//.test(u)) return u + (u.includes('?') ? '&' : '?') + 'width=400';
+    u = u.replace(/^https:\/\/cdn\.shopify\.com\/s\/files\/1\/0571\/1806\/4848\/files\//, 'https://tomahawk.tools/cdn/shop/files/');
+    if (/^https:\/\/(cdn\.shopify\.com|tomahawk\.tools\/cdn)\//.test(u)) return u + (u.includes('?') ? '&' : '?') + 'width=400';
     if (/^https:\/\/team\.tomahawk\.tools\/img\/products\//.test(u)) return u;
     if (/^https:\/\/m\.media-amazon\.com\//.test(u)) return u.replace(/(\._[^/]*_)?\.(jpe?g|png)$/i, '._SX400_.$2');
     return '';
