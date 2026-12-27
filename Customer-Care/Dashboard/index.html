@@ -3466,7 +3466,7 @@ window.TMSku = (function () {
     var inTile = cases.filter(tileTest(tileFilter));
     colBase.case = inTile; markColFilters('case');
     var rows = inTile.filter(function (c) {
-      return colPass('case', c) && (!q || c.search.indexOf(q) !== -1);
+      return colPass('case', c) && (!q || (c.search + (autoFoc(caseRequest(c)) ? ' auto free part' : '')).indexOf(q) !== -1);
     });
     // Needs attention = a work queue: grouped (Delivered → Arriving → Call → Escalation),
     // shown in full with group headers instead of 10-row pages.
@@ -6859,9 +6859,8 @@ window.TMSku = (function () {
     { key: 'warranty', label: 'Warranty requests', test: function (r) { return isToReview(r) && !isSRN(r) && !isDRN(r); } },
     { key: 'rebook', label: 'Pickup cancelled', test: function (r) { return r.status === 'approved' && pickupCancelled(r); } },
     { key: 'waiting', label: 'Waiting for customer', test: function (r) { return ['waiting_customer', 'tip_sent', 'quote_sent'].indexOf(r.status) !== -1 || isAwaitingPay(r); } },
-    { key: 'done', label: 'Closed', test: function (r) { return !isBooked(r) && (r.status === 'closed' || r.status === 'not_covered'); } },
-    // SK 23 Dec 2026: "need portal to see the automated focs triggered" — free parts the self-help robot booked
-    { key: 'auto', label: 'Auto free parts', test: function (r) { return (r.events || []).some(function (e) { return /^selfhelp/.test(e.by || '') && e.kind === 'approve'; }); } }
+    { key: 'done', label: 'Closed', test: function (r) { return !isBooked(r) && (r.status === 'closed' || r.status === 'not_covered'); } }
+    // Free parts the self-help robot booked are normal cases (27-Dec-2026): Going out / Open cases, with the "Auto free part" tag
   ];
   function reqTest(key) { return REQ_FILTERS.filter(function (f) { return f.key === key; })[0].test; }
   // Pick the opening tab: NV first, then Service, then Warranty (falls back to Warranty if all empty).
@@ -7068,8 +7067,11 @@ window.TMSku = (function () {
     if (/\[SAFETY\s*:/i.test(r.description || '') || on === 'Overheating / burning smell') return 'Smoke or spark';
     return on === 'Other' ? 'Other issue' : '';
   }
+  // Free part booked by the self-help robot, no work for the team here (27-Dec-2026)
+  function autoFoc(r) { return !!r && !!r.case_id && (r.events || []).some(function (e) { return /^selfhelp/.test(e.by || '') && e.kind === 'approve'; }); }
   // Free battery / charger the form asked for (27-Dec-2026): booked by itself, or why it was not
   function focChip(r) {
+    if (autoFoc(r)) return ' <span class="badge b-green" title="Free part booked by itself, from the customer\u2019s form">Auto free part</span>';
     if (!r || !r.foc_state || r.case_id || ['closed', 'not_covered'].indexOf(r.status) !== -1) return '';
     var part = r.foc_part === 'charger' ? 'charger' : 'battery', late = false;
     if (r.foc_state === 'ready' && !/^TEST-/.test(r.claim_id || '')) {
@@ -8802,7 +8804,7 @@ window.TMSku = (function () {
     });
     cases.forEach(function (c) {
       var r = caseRequest(c);
-      var hay = gsNorm(c.search + ' ' + (r ? [r.claim_id, r.prev_claim_id, r.email, r.order_id].join(' ') : ''));
+      var hay = gsNorm(c.search + (autoFoc(r) ? ' auto free part ' : ' ') + (r ? [r.claim_id, r.prev_claim_id, r.email, r.order_id].join(' ') : ''));
       if (!gsMatch(hay, words)) return;
       out.push({ kind: 'case', id: c.id, title: c.caseNo, name: c.customer, sub: [c.type, c.product].filter(Boolean).join(' · '),
         badge: [c.st ? c.st.label : '', c.st && c.st.tone === 'closed' ? 'b-gray' : 'b-blue'], at: c.created || '' });
