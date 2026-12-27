@@ -11380,7 +11380,7 @@ async function claimUploadUrls(env, b, ip) {
   if (!env.SUPABASE_URL || !env.SUPABASE_SECRET_KEY) throw new Error('storage not set up');
   const list = Array.isArray(b.files) ? b.files : [];
   if (!list.length) throw claimErr('Please add at least one photo.');
-  if (list.length > 4) throw claimErr('Up to 3 photos and 1 video, please.');
+  if (list.length > 5) throw claimErr('Up to 3 photos and 1 video, please.');   // 3 photos + video + invoice photo
   const uploadId = randomHex(16);
   const files = list.map((x, i) => {
     const name = String((x && x.name) || ('file' + (i + 1))).slice(0, 80);
@@ -11415,7 +11415,7 @@ function srCheckUploadSize(mime, size) {
 // Files of a submit, from either way: base64 inside the form, or already in storage (upload_id).
 // → { files } or { done } when this upload already became a request ("Try again" after a drop).
 async function srSubmitFiles(env, b) {
-  const list = (Array.isArray(b.files) ? b.files : []).slice(0, 4);
+  const list = (Array.isArray(b.files) ? b.files : []).slice(0, 5);
   if (!b.upload_id) {
     return { files: list.map((x, i) => ({
       mime: srMimeOf(x.type, x.name), base64: String(x.data || ''), filename: String(x.name || ('file' + (i + 1))).slice(0, 80)
@@ -16099,7 +16099,8 @@ async function submitWarrantyClaim(env, b, ip, opts) {
   const photos = files.filter(x => x.mime.startsWith('image/'));
   // Hidden test page (test: true): photos and video are optional, so many cases can be tried quickly (27-Dec-2026)
   if (!photos.length && !test) throw claimErr('Please add at least one photo of the product / issue.');
-  if (photos.length > 3 || files.length - photos.length > 1) throw claimErr('Up to 3 photos and 1 video, please.');
+  // One form: the invoice photo (order not found) comes on top of the 3 photos (27-Dec-2026)
+  if (photos.length > (b.one_form === true ? 4 : 3) || files.length - photos.length > 1) throw claimErr('Up to 3 photos and 1 video, please.');
   // Product video is required (30-Oct-2026, matches the live website form) — except for missing parts.
   if (files.length === photos.length && !test && f.issue_type !== 'Missing part / accessory') throw claimErr('Please add a short video showing the problem.');
   if (files.reduce((n, x) => n + x.base64.length, 0) > CLAIM_MAX_BYTES) throw claimErr('Files are too large — please use a shorter video or fewer photos.');
