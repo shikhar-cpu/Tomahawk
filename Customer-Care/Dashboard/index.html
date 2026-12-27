@@ -6421,7 +6421,7 @@ window.TMSku = (function () {
     if (c && c.product && key36(known).indexOf(key36(c.product)) === -1) rows += row(r ? 'Booked as' : 'Product', '<b class="mono">' + esc(c.product) + '</b>');
     if (r) {
       rows += '<div id="rq-items" class="rq-items" hidden></div>';   // every product of the order, filled by fillOrderItems()
-      rows += row('Problem', '<span class="rq-chip">' + esc(r.issue_type || '\u2014') + '</span>' + issueChip(r));
+      rows += row('Problem', '<span class="rq-chip">' + esc(r.issue_type || '\u2014') + '</span>' + issueChip(r) + (r.foc_state === 'team' && !r.case_id && r.foc_why ? '<div class="pay-hint">Why: ' + esc(r.foc_why) + '</div>' : ''));
       if (isDRN(r) && r.issue_detail) rows += row('Detail', esc(r.issue_detail));
       if (r.description) rows += row('Customer says', descHtml(r.description, 'rq-quote'));
     }
@@ -7039,7 +7039,21 @@ window.TMSku = (function () {
     if (/\[SAFETY\s*:/i.test(r.description || '') || on === 'Overheating / burning smell') return 'Smoke or spark';
     return on === 'Other' ? 'Other issue' : '';
   }
-  function issueChip(r) {
+  // Free battery / charger the form asked for (27-Dec-2026): booked by itself, or why it was not
+  function focChip(r) {
+    if (!r || !r.foc_state || r.case_id || ['closed', 'not_covered'].indexOf(r.status) !== -1) return '';
+    var part = r.foc_part === 'charger' ? 'charger' : 'battery', late = false;
+    if (r.foc_state === 'ready' && !/^TEST-/.test(r.claim_id || '')) {
+      var t = Date.parse(String(r.updated_at || r.created_at || '').replace(' ', 'T') + 'Z');
+      late = t && Date.now() - t > 3 * 3600 * 1000;   // the robot books within minutes and retries for 2 hours
+    }
+    if (r.foc_state === 'team' || late)
+      return ' <span class="badge b-red" title="' + esc(late ? 'Not booked after 3 hours, please book it by hand' : r.foc_why || '') + '">Free ' + part + ' not booked</span>';
+    if (r.foc_state === 'verify') return ' <span class="badge b-amber" title="Booked by itself once the order is verified and under warranty">Free ' + part + ' after verify</span>';
+    return ' <span class="badge b-blue" title="' + esc(r.foc_sku || '') + '">Free ' + part + ' booking</span>';
+  }
+  function issueChip(r) { return issueTag(r) + focChip(r); }
+  function issueTag(r) {
     if (wrongProduct(r)) return ' <span class="badge b-red">Wrong product received</span>';
     var p = partTag(r), m = p ? '' : machineTag(r);
     return p ? ' <span class="badge b-amber">' + p + '</span>' : m ? ' <span class="badge ' + (m === 'Smoke or spark' ? 'b-red' : 'b-amber') + '">' + m + '</span>' : '';

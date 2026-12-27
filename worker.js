@@ -4507,7 +4507,7 @@ const portalWorker = {
         await ensureServiceRequestCols(env.DB);
         const days = Math.min(365, Math.max(1, parseInt(url.searchParams.get('days') || '90', 10) || 90));
         const rows = (await env.DB.prepare(
-          "SELECT claim_id, created_at, updated_at, order_id, platform, product, name, phone, email, issue_type, description, address, pincode, city, state, warranty_status, order_date, warranty_until, order_skus, file_count, status, case_id, events_json, prev_claim_id, confirmed_sku, confirmed_product, repeat_of, repeat_kind, repeat_delivered_at, request_type, issue_detail, delivered_at, delivered_source, line_id, spare_only, call_tries, call_try_at FROM warranty_claims WHERE created_at > datetime('now', ?) OR COALESCE(status, 'new') NOT IN ('closed','not_covered') ORDER BY created_at DESC LIMIT 500"
+          "SELECT claim_id, created_at, updated_at, order_id, platform, product, name, phone, email, issue_type, description, address, pincode, city, state, warranty_status, order_date, warranty_until, order_skus, file_count, status, case_id, events_json, prev_claim_id, confirmed_sku, confirmed_product, repeat_of, repeat_kind, repeat_delivered_at, request_type, issue_detail, delivered_at, delivered_source, foc_part, foc_sku, foc_state, foc_why, line_id, spare_only, call_tries, call_try_at FROM warranty_claims WHERE created_at > datetime('now', ?) OR COALESCE(status, 'new') NOT IN ('closed','not_covered') ORDER BY created_at DESC LIMIT 500"
         ).bind('-' + days + ' days').all()).results || [];
         // Payment chip for the list (16-Nov-2026): latest advance per step →
         // 'free' (Free service) | 'pending' (a link is out) | 'paid' (all sent links paid)
@@ -11187,6 +11187,9 @@ async function ensureServiceRequestColsOnce(DB) {
                      'request_type TEXT', 'line_id TEXT', 'issue_detail TEXT', 'delivered_at TEXT',
                      // Amazon / Flipkart (27-Dec-2026): delivered | estimate | usual | customer = where delivered_at came from
                      'delivered_source TEXT',
+                     // Automatic free battery / charger (27-Dec-2026): what the form's check found, the exact SKU,
+                     // foc_state 'verify' (NV, order not verified yet) | 'ready' (robot books it) | 'team' (foc_why says why not)
+                     'foc_part TEXT', 'foc_sku TEXT', 'foc_state TEXT', 'foc_why TEXT',
                      // 1 = closed without pickup → free warranty claim not used (23-Nov-2026)
                      'claim_not_used INTEGER',
                      'is_spare INTEGER',   // 1 = the request is for a spare part bought on its own (no warranty)
@@ -11642,6 +11645,9 @@ async function srAction(env, user, b) {
   if (['ask_info', 'tip', 'quote', 'not_covered'].includes(kind) && !msg)
     return { ok: false, error: 'Write the message to the customer first' };
   const sets = {};
+  // Care's robot could not book the free part: it writes a note "FREE PART NOT BOOKED: <reason>" (27-Dec-2026)
+  const noFoc = kind === 'note' && /^selfhelp/.test((user && user.username) || '') && /^FREE PART NOT BOOKED\s*:\s*(.+)/i.exec(msg);
+  if (noFoc) { sets.foc_state = 'team'; sets.foc_why = noFoc[1].slice(0, 200); }
   if (k.status) sets.status = k.status;
   if (kind === 'reopen') {   // one open request per order (21-Dec-2026)
     const other = (await srOpenTickets(env.DB, row.order_key, row.claim_id))[0];
@@ -12346,6 +12352,15 @@ async function srVerify(env, user, b) {
   if (!newId) return { ok: false, error: 'Could not allocate a ' + prefix + ' ID — try again' };
   try { await env.DB.prepare('UPDATE repair_payments SET claim_id = ? WHERE claim_id = ?').bind(newId, row.claim_id).run(); } catch (e) { /* no payments table yet */ }
 
+  // The form found a faulty battery / charger before the order was verified → decide now
+  if (row.foc_state === 'verify' && row.foc_part) {
+    const ask = { part: row.foc_part, sku: row.foc_sku || '' }, test = isTestId(newId);
+    const its = w.found ? w.items || [] : [{ sku: confSku, name: confOther || row.product || '' }];
+    const d = earlier ? { why: 'this order already had a warranty claim (' + earlier.ref + ')' }
+      : await autoFocDecide(env, ask, { orderId, items: its, picked: its.some(x => x.sku === confSku) ? confSku : '', covered: under });
+    await focSave(env, newId, ask, d, test);
+    if (d.sku) await env.DB.prepare('UPDATE warranty_claims SET description = description || ? WHERE claim_id = ?').bind(' ' + focTag(d.sku, confSku, test), newId).run();
+  }
   const fresh = await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ?').bind(newId).first();
   const emailed = await srEmailCustomer(env, fresh, 'Your order is verified', [
     'We have verified your order. Your request now has a new ID: ' + newId + ' (your earlier ID ' + row.claim_id + ' also still works).',
@@ -15975,12 +15990,80 @@ async function ccSecondOutward(DB, o, user) {
       ' (' + fmtDateIN(String(hit.created_at).slice(0, 10)) + ').' + (admin ? '' : ' Only an admin can send a second one.') };
 }
 
+// ── Automatic free battery / charger (Naimuddin, 27-Dec-2026) ─────────────────────────────────
+// The website form checks the battery and charger with the customer and sends foc_part + foc_sku. Never
+// trusted as it is: this decides again from the order. Booked only when the order is verified and covered,
+// the exact part is sure, in stock, and no free part went out on the order before. The booking itself is
+// done by Care's robot (login selfhelp=bot), which reads the [SELF-HELP FOC | ...] tag in the description.
+// Anything else stays with the team, with the reason on the Dashboard.
+const FOC_PARTS = {
+  'TBA-1500-Battery-12V-1.5Ah': { part: 'battery', size: '12V 1.5Ah', ah: 1.5 },
+  'TBA-2000-Battery-20V-2AH': { part: 'battery', size: '20V 2Ah', ah: 2 },
+  'TBA-3000-Battery-20V-3AH': { part: 'battery', size: '20V 3Ah', ah: 3 },
+  'TBA-4000-Battery-20V-4AH': { part: 'battery', size: '20V 4Ah', ah: 4 },
+  'TLL-16-Power-Point': { part: 'battery', size: 'Laser 3.7V' },
+  'CHA-500-Charger-12V': { part: 'charger' }, 'CHA-1000-Charger-20V': { part: 'charger' },
+  'CHA-1500-Charger-20V': { part: 'charger' }, 'CHA-500-LL': { part: 'charger' }
+};
+// Parts we no longer stock → what goes out instead
+const FOC_INSTEAD = { 'TBA-1500-Battery-20V-1.5Ah': 'TBA-2000-Battery-20V-2AH', 'CHA-2500-Charger-20V': 'CHA-1500-Charger-20V', 'CHA-2000-Charger-20V': 'CHA-1500-Charger-20V' };
+function focAsked(b) {
+  const part = String(b.foc_part || '').trim().toLowerCase();
+  return b.one_form === true && (part === 'battery' || part === 'charger') ? { part, sku: String(b.foc_sku || '').trim().slice(0, 60) } : null;
+}
+// ask = focAsked(); o = { orderId, items: [{sku,name}], picked: sku of the chosen product, covered } → { sku } or { why }
+async function autoFocDecide(env, ask, o) {
+  if (!o.covered) return { why: 'not under warranty' };
+  try {
+    const sent = await ccSecondOutward(env.DB, { job_type: 'FOC', market_order_id: o.orderId }, null);
+    if (sent) return { why: 'a free part already went out on this order (' + sent.existing_order_id + ')' };
+    const base = env.SUPABASE_URL.replace(/\/$/, '') + '/rest/v1/';
+    const get = async path => { const x = await fetch(base + path, { headers: supabaseHeaders(env) }); if (!x.ok) throw new Error('Supabase ' + x.status); return (await x.json()) || []; };
+    const items = (o.items || []).filter(it => it.sku), mine = o.picked ? items.filter(it => it.sku === o.picked) : items;
+    const kids = items.length ? await get('uc_bundle_composition?select=parent_sku,child_sku&parent_sku=in.(' + items.slice(0, 20).map(it => encodeURIComponent('"' + it.sku.replace(/["\\]/g, '') + '"')).join(',') + ')') : [];
+    // Batteries / chargers that really were in this order: own lines, or parts of a kit
+    const inBox = [...new Set(items.map(it => it.sku).concat(kids.map(k => k.child_sku)).map(x => FOC_INSTEAD[x] || x))].filter(x => FOC_PARTS[x] && FOC_PARTS[x].part === ask.part);
+    if (ask.part === 'battery' && !inBox.length && items.map(it => it.sku).concat(kids.map(k => k.child_sku)).some(x => /^TPBA-/i.test(x))) return { why: 'this machine uses a Professional battery (TPBA)' };
+    const asked = FOC_INSTEAD[ask.sku] || ask.sku;
+    const sku = inBox.length === 1 ? inBox[0] : asked;
+    if (inBox.length > 1 && !inBox.includes(asked)) return { why: 'the order has more than one kind of ' + ask.part };
+    if (!FOC_PARTS[sku] || FOC_PARTS[sku].part !== ask.part) return { why: 'the exact ' + ask.part + ' model is not known for this machine' };
+    // The size written in the product's own name must fit (2.0Ah machine → no 3Ah battery)
+    if (!inBox.length && FOC_PARTS[sku].ah) {
+      const ahs = [...new Set((mine.map(it => it.sku + ' ' + (it.name || '')).join(' ').match(/\d+(?:\.\d+)?(?=\s*ah(?![a-z]))/gi) || []).map(Number))];
+      const v12 = /\b12\s*v\b/i.test(mine.map(it => it.name || '').join(' '));
+      const fits = a => a === FOC_PARTS[sku].ah || (a === 1.5 && sku === 'TBA-2000-Battery-20V-2AH' && !v12);
+      if (ahs.length && !ahs.some(fits)) return { why: 'the product says ' + ahs.join(' / ') + 'Ah, but the check chose ' + sku };
+    }
+    const stock = await get('uc_inventory_current?select=available_qty&sku=eq.' + encodeURIComponent(sku));
+    if (!stock.some(x => Number(x.available_qty) > 0)) return { why: sku + ' is not in stock' };
+    return { sku };
+  } catch (e) { console.warn('auto FOC check', e.message); return { why: 'our check failed, please book it by hand' }; }
+}
+function focTag(sku, claimSku, test) {
+  const p = FOC_PARTS[sku];
+  // TEST- requests carry another tag, so the robot can never book them
+  return '[' + (test ? 'TEST ' : '') + 'SELF-HELP FOC | part=' + p.part + (p.size ? ' | size=' + p.size : '') + ' | sku=' + sku + ' | item=' + String(claimSku || '').replace(/[|\[\]]/g, ' ').trim() + ' | src=worker]';
+}
+// Saves the decision on the request + one line in its history
+async function focSave(env, claimId, ask, d, test) {
+  try {
+    const state = d.sku ? 'ready' : d.later ? 'verify' : 'team';
+    await env.DB.prepare('UPDATE warranty_claims SET foc_part = ?, foc_sku = ?, foc_state = ?, foc_why = ? WHERE claim_id = ?')
+      .bind(ask.part, d.sku || ask.sku || null, state, d.why || null, claimId).run();
+    await srAddEvent(env.DB, claimId, { by: 'system', kind: 'note', note: d.sku ? (test ? 'TEST: this free ' + ask.part + ' would be booked by itself: ' : 'Free ' + ask.part + ' will be booked by itself: ') + d.sku
+      : d.later ? 'Free ' + ask.part + ': waits until the order is verified' : 'Free ' + ask.part + ' not booked by itself: ' + d.why }, {});
+  } catch (e) { console.error('auto FOC save failed:', e.message); }
+}
+function focAnswer(ask, d) { return ask ? { foc: { part: ask.part, sku: d.sku || null, auto: !!d.sku } } : {}; }
+
 async function submitWarrantyClaim(env, b, ip, opts) {
   // Delivery issue (DRN-, 17-Nov-2026) — its own rules, same table. See submitDeliveryIssue.
   if (String(b.request_type || '').toUpperCase() === 'DRN') return submitDeliveryIssue(env, b, ip, opts);
   // One form for every customer (27-Dec-2026): the page sends one_form: true and never says which
   // type it is. A new delivery is saved as a delivery issue here, everything else goes on below.
   if (b.one_form === true) {
+    b = { ...b, description: String(b.description || '').replace(/\[\s*(TEST\s+)?SELF-HELP\s+FOC/gi, '[form') };   // only our own check writes that tag
     const d = await oneFormDelivery(env, b);
     if (d) return submitDeliveryIssue(env, d, ip, { ...(opts || {}), oneForm: true });
   }
@@ -16077,6 +16160,10 @@ async function submitWarrantyClaim(env, b, ip, opts) {
   // Claim ID: <prefix>-YYMMDD-NN (IST date, per-day serial per prefix).
   // Older requests keep their WC- IDs.
   const prefix = (test ? 'TEST-' : '') + srIdPrefix(warrantyStatus);
+  const ask = focAsked(b);
+  const foc = !ask || (w.found && !w.under_warranty) ? null : !w.found ? { later: true }
+    : await autoFocDecide(env, ask, { orderId: f.order_id, items: w.items, picked: pickedSku, covered: warrantyStatus === 'Under warranty' });
+  if (foc && foc.sku) f.description += ' ' + focTag(foc.sku, pickedSku, test);
   const claimId = await insertWithSerialId(env.DB, prefix, 'warranty_claims', 'claim_id', id => env.DB.prepare(
     `INSERT INTO warranty_claims (claim_id, order_id, order_key, platform, product, name, phone, email,
       issue_type, description, address, pincode, city, state, warranty_status, order_date, warranty_until, order_skus, file_count, ip)
@@ -16139,6 +16226,7 @@ async function submitWarrantyClaim(env, b, ip, opts) {
         : 'Warranty claim already used on this order (' + repeat.ref + ', ' + repeat.at.slice(0, 10) + ') — chargeable service request (one free claim per order)' }, {});
     } catch (e) { console.error('repeat mark failed:', e.message); }
   }
+  if (foc) await focSave(env, claimId, ask, foc, test);
   if (chargesConsent) {
     try { await srAddEvent(env.DB, claimId, { by: 'customer', kind: 'consent',
       note: 'Agreed on the website to pay pickup, delivery, service and spare-part charges if out of warranty' }, {}); }
@@ -16182,7 +16270,7 @@ async function submitWarrantyClaim(env, b, ip, opts) {
       await srAddEvent(env.DB, claimId, { by: 'system', kind: 'note', note: 'Confirmation email NOT sent: ' + String(e.message).slice(0, 200) }, {}).catch(() => {});
     }
   }
-  return { ok: true, claim_id: claimId, warranty_status: warrantyStatus,
+  return { ok: true, claim_id: claimId, warranty_status: warrantyStatus, ...(foc ? focAnswer(ask, foc) : {}),
     ...(repeat ? { repeat: repeat.kind, notice: repeat.kind === 'priority' ? SR_REPEAT_NOTICE : SR_USED_NOTICE } : {}) };
 }
 
@@ -16732,6 +16820,9 @@ async function submitDeliveryIssue(env, b, ip, opts) {
   const name = p.name || 'Customer';
   const email = f.email || p.email || '';
   const sku = it.sku ? it.sku + (it.qty > 1 ? ' x' + it.qty : '') : '';
+  const ask = oneForm ? focAsked(b) : null;   // the order was found by us, so it counts as verified
+  const foc = ask ? await autoFocDecide(env, ask, { orderId: ord.order_id, items: ord.items.filter(x => x.line_id !== 'mp:other').map(x => ({ sku: x.sku, name: x.title })), picked: it.sku, covered: true }) : null;
+  if (foc && foc.sku) f.description += ' ' + focTag(foc.sku, it.sku, test);
   const claimId = await insertWithSerialId(env.DB, test ? 'TEST-DRN' : 'DRN', 'warranty_claims', 'claim_id', id => env.DB.prepare(
     `INSERT INTO warranty_claims (claim_id, order_id, order_key, platform, product, name, phone, email,
       issue_type, description, address, pincode, city, state, warranty_status, order_date, warranty_until, order_skus, file_count, ip,
@@ -16750,6 +16841,7 @@ async function submitDeliveryIssue(env, b, ip, opts) {
     throw claimErr('Please try again in a minute.');
   }
   const mine = await srMarkUpload(env, files, claimId);
+  if (foc) await focSave(env, claimId, ask, foc, test);
   const deliveredDay = String(it.delivered_at).slice(0, 10);
   await srAddEvent(env.DB, claimId, { by: 'customer', kind: 'note',
     note: 'Delivery issue · ' + f.issue_type + (f.issue_detail ? ' — ' + f.issue_detail : '') + ' · delivered ' + deliveredDay + (mp ? ' ' + dSay + ' (' + mp.platform + ' order)' : '') + ' (' + it.days_since + ' day(s) before reporting)' + (!mp && DRN_LATE_OK[ord.order_id] ? ' · LATE — ' + DRN_LATE_OK[ord.order_id] : '') }, {});
@@ -16806,7 +16898,7 @@ async function submitDeliveryIssue(env, b, ip, opts) {
       await srAddEvent(env.DB, claimId, { by: 'system', kind: 'note', note: 'Confirmation email NOT sent: ' + String(e.message).slice(0, 200) }, {}).catch(() => {});
     }
   }
-  return { ok: true, claim_id: claimId, request_type: 'DRN' };
+  return { ok: true, claim_id: claimId, request_type: 'DRN', ...focAnswer(ask, foc) };
 }
 
 // Dashboard: "Convert to WRN" — the report turned out to be a product fault,
