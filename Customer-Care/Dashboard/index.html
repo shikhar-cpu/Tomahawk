@@ -7283,6 +7283,7 @@ window.TMSku = (function () {
       } else if (/^MISSING PART/i.test(x)) out.chips.push('Missing part: ' + x.replace(/^MISSING PART\s*[:\-]?\s*/i, ''));
       // What the customer checked on the "Report a Problem" form, "[CHECKS: a | b | result: ...]" (27-Dec-2026)
       else if (/^CHECKS\s*:/i.test(x)) x.replace(/^CHECKS\s*:\s*/i, '').split('|').forEach(function (c) { if (c.trim()) out.chips.push('Checked: ' + c.trim()); });
+      else if (/^SAFETY\s*:/i.test(x)) out.chips.unshift('\u26A0 ' + x.replace(/^SAFETY\s*:\s*/i, 'Safety: '));   // smoke or spark on the form
       else if (/hindi/i.test(x)) out.chips.push('Form in Hindi');
     });
     return out;
