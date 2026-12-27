@@ -3518,7 +3518,7 @@ window.TMSku = (function () {
       // Reference (courier + AWB of the leg moving now) · Status · What's needed · TAT · Action
       var lg = liveLeg(c) || c.forward || c.reverse;
       tr.innerHTML =
-        '<td class="mono" title="' + esc(caseLegIds(c)) + '">' + esc(c.caseNo) + repeatChip(caseRequest(c)) + againChip(caseRequest(c)) + (c.attempt > 1 ? ' <span class="att-chip" title="Sent again after an RTO — attempt ' + c.attempt + '">&#8635;' + c.attempt + '</span>' : '') + stepsMini(computeSteps(c, caseRequest(c), null)) + '</td>' +
+        '<td class="mono" title="' + esc(caseLegIds(c)) + '">' + esc(c.caseNo) + repeatChip(caseRequest(c)) + againChip(caseRequest(c)) + wrongChip(caseRequest(c)) + (c.attempt > 1 ? ' <span class="att-chip" title="Sent again after an RTO — attempt ' + c.attempt + '">&#8635;' + c.attempt + '</span>' : '') + stepsMini(computeSteps(c, caseRequest(c), null)) + '</td>' +
         '<td class="name-cell" title="' + esc((c.customer || '') + (c.city ? ' · ' + c.city : '')) + '">' + esc(c.customer || '—') + '</td>' +
         '<td class="name-cell" title="' + esc(c.type) + '">' + esc(c.type) + '</td>' +
         '<td class="prod-cell" title="' + esc(c.product || '') + '">' + prodCell(c.product, (caseRequest(c) || {}).order_skus) + '</td>' +
@@ -6421,7 +6421,7 @@ window.TMSku = (function () {
     if (c && c.product && key36(known).indexOf(key36(c.product)) === -1) rows += row(r ? 'Booked as' : 'Product', '<b class="mono">' + esc(c.product) + '</b>');
     if (r) {
       rows += '<div id="rq-items" class="rq-items" hidden></div>';   // every product of the order, filled by fillOrderItems()
-      rows += row('Problem', '<span class="rq-chip">' + esc(r.issue_type || '\u2014') + '</span>');
+      rows += row('Problem', '<span class="rq-chip">' + esc(r.issue_type || '\u2014') + '</span>' + wrongChip(r));
       if (isDRN(r) && r.issue_detail) rows += row('Detail', esc(r.issue_detail));
       if (r.description) rows += row('Customer says', descHtml(r.description, 'rq-quote'));
     }
@@ -7014,6 +7014,9 @@ window.TMSku = (function () {
   }
   // Customer filled the form again (21-Dec-2026): added to this request, no new ID.
   // Shows until the team adds a note or does anything on the request.
+  // "Wrong product received" tag (27-Dec-2026): the wrong-product card of the website form, new delivery or later
+  function wrongProduct(r) { return !!r && (r.issue_type === 'Wrong product' || /^Wrong product( received| \/ fewer items received)\s*:/i.test(r.description || '')); }
+  function wrongChip(r) { return wrongProduct(r) ? ' <span class="badge b-red">Wrong product received</span>' : ''; }
   function againChip(r) {
     var ev = (r && r.events) || [], i = ev.length - 1;
     while (i >= 0 && ev[i].kind !== 'customer_again') i--;
@@ -7074,7 +7077,7 @@ window.TMSku = (function () {
       var st = reqBadge(r) || [r.status, 'b-gray'];
       var cs = reqCaseStatus(r), wf = waitingFor(r);
       return '<tr class="case-row' + (isFreshReq(r) ? ' attn' : '') + '" data-id="' + esc(r.claim_id) + '">' +
-        '<td class="mono">' + esc(r.claim_id) + repeatChip(r) + againChip(r) + (isMarketDRN(r) ? ' <span class="badge b-blue">' + esc(r.platform) + '</span>' : '') + '<div class="sub">' + esc(fmtWhen(r.created_at)) + (r.prev_claim_id ? ' · was ' + esc(r.prev_claim_id) : '') + '</div>' + stepsMini(computeSteps(reqCase(r), r, null)) + '</td>' +
+        '<td class="mono">' + esc(r.claim_id) + repeatChip(r) + againChip(r) + wrongChip(r) + (isMarketDRN(r) ? ' <span class="badge b-blue">' + esc(r.platform) + '</span>' : '') + '<div class="sub">' + esc(fmtWhen(r.created_at)) + (r.prev_claim_id ? ' · was ' + esc(r.prev_claim_id) : '') + '</div>' + stepsMini(computeSteps(reqCase(r), r, null)) + '</td>' +
         '<td class="name-cell" title="' + esc(r.name) + '">' + esc(r.name) + '</td>' +
         '<td class="name-cell">' + esc(reqKindLabel(r)) + '</td>' +
         '<td class="prod-cell req-prod" title="' + esc(r.confirmed_product || r.product) + '">' + prodCell(r.confirmed_product || r.product, r.confirmed_sku || (r.confirmed_product ? '' : r.order_skus)) + '</td>' +

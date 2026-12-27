@@ -15988,7 +15988,8 @@ async function submitWarrantyClaim(env, b, ip, opts) {
     name: clean(b.name, 80), phone: normPhone(clean(b.phone, 20)),
     email: clean(b.email, 120).toLowerCase(), order_id: normOrderId(clean(b.order_id, 40)),
     platform: clean(b.platform, 30), product: clean(b.product, 120),
-    issue_type: clean(b.issue_type, 60), description: String(b.description || '').trim().slice(0, 2000),
+    // Wrong product card, also after the delivery-issue days: the Dashboard tags it by this first line (27-Dec-2026)
+    issue_type: clean(b.issue_type, 60), description: ((b.wrong_item === true && !/^Wrong product( received| \/ fewer items received)\s*:/i.test(String(b.description || '').trim()) ? 'Wrong product received: ' : '') + String(b.description || '').trim()).slice(0, 2000),
     address: clean(b.address, 300), pincode: clean(b.pincode, 6), city: clean(b.city, 60), state: clean(b.state, 60)
   };
   if (f.name.length < 2) throw claimErr('Please enter your full name.');
