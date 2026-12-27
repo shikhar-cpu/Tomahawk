@@ -7281,6 +7281,8 @@ window.TMSku = (function () {
         var m = /purchase date\s+(\d{4}-\d{2}-\d{2})/i.exec(x);
         if (m) { out.date = m[1]; out.chips.push('Bought ' + new Date(m[1] + 'T00:00:00').toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) + ' (per customer)'); }
       } else if (/^MISSING PART/i.test(x)) out.chips.push('Missing part: ' + x.replace(/^MISSING PART\s*[:\-]?\s*/i, ''));
+      // What the customer checked on the "Report a Problem" form, "[CHECKS: a | b | result: ...]" (27-Dec-2026)
+      else if (/^CHECKS\s*:/i.test(x)) x.replace(/^CHECKS\s*:\s*/i, '').split('|').forEach(function (c) { if (c.trim()) out.chips.push('Checked: ' + c.trim()); });
       else if (/hindi/i.test(x)) out.chips.push('Form in Hindi');
     });
     return out;
