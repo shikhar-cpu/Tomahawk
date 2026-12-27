@@ -16487,10 +16487,10 @@ function drnCheckDeliveredOn(d, orderDate) {
   if (orderDate && d < String(orderDate).slice(0, 10)) return { error: 'The delivery date cannot be before the order date (' + fmtDateIN(orderDate) + ').' };
   return { ok: true, days };
 }
-async function drnMarketOrder(env, raw, deliveredOn, test) {
+async function drnMarketOrder(env, raw, deliveredOn, test, known) {   // known = this order's warrantyLookup, when the caller has it
   const oc = drnMarketplaceOf(raw);
-  let w = { found: false };
-  try { w = await warrantyLookup(env, oc.order_id); } catch (e) { console.warn('drn marketplace lookup', e.message); }
+  let w = known || { found: false };
+  if (!known) try { w = await warrantyLookup(env, oc.order_id); } catch (e) { console.warn('drn marketplace lookup', e.message); }
   if (w.found && w.cancelled) return { ok: false, code: 'cancelled', error: 'This order was cancelled, so there is nothing to report here.' };
   await ensureServiceRequestCols(env.DB);
   const orderKey = srOrderKey(oc.order_id, test), win = drnWindowDays(oc.platform);
@@ -16555,7 +16555,7 @@ async function withMarketDeliveredAt(env, oc, w, test, on) {
   try {
     const d = await marketDeliveredOn(env, oc.platform, oc.order_id, w.order_date);
     if (!d) return w;
-    const ord = await drnMarketOrder(env, oc.order_id, d.day, test);
+    const ord = await drnMarketOrder(env, oc.order_id, d.day, test, w);
     const mine = ((ord.ok && ord.items) || []).filter(x => x.line_id !== 'mp:other');
     const drn = mine.some(x => x.state === 'open') && !mine.some(x => x.state === 'reported');
     return { ...w, delivered_at: d.day, delivered_source: d.source, days_since_delivery: istDaysSince(d.day + 'T12:00:00+05:30'), use_delivery_issue: drn };
@@ -16575,7 +16575,7 @@ async function oneFormDelivery(env, b) {
     const w = await warrantyLookup(env, oc.order_id);
     got = w.found && !w.cancelled ? await marketDeliveredOn(env, oc.platform, oc.order_id, w.order_date) : null;
     if (!got) return null;
-    ord = await drnMarketOrder(env, oc.order_id, got.day, test);
+    ord = await drnMarketOrder(env, oc.order_id, got.day, test, w);
     if (!ord.ok || !ord.found) return null;
     ord.items = ord.items.filter(x => x.line_id !== 'mp:other');
   } else {
