@@ -3033,36 +3033,6 @@ function customerCareOpenStatus(now) {
 // Paused 26 Nov 2026 to save D1 free-tier quota. Flip to false to resume.
 const MAIL_BOT_PAUSED = true;
 
-// One-time clean-up (27-Dec-2026, Naimuddin: "now delete the test cases"): the 5 TEST-
-// requests of the hidden page raise-request-test. Only these exact ids. Rows are saved in
-// deleted_rows_backup first, files are moved to _deleted_backup/. Runs once
-// (worker_migrations marker); refuses if a parcel is booked on one. Removed after it ran.
-async function cleanupTestRequests27Dec(env) {
-  const DB = env.DB, IDS = ['TEST-WRN-261227-01', 'TEST-DRN-261227-02', 'TEST-WRN-261227-03', 'TEST-DRN-261227-04', 'TEST-WRN-261227-05'];
-  const TABLES = [['warranty_claims', 'claim_id'], ['sr_wa_log', 'claim_id'], ['claim_uploads', 'claim_id'], ['cc_ai_read', 'case_id']];
-  const IN = ' IN (' + IDS.map(() => '?').join(',') + ')';
-  const m = await DB.prepare("INSERT OR IGNORE INTO worker_migrations (name) VALUES ('delete_test_requests_261227_v1')").run();
-  if (!(m.meta && m.meta.changes)) return;
-  const report = { before: {}, after: {}, files: {} };
-  const save = () => DB.prepare("INSERT INTO deleted_rows_backup (ref, tbl, row_json) VALUES ('TEST-261227', '_report', ?)").bind(JSON.stringify(report)).run();
-  try {
-    const parcels = await DB.prepare('SELECT COUNT(*) n FROM delhivery_orders WHERE ' + IDS.map(() => 'order_id LIKE ?').join(' OR ')).bind(...IDS.map(x => '%' + x + '%')).first('n');
-    if (parcels) { report.skipped = 'a parcel is booked on a test request, nothing deleted'; await save(); return; }
-    const backup = [];
-    for (const [t, col] of TABLES) {
-      const rows = (await DB.prepare('SELECT * FROM ' + t + ' WHERE ' + col + IN).bind(...IDS).all()).results || [];
-      report.before[t] = rows.length;
-      for (const r of rows) backup.push(DB.prepare('INSERT INTO deleted_rows_backup (ref, tbl, row_json) VALUES (?, ?, ?)').bind(r[col], t, JSON.stringify(r)));
-    }
-    if (backup.length) await DB.batch(backup);
-    for (const id of IDS) for (const f of await srListFolder(env, id)) report.files[f.path] = await srMoveFile(env, f.path, '_deleted_backup/' + f.path);
-    await DB.batch(TABLES.map(([t, col]) => DB.prepare('DELETE FROM ' + t + ' WHERE ' + col + IN).bind(...IDS)));
-    for (const [t, col] of TABLES) report.after[t] = await DB.prepare('SELECT COUNT(*) n FROM ' + t + ' WHERE ' + col + IN).bind(...IDS).first('n');
-    report.done = new Date().toISOString();
-  } catch (e) { report.error = e.message; }
-  await save();
-}
-
 // ── One-time clean-up (24-Dec-2026, Naimuddin, desk OK x_tomahawk_portal_full) ──
 // Deletes the TEST request WRN-261221-07 (customer "Shikhar", order 2841, its
 // send-back FWRN-261221-07 / AWB 44787410022433 cancelled, never picked up).
@@ -8917,7 +8887,6 @@ const portalWorker = {
   // every 15 minutes). Runs checkNewRoEmails() automatically with no
   // page load, no manual trigger, no Claude involvement needed.
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(cleanupTestRequests27Dec(env).catch(err => console.error('test clean-up:', err.message)));   // one-time, 27-Dec-2026
     ctx.waitUntil(cleanupTestRequestWRN26122107(env).catch(err => console.error('test request clean-up:', err.message)));   // one-time, 24-Dec-2026
     // Daily Flipkart image refresh — the separate '0 13 * * *' cron
     // (13:00 UTC = 6:30pm IST, see wrangler.toml). That tick runs ONLY this
