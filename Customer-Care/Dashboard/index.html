@@ -574,6 +574,8 @@ html[data-theme="light"] .bt-red   { color: #dc2626; }
 .rq-lb-cap { position: absolute; bottom: 14px; left: 0; right: 0; text-align: center; color: #ddd; font-size: 12px; }
 .rq-lb-cap a { color: #F5A800; }
 .rq-warn { color: var(--red); font-size: 12px; margin-top: 4px; }
+.case-why { margin-top: 8px; padding: 7px 12px; border-left: 3px solid var(--red); border-radius: 6px; background: color-mix(in srgb, var(--red) 10%, transparent); color: var(--red); font-size: 13.5px; line-height: 1.45; }
+.case-table .sub.req-why { color: var(--red); white-space: normal; }
 /* AI reads the invoice (23-Dec-2026): pre-fill note in the Verify order box */
 .vf-ai { border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 8%, transparent);
   border-radius: 8px; padding: 8px 10px; font-size: 12px; line-height: 1.5; color: var(--text); overflow-wrap: anywhere; }
@@ -1623,7 +1625,7 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
 <div class="modal-backdrop" id="case-modal" hidden>
   <div class="modal">
     <div class="modal-head">
-      <div><div class="modal-title" id="case-title"></div><div class="modal-sub" id="case-sub"></div></div>
+      <div><div class="modal-title" id="case-title"></div><div class="modal-sub" id="case-sub"></div><div class="case-why" id="case-why" hidden></div></div>
       <button class="modal-close" id="case-close" title="Close">&#10005;</button>
     </div>
     <div id="case-body-modal"></div>
@@ -6322,6 +6324,11 @@ window.TMSku = (function () {
       r && r.repeat_of ? 'earlier ' + esc(r.repeat_of) : '',
       c && c.claim ? 'Shipments: ' + esc(caseLegIds(c)) : ''].filter(Boolean).join(' &nbsp;·&nbsp; ');
 
+    // Why the courier cancelled the pickup, always on screen under the ID (27-Dec-2026)
+    var leg = reqPickupLeg(r), why = document.getElementById('case-why');
+    why.hidden = fin || !pickupDead(leg);
+    why.innerHTML = why.hidden ? '' : pickupWhyLine(leg);
+
     var acts = oneActs(c, r, fin, nv);
     stepsCtx = { c: c, r: r, pay: null };
     var pays = casePaysShown(r), refund = c ? refundInfoHtml(c) : '';
@@ -7009,6 +7016,28 @@ window.TMSku = (function () {
     return what + ' by ' + (o.courier || 'the courier') + (parts.length ? ': ' + parts.join(' · ') : '');
   }
 
+  // The same reason in plain words (27-Dec-2026): under the "Pickup cancelled" tag and at the top of the popup.
+  // "Customer not available, 2 attempts" · 'Courier note: "Pickup request cancelled"' · "Delhivery gave no reason"
+  function pickupWhy(o) {
+    if (!o.delhivery_ok) return 'The booking failed';
+    if (o.cancelled_at) return 'Cancelled by our team';
+    var si = scanInfo(o) || {}, u = si.undel, last = String((si.last && si.last.d) || '').trim(), parts = [];
+    if (u) {
+      var d = String(u.d || '').trim();
+      parts.push((/unavailable|not available|not responding/i.test(d) ? 'Customer not available'
+        : /refused/i.test(d) ? 'Customer refused'
+        : !d || /^undelivered$/i.test(d) ? 'Pickup failed, no reason given' : d) + (u.n ? ', ' + u.n + (u.n > 1 ? ' attempts' : ' attempt') : ''));
+    }
+    // These lines only say that it is closed, not why
+    if (last && !/^(closed|cancell?ed|closed reverse pickup|reached maximum attempt count)$/i.test(last) && !(u && last === u.d)) parts.push('Courier note: "' + last + '"');
+    return parts.join(' \u00b7 ') || courierName(o) + ' gave no reason';
+  }
+  function pickupWhyLine(o) {
+    var si = scanInfo(o) || {}, t = o.cancelled_at ? fmtWhen(o.cancelled_at) : si.last && si.last.t ? fmtMs(si.last.t) : '';
+    var what = !o.delhivery_ok ? 'not booked' : o.track_stage === 'Lost' ? 'lost' : /^RTO/.test(o.track_stage || '') ? 'returned (RTO)' : 'cancelled';
+    return '<b>Pickup ' + what + (o.delhivery_ok && !o.cancelled_at ? ' by ' + esc(courierName(o)) : '') + '</b>' + (t ? ' \u00b7 ' + esc(t) : '') + '<br>Reason: ' + esc(pickupWhy(o));
+  }
+
   // Repeat claim (14-Nov-2026): same order came back after we delivered it.
   //   priority = within 30 days → HIGH PRIORITY (red) · used = warranty already used → paid (SRN)
   function repeatChip(r) {
@@ -7124,7 +7153,7 @@ window.TMSku = (function () {
         '<td class="prod-cell req-prod" title="' + esc(r.confirmed_product || r.product) + '">' + prodCell(r.confirmed_product || r.product, r.confirmed_sku || (r.confirmed_product ? '' : r.order_skus)) + '</td>' +
         '<td class="ref-cell" title="' + esc((r.platform || '\u2014') + ' · ' + (r.order_id || '\u2014')) + '">' + esc(r.platform || '\u2014') + '<div class="sub mono">' + esc(r.order_id || '\u2014') + '</div></td>' +
         '<td>' + (wf ? '<span class="badge ' + st[1] + '" title="' + esc(wf.note) + '">Waiting: ' + esc(wf.label) + '</span>' + (daysAgo(wf.at) !== null ? '<div class="sub">asked ' + (daysAgo(wf.at) ? daysAgo(wf.at) + 'd ago' : 'today') + '</div>' : '')
-          : '<span class="badge ' + st[1] + '">' + esc(st[0]) + '</span>') + (wf && wf.label === 'Payment' ? facChip(r) : payChip(r)) + (cs ? '<div class="sub">' + esc(r.case_id + ' · ' + cs) + '</div>' : '') + '</td>' +
+          : '<span class="badge ' + st[1] + '">' + esc(st[0]) + '</span>') + (wf && wf.label === 'Payment' ? facChip(r) : payChip(r)) + (st[0] === 'Pickup cancelled' ? '<div class="sub req-why" title="' + esc(pickupWhy(reqPickupLeg(r))) + '">' + esc(pickupWhy(reqPickupLeg(r))) + '</div>' : '') + (cs ? '<div class="sub">' + esc(r.case_id + ' · ' + cs) + '</div>' : '') + '</td>' +
         '<td class="need-cell" title="' + esc(r.issue_type + (r.issue_detail ? ' — ' + r.issue_detail : '')) + '">' + noteLineHtml(latestNote(r)) + esc(r.issue_type) + (wf && wf.note ? '<div class="sub" title="' + esc(wf.note) + '">Asked: ' + esc(wf.note) + '</div>' : (isDRN(r) && r.issue_detail ? '<div class="sub">' + esc(r.issue_detail) + '</div>' : '')) + '</td>' +
         '<td>' + reqAgeHtml(r) + '</td>' +
         '<td class="act-cell muted">' + (r.file_count || 0) + ' file(s)</td></tr>';
