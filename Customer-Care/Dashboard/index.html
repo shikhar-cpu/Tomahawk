@@ -7031,9 +7031,18 @@ window.TMSku = (function () {
     if (r.issue_type !== 'Missing part / accessory') return '';
     return /\bwhy=broken\b/i.test(r.description || '') ? 'Part broken' : 'Part missing';
   }
+  // "Machine not working" cards on the form (27-Dec-2026): same flow, own tag. On a new delivery the
+  // Worker saves "Not working on arrival" and keeps the card's own words in issue_detail.
+  function machineTag(r) {
+    if (!r) return '';
+    var on = r.issue_type === 'Not working on arrival' ? r.issue_detail : r.issue_type;
+    if (/\[SAFETY\s*:/i.test(r.description || '') || on === 'Overheating / burning smell') return 'Smoke or spark';
+    return on === 'Other' ? 'Other issue' : '';
+  }
   function issueChip(r) {
-    var p = partTag(r);
-    return wrongProduct(r) ? ' <span class="badge b-red">Wrong product received</span>' : p ? ' <span class="badge b-amber">' + p + '</span>' : '';
+    if (wrongProduct(r)) return ' <span class="badge b-red">Wrong product received</span>';
+    var p = partTag(r), m = p ? '' : machineTag(r);
+    return p ? ' <span class="badge b-amber">' + p + '</span>' : m ? ' <span class="badge ' + (m === 'Smoke or spark' ? 'b-red' : 'b-amber') + '">' + m + '</span>' : '';
   }
   function againChip(r) {
     var ev = (r && r.events) || [], i = ev.length - 1;
