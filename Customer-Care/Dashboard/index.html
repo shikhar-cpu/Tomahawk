@@ -575,6 +575,9 @@ html[data-theme="light"] .bt-red   { color: #dc2626; }
 .rq-lb-cap a { color: #F5A800; }
 .rq-warn { color: var(--red); font-size: 12px; margin-top: 4px; }
 .case-why { margin-top: 8px; padding: 7px 12px; border-left: 3px solid var(--red); border-radius: 6px; background: color-mix(in srgb, var(--red) 10%, transparent); color: var(--red); font-size: 13.5px; line-height: 1.45; }
+.ad-was { border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; line-height: 1.5; font-size: 13.5px; background: var(--bg); }
+@media (max-width: 640px) { #ad-same, #ad-diff { width: 100%; } #as-msg { font-size: 14px; } }
+.ad-q { font-weight: 700; font-size: 15px; margin: 14px 0 8px; }
 .case-table .sub.req-why { color: var(--red); white-space: normal; }
 /* AI reads the invoice (23-Dec-2026): pre-fill note in the Verify order box */
 .vf-ai { border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 8%, transparent);
@@ -4067,9 +4070,66 @@ window.TMSku = (function () {
     if (old && !o._items.some(function (l) { return l.on; })) return fillPickItems(r, o, null);
     if (!ls.length && !o._items.length) o._items = [{ sku: TMSku.info(o._sku) ? o._sku : '', pq: 1, on: true, pick: true }];
   }
+  // Re-book (27-Dec-2026): call the customer, then "same address or different?" before the booking form opens.
+  function askAddress(r, btn, mode, old) {
+    var sh = old ? ship(old) : {}, p = pickupOrder(r, mode), panel = document.getElementById('cm-confirm'); if (!panel) return;
+    var was = { name: sh.name || p.name, phone: String(sh.phone || p.phone).replace(/\D/g, '').slice(-10), add: sh.add || p.add, pin: String(sh.pin || p.pin), city: sh.city || p.city, state: sh.state || p.state };
+    var fld = function (id, k, v, x) { return '<div' + (x || '') + '><div class="cm-k">' + k + '</div><input class="sb-input" id="' + id + '" autocomplete="off" value="' + esc(v) + '"' + (id === 'ad-pin' ? ' inputmode="numeric" maxlength="6"' : id === 'ad-phone' ? ' inputmode="numeric" maxlength="10"' : '') + '></div>'; };
+    panel.innerHTML = '<div class="cm-sec-title" style="margin-bottom:8px">Re-book pickup · call the customer and confirm the address</div>' +
+      '<div class="ad-was"><div class="cm-k">Last pickup address</div><b>' + esc(was.name) + '</b> · ' + esc(was.phone) + '<br>' + esc([was.add, was.city, was.state, was.pin].filter(Boolean).join(', ')) + '</div>' +
+      '<div class="ad-q">Pick up from the same address?</div>' +
+      '<div class="sb-chips"><button type="button" class="sb-chip" id="ad-same"><b>Same address</b><span>Customer confirmed it on call</span></button>' +
+        '<button type="button" class="sb-chip" id="ad-diff"><b>Different address</b><span>Type the new one</span></button></div>' +
+      '<div id="ad-new" hidden><div class="cm-summary" style="margin-top:12px">' + fld('ad-name', 'Name', was.name) + fld('ad-phone', 'Mobile', was.phone) + fld('ad-pin', 'PIN', '') +
+        fld('ad-add', 'New address (house no., street, area, landmark)', '', ' class="span3"') + '</div>' +
+        '<div class="cm-muted" style="margin-top:6px">City and state come from the PIN. The new address is also saved on this request.</div></div>' +
+      '<div class="cm-acts" style="border-top:none;padding-top:0;margin-top:12px"><button class="case-act primary" id="ad-go" style="display:none">Continue</button><button class="case-act" id="ad-no">Cancel</button></div>';
+    panel.hidden = false;
+    var q = function (id) { return document.getElementById(id); };
+    q('ad-same').addEventListener('click', function () { this.disabled = q('ad-diff').disabled = true; this.classList.add('on'); q('ad-diff').classList.remove('on'); startPickup(r, btn, mode, r.case_id, was); });
+    q('ad-diff').addEventListener('click', function () { this.classList.add('on'); q('ad-new').hidden = false; q('ad-go').style.display = ''; q('ad-add').focus(); });
+    q('ad-no').addEventListener('click', function () { panel.hidden = true; panel.innerHTML = ''; });
+    q('ad-go').addEventListener('click', function () {
+      var a = { name: q('ad-name').value.trim(), phone: q('ad-phone').value.replace(/\D/g, '').slice(-10), add: q('ad-add').value.trim(), pin: q('ad-pin').value.trim(), city: '', state: '' };
+      var bad = !a.name ? ['ad-name', 'Enter the name.'] : !/^[6-9]\d{9}$/.test(a.phone) ? ['ad-phone', 'Enter a valid 10-digit mobile.'] : !/^\d{6}$/.test(a.pin) ? ['ad-pin', 'Enter a valid 6-digit PIN.'] : a.add.length < 10 ? ['ad-add', 'Enter the full address.'] : null;
+      if (bad) { alert(bad[1]); q(bad[0]).focus(); return; }
+      this.disabled = true; startPickup(r, btn, mode, r.case_id, a);
+    });
+  }
+  // How many pickups of this request the courier cancelled / lost / returned
+  function pickupFails(r) {
+    return ordersRaw.filter(function (o) { return o.direction === 'reverse' && o.claim_id === r.claim_id && o.delhivery_ok && !o.cancelled_at && pickupDead(o); }).length;
+  }
+  var SELF_ASKED = 'Asked the customer to send it by their own courier';
+  function selfAsked(r) { return ((r && r.events) || []).filter(function (e) { return e.kind === 'note' && String(e.note || '').indexOf(SELF_ASKED) === 0; }).pop() || null; }
+  // The 2nd pickup failed too: a ready message for the customer, sent from our own WhatsApp
+  function askSelfShip(r) {
+    var panel = document.getElementById('cm-confirm'); if (!panel) return;
+    var first = String(r.name || '').trim().split(/\s+/)[0] || 'there', phone = String(r.phone || '').replace(/\D/g, '').slice(-10);
+    var msg = 'Hello ' + first + ', this is TOMAHAWK Tools customer care.\n\nWe booked a pickup for your product ' + pickupFails(r) + ' times, but the courier could not collect it. Please send the product to us by any courier near you (Speed Post, DTDC or any other).\n\n' +
+      'Our address:\nIndustrial Tools Corporation, Block E3, Unit No. 3 and 4, Parasnath Complex, Near Pipeline, Valpada, Bhiwandi, Maharashtra 421302\n\n' +
+      'Please write your request ID ' + r.claim_id + ' on the box, and send us the courier name and tracking number here. We will start work as soon as it reaches us.';
+    panel.innerHTML = '<div class="cm-sec-title" style="margin-bottom:8px">Ask for self ship · ' + pickupFails(r) + ' pickups were cancelled</div>' +
+      '<div class="cm-k">Message (you can change it)</div><textarea class="sb-input" id="as-msg" rows="11">' + esc(msg) + '</textarea>' +
+      '<div class="cm-acts" style="border-top:none;padding-top:0;margin-top:12px"><a class="case-act primary" id="as-wa" target="_blank" rel="noopener">Open in WhatsApp</a><button class="case-act" id="as-copy">Copy message</button>' +
+      '<button class="case-act" id="as-done">I have sent it</button><button class="case-act" id="as-no">Cancel</button>' +
+      '<span class="cm-muted">When the customer gives the tracking number, press "Customer self-shipped".</span></div>';
+    panel.hidden = false;
+    var q = function (id) { return document.getElementById(id); }, wa = function () { q('as-wa').href = 'https://wa.me/91' + phone + '?text=' + encodeURIComponent(q('as-msg').value); };
+    wa(); q('as-msg').addEventListener('input', wa);
+    q('as-copy').addEventListener('click', function () { var b = this; navigator.clipboard.writeText(q('as-msg').value).then(function () { b.textContent = 'Copied \u2713'; }); });
+    q('as-no').addEventListener('click', function () { panel.hidden = true; panel.innerHTML = ''; });
+    q('as-done').addEventListener('click', async function () {
+      this.disabled = true;
+      var a = await post('ccClaimAction', { claim_id: r.claim_id, kind: 'note', message: SELF_ASKED + ' (' + pickupFails(r) + ' pickups cancelled)' }).catch(function (e) { return { error: e.message }; });
+      if (!a || !a.ok) { alert('Not saved: ' + ((a && a.error) || 'error')); this.disabled = false; return; }
+      await load(false); openRequest(r.claim_id);
+    });
+  }
   // rebookOf (25-Nov-2026) = the courier-cancelled pickup this booking replaces.
-  async function startPickup(r, btn, mode, rebookOf) {
-    var o = pickupOrder(r, mode);
+  // addr = the address confirmed on the call (re-book only)
+  async function startPickup(r, btn, mode, rebookOf, addr) {
+    var o = Object.assign(pickupOrder(r, mode), addr || {});
     if (!o.name || !o.phone || !o.add || !/^\d{6}$/.test(o.pin)) { alert('The request is missing the name, number, address or PIN — fix it first.'); return; }
     btn.disabled = true; btn.textContent = 'Checking…';
     sb = { mode: 'pickup', r: r, o: o, btn: btn, sv: {}, refused: {}, note: '', rebook: rebookOf || null };
@@ -4083,11 +4143,11 @@ window.TMSku = (function () {
       if (alt) { sb.note = o.courier + " can't pick up from " + o.pin + ' — using ' + alt + '.'; o.courier = alt; }
     }
     btn.style.display = 'none';
-    ['req-foc', 'req-drn-refund', 'req-drn-replace', 'req-rebook'].forEach(function (id) { var x = document.getElementById(id); if (x) x.style.display = 'none'; });
+    ['req-foc', 'req-drn-refund', 'req-drn-replace', 'req-rebook', 'req-askself', 'req-self'].forEach(function (id) { var x = document.getElementById(id); if (x) x.style.display = 'none'; });
     if (isDRN(r)) sb.note = (mode === 'refund' ? 'Return & Refund' : 'Replace & send back') + ' — pickup from the customer.' + (sb.note ? ' ' + sb.note : '');
     if (rebookOf) {
       var old = reqPickupLeg(r);
-      sb.note = 'Re-booking — ' + rebookOf + ' was ' + pickupDeadReason(old) + '. Call the customer first to fix a time.' + (sb.note ? ' ' + sb.note : '');
+      sb.note = 'Re-booking — ' + rebookOf + ' was ' + pickupDeadReason(old) + '.' + (sb.note ? ' ' + sb.note : '');
     }
     renderSendBack();
     var panel = document.getElementById('cm-confirm'); if (panel) panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -4137,7 +4197,8 @@ window.TMSku = (function () {
         throw new Error(msg);
       }
       // Booked → mark the request approved with this pickup as its case
-      var a = await post('ccClaimAction', { claim_id: r.claim_id, kind: 'approve', case_id: order.order, rebook: !!sb.rebook });
+      var a = await post('ccClaimAction', { claim_id: r.claim_id, kind: 'approve', case_id: order.order, rebook: !!sb.rebook,
+        address: sb.rebook ? { address: order.add, pincode: order.pin, city: order.city, state: order.state } : undefined });
       if (!a || !a.ok) alert('Pickup ' + order.order + ' booked, but the request was not marked approved: ' + ((a && a.error) || 'error'));
       sb = null;
       await load(false);
@@ -4203,7 +4264,7 @@ window.TMSku = (function () {
       if (items.length > 1 || items[0].qty > 1) order.parts = items;
       var res = await post('selfShipCreate', { order: order });
       if (!res || !res.ok) throw new Error((res && res.error) || 'failed');
-      var a = await post('ccClaimAction', { claim_id: r.claim_id, kind: 'approve', case_id: order.order, self_ship: true, message: info });
+      var a = await post('ccClaimAction', { claim_id: r.claim_id, kind: 'approve', case_id: order.order, self_ship: true, rebook: !!r.case_id, message: info });
       if (!a || !a.ok) alert('Self-ship case ' + order.order + ' saved, but the request was not linked to it: ' + ((a && a.error) || 'error'));
       await load(false);
       var c = cases.filter(function (x) { return x.reverse && x.reverse.order_id === order.order; })[0];
@@ -4590,9 +4651,9 @@ window.TMSku = (function () {
     });
     document.getElementById('sb-no').addEventListener('click', function () {
       panel.hidden = true; panel.innerHTML = '';
-      if (sb.mode === 'foc' || sb.mode === 'pickup') document.querySelectorAll('#req-approve, #req-foc, #req-rebook').forEach(function (b) { b.style.display = ''; });
+      if (sb.mode === 'foc' || sb.mode === 'pickup') document.querySelectorAll('#req-approve, #req-foc, #req-rebook, #req-askself, #req-self').forEach(function (b) { b.style.display = ''; });
       if (sb.mode === 'spare') document.querySelectorAll('#req-spare').forEach(function (b) { b.style.display = ''; });
-      sb.btn.style.display = ''; sb.btn.disabled = false; sb.btn.innerHTML = sb.mode === 'pickup' ? 'Book Pickup' : sb.mode === 'spare' ? 'Dispatch spare part' : sb.mode === 'foc' ? 'Send FOC part' : sb.mode === 'resend' ? 'Send back again &#8594;' : 'Send back &#8594;';
+      sb.btn.style.display = ''; sb.btn.disabled = false; sb.btn.innerHTML = sb.rebook ? 'Re-book pickup' : sb.mode === 'pickup' ? 'Book Pickup' : sb.mode === 'spare' ? 'Dispatch spare part' : sb.mode === 'foc' ? 'Send FOC part' : sb.mode === 'resend' ? 'Send back again &#8594;' : 'Send back &#8594;';
       sb = null;
     });
     document.getElementById('sb-yes').addEventListener('click', function () { readInputs(); sb.mode === 'pickup' ? bookPickup(this) : (sb.mode === 'foc' || sb.mode === 'spare') ? bookFoc(this) : bookSendBack(this); });
@@ -6486,6 +6547,10 @@ window.TMSku = (function () {
       if (!drn && open && !nv && !r.spare_only) q += '<button type="button" class="case-act primary' + (oow ? ' locked' : '') + '" id="req-approve">' + (oow ? '&#128274; Book pickup after payment' : 'Book Pickup') + '</button>';
       // The courier cancelled / lost / returned the pickup before it reached us
       if (dead && !fin) q += '<button type="button" class="case-act primary" id="req-rebook" title="' + esc('Last pickup ' + r.case_id + ' was ' + pickupDeadReason(reqPickupLeg(r))) + '">Re-book pickup</button>';
+      // 2nd pickup cancelled too → ask the customer to send it by their own courier (27-Dec-2026)
+      if (dead && !fin && pickupFails(r) >= 2) q = q.replace('case-act primary" id="req-rebook"', 'case-act" id="req-rebook"')
+        .replace(/^/, '<button type="button" class="case-act primary" id="req-askself">' + (selfAsked(r) ? 'Ask for self ship again' : 'Ask for self ship') + '</button>') +
+        '<button type="button" class="case-act" id="req-self">Customer self-shipped</button>';
       // Free part: under warranty and delivery issues, also instead of re-booking a cancelled pickup
       if ((open || (dead && !fin)) && !nv && !oow) q += '<button type="button" class="case-act" id="req-foc"' +
         (r.case_id ? ' title="Send the part instead of re-booking the cancelled pickup ' + esc(r.case_id) + '"' : '') + '>Send FOC part</button>';
@@ -6513,8 +6578,9 @@ window.TMSku = (function () {
     // Re-book keeps the first booking's job (Refund / Replacement / Repair)
     on('req-rebook', function (b) {
       var old = reqPickupLeg(r), job = String((old && old.job_type) || '');
-      startPickup(r, b, job === 'Refund' ? 'refund' : job === 'Replacement' ? 'replace' : undefined, r.case_id);
+      askAddress(r, b, job === 'Refund' ? 'refund' : job === 'Replacement' ? 'replace' : undefined, old);
     });
+    on('req-askself', function () { askSelfShip(r); });
     if (isNV(r)) { if (document.getElementById('vf-box')) { wireVerify(r); invPrefill(r); } return; }
     // Delivered date (website orders): fetched once, then saved on the request
     if (!isDRN(r) && !r.delivered_at && !delHtml[r.claim_id]) {
@@ -7155,7 +7221,7 @@ window.TMSku = (function () {
         '<td class="prod-cell req-prod" title="' + esc(r.confirmed_product || r.product) + '">' + prodCell(r.confirmed_product || r.product, r.confirmed_sku || (r.confirmed_product ? '' : r.order_skus)) + '</td>' +
         '<td class="ref-cell" title="' + esc((r.platform || '\u2014') + ' · ' + (r.order_id || '\u2014')) + '">' + esc(r.platform || '\u2014') + '<div class="sub mono">' + esc(r.order_id || '\u2014') + '</div></td>' +
         '<td>' + (wf ? '<span class="badge ' + st[1] + '" title="' + esc(wf.note) + '">Waiting: ' + esc(wf.label) + '</span>' + (daysAgo(wf.at) !== null ? '<div class="sub">asked ' + (daysAgo(wf.at) ? daysAgo(wf.at) + 'd ago' : 'today') + '</div>' : '')
-          : '<span class="badge ' + st[1] + '">' + esc(st[0]) + '</span>') + (wf && wf.label === 'Payment' ? facChip(r) : payChip(r)) + (st[0] === 'Pickup cancelled' ? '<div class="sub req-why" title="' + esc(pickupWhy(reqPickupLeg(r))) + '">' + esc(pickupWhy(reqPickupLeg(r))) + '</div>' : '') + (cs ? '<div class="sub">' + esc(r.case_id + ' · ' + cs) + '</div>' : '') + '</td>' +
+          : '<span class="badge ' + st[1] + '">' + esc(st[0]) + '</span>') + (wf && wf.label === 'Payment' ? facChip(r) : payChip(r)) + (st[0] === 'Pickup cancelled' ? '<div class="sub req-why" title="' + esc(pickupWhy(reqPickupLeg(r))) + '">' + esc(pickupWhy(reqPickupLeg(r))) + (selfAsked(r) ? ' \u00b7 self ship asked ' + esc(shortWhen(selfAsked(r).at)) : pickupFails(r) >= 2 ? ' \u00b7 2nd time' : '') + '</div>' : '') + (cs ? '<div class="sub">' + esc(r.case_id + ' · ' + cs) + '</div>' : '') + '</td>' +
         '<td class="need-cell" title="' + esc(r.issue_type + (r.issue_detail ? ' — ' + r.issue_detail : '')) + '">' + noteLineHtml(latestNote(r)) + esc(r.issue_type) + (wf && wf.note ? '<div class="sub" title="' + esc(wf.note) + '">Asked: ' + esc(wf.note) + '</div>' : (isDRN(r) && r.issue_detail ? '<div class="sub">' + esc(r.issue_detail) + '</div>' : '')) + '</td>' +
         '<td>' + reqAgeHtml(r) + '</td>' +
         '<td class="act-cell muted">' + (r.file_count || 0) + ' file(s)</td></tr>';

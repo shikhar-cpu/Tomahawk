@@ -11680,6 +11680,19 @@ async function srAction(env, user, b) {
     }
     sets.case_id = caseId;
   }
+  // Re-booked from a different address (27-Dec-2026): saved on the request, the old one stays in the history.
+  // Name / mobile of the pickup stay on the booking only, the customer's own number is never replaced here.
+  let addrNote = '';
+  if (rebookOf && b.self_ship !== true && b.address && typeof b.address === 'object') {
+    const t = (v, n) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, n), a = b.address;
+    const nw = { address: t(a.address, 300), city: t(a.city, 60), state: t(a.state, 60), pincode: t(a.pincode, 6) };
+    const same = (x, y) => String(x || '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '') === String(y || '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '');
+    if (nw.address && /^\d{6}$/.test(nw.pincode) && !(same(nw.address, row.address) && nw.pincode === String(row.pincode || ''))) {
+      const text = x => [x.address, x.city, x.state, x.pincode].filter(Boolean).join(', ');
+      addrNote = 'Pickup address changed from "' + text(row) + '" to "' + text(nw) + '"';
+      Object.assign(sets, nw);
+    }
+  }
   let emailed = false;
   if (k.subject && !(kind === 'approve' && b.self_ship === true)) {
     // Send FOC part (07-Nov-2026): approve with a free part instead of a pickup
@@ -11690,8 +11703,8 @@ async function srAction(env, user, b) {
     if (msg && (kind === 'approve' || kind === 'resolve')) lines.push('', msg);
     emailed = await srEmailCustomer(env, row, spareApprove ? 'Spare part on its way' : focApprove ? 'Free part on its way' : rebookOf ? 'Pickup booked again' : k.subject, lines);
   }
-  await srAddEvent(env.DB, row.claim_id, { by: (user && user.username) || 'unknown', kind: rebookOf ? 'rebooked' : kind,
-    note: rebookOf ? 'New pickup ' + sets.case_id + ' replaces cancelled ' + rebookOf + (msg ? ' — ' + msg : '')
+  await srAddEvent(env.DB, row.claim_id, { by: (user && user.username) || 'unknown', kind: rebookOf && b.self_ship !== true ? 'rebooked' : kind,
+    note: rebookOf ? (b.self_ship === true ? 'Self-shipped parcel ' : 'New pickup ') + sets.case_id + ' replaces cancelled ' + rebookOf + (addrNote ? '. ' + addrNote : '') + (msg ? ' — ' + msg : '')
       : focInsteadOf ? 'FOC ' + sets.case_id + ' sent instead of re-booking cancelled pickup ' + focInsteadOf + (msg ? ' — ' + msg : '') : (msg || null),
     case_id: sets.case_id || null, emailed }, sets);
   // Re-booked pickup points back at the cancelled one.
