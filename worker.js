@@ -16010,10 +16010,11 @@ async function submitWarrantyClaim(env, b, ip, opts) {
   if (sent.done) return sent.done;
   const files = sent.files;
   const photos = files.filter(x => x.mime.startsWith('image/'));
-  if (!photos.length) throw claimErr('Please add at least one photo of the product / issue.');
+  // Hidden test page (test: true): photos and video are optional, so many cases can be tried quickly (27-Dec-2026)
+  if (!photos.length && !test) throw claimErr('Please add at least one photo of the product / issue.');
   if (photos.length > 3 || files.length - photos.length > 1) throw claimErr('Up to 3 photos and 1 video, please.');
   // Product video is required (30-Oct-2026, matches the live website form) — except for missing parts.
-  if (files.length === photos.length && f.issue_type !== 'Missing part / accessory') throw claimErr('Please add a short video showing the problem.');
+  if (files.length === photos.length && !test && f.issue_type !== 'Missing part / accessory') throw claimErr('Please add a short video showing the problem.');
   if (files.reduce((n, x) => n + x.base64.length, 0) > CLAIM_MAX_BYTES) throw claimErr('Files are too large — please use a shorter video or fewer photos.');
 
   await ensureServiceRequestCols(env.DB);
@@ -16606,9 +16607,9 @@ async function submitDeliveryIssue(env, b, ip, opts) {
 
   const files = sent.files;
   const photos = files.filter(x => x.mime.startsWith('image/'));
-  if (photos.length < 2) throw claimErr('Please add a photo of the outer box and a photo of the product.');
+  if (photos.length < 2 && !test) throw claimErr('Please add a photo of the outer box and a photo of the product.');
   if (photos.length > 3 || files.length - photos.length > 1) throw claimErr('Up to 3 photos and 1 video, please.');
-  if (DRN_VIDEO_ISSUES.includes(f.issue_type) && files.length === photos.length) throw claimErr('Please add a short video showing the issue.');
+  if (DRN_VIDEO_ISSUES.includes(f.issue_type) && files.length === photos.length && !test) throw claimErr('Please add a short video showing the issue.');
   if (files.reduce((n, x) => n + x.base64.length, 0) > CLAIM_MAX_BYTES) throw claimErr('Files are too large — please use a shorter video or fewer photos.');
 
   if (open) return srAddToTicket(env, open, { ...f, product: it.title }, files);
