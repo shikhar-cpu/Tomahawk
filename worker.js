@@ -16560,7 +16560,9 @@ async function oneFormLookup(env, oc, test, on) {
 // Product photo for the form's product cards (27-Dec-2026): the website first, also products taken off it
 // (archived), then the Amazon listing, then Unicommerce. No photo found → item unchanged. Never fails the lookup.
 async function withItemPhotos(env, items) {
-  const need = [...new Set((items || []).filter(it => !it.photo && it.sku && !PLACEHOLDER_SKU.test(it.sku)).map(it => it.sku))].slice(0, 20);
+  const main = sku => String(sku).replace(/(_.*|-bare[- ]?tools?.*)$/i, '');   // TCB-20A_Bare-Tool → TCB-20A, same machine
+  const skus = (items || []).filter(it => !it.photo && it.sku && !PLACEHOLDER_SKU.test(it.sku)).map(it => it.sku).slice(0, 20);
+  const need = [...new Set(skus.concat(skus.map(main)))];
   if (!need.length) return items;
   const base = env.SUPABASE_URL.replace(/\/$/, '') + '/rest/v1/';
   const get = async path => { try { const x = await fetch(base + path, { headers: supabaseHeaders(env) }); return x.ok ? (await x.json()) || [] : []; } catch (e) { return []; } };
@@ -16568,6 +16570,7 @@ async function withItemPhotos(env, items) {
   const url = u => {
     u = String(u || '');
     if (/^https:\/\/cdn\.shopify\.com\//.test(u)) return u + (u.includes('?') ? '&' : '?') + 'width=400';
+    if (/^https:\/\/team\.tomahawk\.tools\/img\/products\//.test(u)) return u;
     if (/^https:\/\/m\.media-amazon\.com\//.test(u)) return u.replace(/(\._[^/]*_)?\.(jpe?g|png)$/i, '._SX400_.$2');
     return '';
   };
@@ -16584,7 +16587,10 @@ async function withItemPhotos(env, items) {
     asins.forEach(x => put(x.seller_sku, (cat.find(c => c.asin === x.asin) || {}).main_image_url));
   }
   uc.forEach(x => put(x.sku, x.u));
-  return items.map(it => (!it.photo && pic[it.sku] ? { ...it, photo: pic[it.sku] } : it));
+  return items.map(it => {
+    const p = !it.photo && it.sku && (pic[it.sku] || pic[main(it.sku)]);
+    return p ? { ...it, photo: p } : it;
+  });
 }
 async function withMarketDeliveredAt(env, oc, w, test, on) {
   if (!on || !w || !w.found || w.cancelled || !/^(Amazon|Flipkart)$/.test(oc.platform || '')) return w;
