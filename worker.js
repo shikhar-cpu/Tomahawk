@@ -4349,8 +4349,7 @@ const portalWorker = {
           return json({ ok: true, format_ok: true, order_id: oc.order_id, platform_detected: oc.platform, open_request: openRequest,
             ...(openRequest ? { open_request_message: 'A request already exists for this order. If it is yours, track it on the Track Your Request page using the mobile number you gave then.' } : {}),
             // One form (Amazon / Flipkart): delivery date from our data. Asked for by that form only, so the older pages see no change.
-            ...(await withMarketDeliveredAt(env, oc, await withWebsiteDeliveredAt(env, oc.order_id, await warrantyLookup(env, oc.order_id), isTest),
-              isTest, isTest || url.searchParams.get('one_form') === '1')) });
+            ...(await oneFormLookup(env, oc, isTest, isTest || url.searchParams.get('one_form') === '1')) });
         } catch (e) {
           return json({ ok: false, error: 'Lookup failed — please try again later.' }, 502);
         }
@@ -16549,6 +16548,43 @@ async function marketDeliveredOn(env, platform, orderId, orderDate) {
   if (!d && /^\d{4}-\d{2}-\d{2}$/.test(od)) d = out([istDay(Date.parse(od + 'T12:00:00Z') + MARKET_USUAL_DAYS * 86400000)], 'usual');
   if (d && od && d.day < od) d.day = od;
   return d;
+}
+async function oneFormLookup(env, oc, test, on) {
+  const w = await warrantyLookup(env, oc.order_id);
+  const [d, items] = await Promise.all([
+    withWebsiteDeliveredAt(env, oc.order_id, w, test).then(x => withMarketDeliveredAt(env, oc, x, test, on)),
+    on && w.found ? withItemPhotos(env, w.items) : w.items
+  ]);
+  return items ? { ...d, items } : d;
+}
+// Product photo for the form's product cards (27-Dec-2026): the website first, also products taken off it
+// (archived), then the Amazon listing, then Unicommerce. No photo found → item unchanged. Never fails the lookup.
+async function withItemPhotos(env, items) {
+  const need = [...new Set((items || []).filter(it => !it.photo && it.sku && !PLACEHOLDER_SKU.test(it.sku)).map(it => it.sku))].slice(0, 20);
+  if (!need.length) return items;
+  const base = env.SUPABASE_URL.replace(/\/$/, '') + '/rest/v1/';
+  const get = async path => { try { const x = await fetch(base + path, { headers: supabaseHeaders(env) }); return x.ok ? (await x.json()) || [] : []; } catch (e) { return []; } };
+  const inList = a => 'in.(' + a.map(v => encodeURIComponent('"' + String(v).replace(/["\\]/g, '') + '"')).join(',') + ')';
+  const url = u => {
+    u = String(u || '');
+    if (/^https:\/\/cdn\.shopify\.com\//.test(u)) return u + (u.includes('?') ? '&' : '?') + 'width=400';
+    if (/^https:\/\/m\.media-amazon\.com\//.test(u)) return u.replace(/(\._[^/]*_)?\.(jpe?g|png)$/i, '._SX400_.$2');
+    return '';
+  };
+  const pic = {}, put = (sku, u) => { if (sku && !pic[sku] && url(u)) pic[sku] = url(u); };
+  const [shop, uc, lst] = await Promise.all([
+    get('shopify_products?select=sku,main_image_url&main_image_url=not.is.null&sku=' + inList(need)),
+    get('uc_item_types?select=sku,u:raw->>imageUrl&sku=' + inList(need)),
+    get('amz_listings?select=seller_sku,asin&asin=not.is.null&seller_sku=' + inList(need))
+  ]);
+  shop.forEach(x => put(x.sku, x.main_image_url));
+  const asins = lst.filter(x => !pic[x.seller_sku]);
+  if (asins.length) {
+    const cat = await get('amz_catalog?select=asin,main_image_url&asin=' + inList(asins.map(x => x.asin)));
+    asins.forEach(x => put(x.seller_sku, (cat.find(c => c.asin === x.asin) || {}).main_image_url));
+  }
+  uc.forEach(x => put(x.sku, x.u));
+  return items.map(it => (!it.photo && pic[it.sku] ? { ...it, photo: pic[it.sku] } : it));
 }
 async function withMarketDeliveredAt(env, oc, w, test, on) {
   if (!on || !w || !w.found || w.cancelled || !/^(Amazon|Flipkart)$/.test(oc.platform || '')) return w;
