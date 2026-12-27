@@ -7291,6 +7291,8 @@ window.TMSku = (function () {
       // What the customer checked on the "Report a Problem" form, "[CHECKS: a | b | result: ...]" (27-Dec-2026)
       else if (/^CHECKS\s*:/i.test(x)) x.replace(/^CHECKS\s*:\s*/i, '').split('|').forEach(function (c) { if (c.trim()) out.chips.push('Checked: ' + c.trim()); });
       else if (/^SAFETY\s*:/i.test(x)) out.chips.unshift('\u26A0 ' + x.replace(/^SAFETY\s*:\s*/i, 'Safety: '));   // smoke or spark on the form
+      // New Amazon / Flipkart order: the form sent them to the app first, they came back (27-Dec-2026)
+      else if (/^(Amazon|Flipkart) did not help the customer$/i.test(x)) out.chips.unshift(x);
       else if (/hindi/i.test(x)) out.chips.push('Form in Hindi');
     });
     return out;
