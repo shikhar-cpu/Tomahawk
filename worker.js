@@ -3211,7 +3211,7 @@ async function perfCases(DB, alias, from, to, me) {
       FROM delhivery_orders WHERE created_at >= '${PERF_CASES_FROM}' AND order_id NOT LIKE '%test%' ORDER BY created_at, id`),
     rows(`SELECT claim_id, status, close_reason, closed_at, created_at, (SELECT group_concat(DISTINCT json_extract(j.value, '$.by')) FROM ${EV}) bys,
       (SELECT json_extract(j.value, '$.by') FROM ${EV} WHERE json_extract(j.value, '$.kind') IN ('closed', 'resolve') ORDER BY j.key DESC LIMIT 1) closer
-      FROM warranty_claims WHERE created_at >= '${PERF_CASES_FROM}'`),
+      FROM warranty_claims WHERE created_at >= '${PERF_CASES_FROM}' AND claim_id NOT LIKE 'TEST-%'`),
     Promise.all(['cc_notes:case_key', 'cc_calls:case_key', 'cc_resolution:case_key', 'cc_shares:claim_id'].map(x => { const [t, k] = x.split(':'); return rows(`SELECT DISTINCT ${k} k, by_user u FROM ${t}`); })),
     rows(`SELECT claim_id, status, doc_type FROM repair_payments WHERE id IN (SELECT MAX(id) FROM repair_payments WHERE COALESCE(kind, 'repair') <> 'final' GROUP BY claim_id, COALESCE(kind, 'repair'))`)
   ]);
@@ -3325,9 +3325,9 @@ async function perfLoad(env, user, from, to) {
   add('delhivery_orders', "'refund'", 'refunded_by', 'refunded_at', ref, "'Refund paid'", "COALESCE(refunded_by, '') <> ''");
   // Request history: what people did, what customers did, what went out by itself
   add('warranty_claims w, json_each(w.events_json) j', `'ev:' || COALESCE(${ev('kind')}, '')`, ev('by'), ev('at'), 'w.claim_id',
-    `CASE WHEN ${ev('kind')} = 'whatsapp' OR ${ev('by')} IN ('system', 'customer') THEN substr(COALESCE(${ev('note')}, ''), 1, 70) ELSE '' END`, "json_valid(w.events_json)");
-  add('warranty_claims', "'c:new'", "'customer'", 'created_at', 'claim_id', "COALESCE(request_type, '')");
-  add('warranty_claims', "'c:rating'", "'customer'", 'fb_at', 'claim_id', "COALESCE(fb_rating, '')", 'fb_at IS NOT NULL');
+    `CASE WHEN ${ev('kind')} = 'whatsapp' OR ${ev('by')} IN ('system', 'customer') THEN substr(COALESCE(${ev('note')}, ''), 1, 70) ELSE '' END`, "json_valid(w.events_json) AND w.claim_id NOT LIKE 'TEST-%'");
+  add('warranty_claims', "'c:new'", "'customer'", 'created_at', 'claim_id', "COALESCE(request_type, '')", "claim_id NOT LIKE 'TEST-%'");
+  add('warranty_claims', "'c:rating'", "'customer'", 'fb_at', 'claim_id', "COALESCE(fb_rating, '')", "fb_at IS NOT NULL AND claim_id NOT LIKE 'TEST-%'");
   add('cc_perf_zoho', "CASE WHEN dir = 'in' THEN 'c:chat' WHEN is_bot = 1 THEN 'a:chat' ELSE 'chat' END", "CASE WHEN dir = 'in' THEN 'customer' ELSE COALESCE(NULLIF(agent_email, ''), agent, '') END", 'at', "COALESCE(NULLIF(request_id, ''), 'Ticket ' || ticket_no)", 'channel');
   add('general_queries', "'c:query'", "'customer'", 'created_at', 'query_id', "''", 'COALESCE(is_test, 0) = 0');
   add('general_queries, json_each(general_queries.replies_json) j', "'query'", ev('by'), ev('at'), 'query_id', "''", 'json_valid(replies_json) AND COALESCE(is_test, 0) = 0');
@@ -4328,6 +4328,7 @@ const portalWorker = {
       // products and 6-month warranty status. Never returns customer
       // name / phone / address. Rate-limited per visitor IP.
       if (request.method === 'GET' && action === 'warrantyLookup') {
+        const isTest = url.searchParams.get('test') === '1';   // hidden test page → sees TEST- requests only
         const orderId = String(url.searchParams.get('order_id') || '').trim().slice(0, 40);
         if (!orderId) return json({ ok: false, error: 'Enter an order ID' }, 400);
         // Optional &platform= → format check first; a bad format returns the hint without using up the rate limit
@@ -4335,7 +4336,7 @@ const portalWorker = {
         const oc = checkOrderId(plat, orderId);
         if (!oc.ok) return json({ ok: true, found: false, format_ok: false, hint: oc.hint });
         const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
-        if (!(await warrantyRateOk(env.DB, ip))) {
+        if (!(await warrantyRateOk(env.DB, (isTest ? 'test:' : '') + ip, isTest ? 60 : 0))) {
           return json({ ok: false, error: 'Too many checks — please try again in an hour.' }, 429);
         }
         try {
@@ -4343,11 +4344,11 @@ const portalWorker = {
           let openRequest = false;
           try {
             await ensureServiceRequestCols(env.DB);
-            openRequest = (await srOpenTickets(env.DB, normOrderId(oc.order_id))).length > 0;   // any type
+            openRequest = (await srOpenTickets(env.DB, srOrderKey(oc.order_id, isTest))).length > 0;   // any type
           } catch (e) { /* ignore — the submit check still applies */ }
           return json({ ok: true, format_ok: true, order_id: oc.order_id, platform_detected: oc.platform, open_request: openRequest,
             ...(openRequest ? { open_request_message: 'A request already exists for this order. If it is yours, track it on the Track Your Request page using the mobile number you gave then.' } : {}),
-            ...(await withWebsiteDeliveredAt(env, oc.order_id, await warrantyLookup(env, oc.order_id))) });
+            ...(await withWebsiteDeliveredAt(env, oc.order_id, await warrantyLookup(env, oc.order_id), isTest)) });
         } catch (e) {
           return json({ ok: false, error: 'Lookup failed — please try again later.' }, 502);
         }
@@ -4375,13 +4376,14 @@ const portalWorker = {
       // emails support (photos attached) + a confirmation to the customer.
       if (request.method === 'POST' && act === 'warrantyClaimSubmit') {
         const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
-        if (!(await warrantyRateOk(env.DB, 'claim:' + ip, 5))) {
+        const isTest = !!body && body.test === true;   // hidden test page: own limit, so many scenarios can be tried
+        if (!(await warrantyRateOk(env.DB, (isTest ? 'claimtest:' : 'claim:') + ip, isTest ? 30 : 5))) {
           return json({ ok: false, error: 'Too many claims from this connection — please try again in an hour.' }, 429);
         }
         try {
           const sr = await keepGoing(ctx, submitWarrantyClaim(env, body || {}, ip));
           // AI reads the invoice of a new NV- request after the reply has gone (23-Dec-2026) — quiet
-          if (ctx && ctx.waitUntil && sr && sr.ok && /^NV-/.test(sr.claim_id || '')) ctx.waitUntil(ccInvoiceAuto(env, sr.claim_id));
+          if (ctx && ctx.waitUntil && sr && sr.ok && /^(TEST-)?NV-/.test(sr.claim_id || '')) ctx.waitUntil(ccInvoiceAuto(env, sr.claim_id));
           return json(sr);
         } catch (e) {
           if (e.userError) return json({ ok: false, error: e.message }, 400);
@@ -5184,7 +5186,7 @@ const portalWorker = {
         if (!(await warrantyRateOk(env.DB, 'invup:' + ip, 10))) return json({ ok: false, error: 'Too many tries — please try again in an hour.' }, 429);
         try {
           const r = await keepGoing(ctx, srInvoiceUpload(env, body || {}));
-          if (ctx && ctx.waitUntil && r && r.ok && /^NV-/.test(r.claim_id || '')) ctx.waitUntil(ccInvoiceAuto(env, r.claim_id));   // AI reads the new invoice (23-Dec-2026)
+          if (ctx && ctx.waitUntil && r && r.ok && /^(TEST-)?NV-/.test(r.claim_id || '')) ctx.waitUntil(ccInvoiceAuto(env, r.claim_id));   // AI reads the new invoice (23-Dec-2026)
           return json(r, r.ok ? 200 : 400);
         } catch (e) {
           console.error('invoice upload failed:', e.message);
@@ -8522,6 +8524,10 @@ const portalWorker = {
           }
         }
 
+        // TEST- requests (27-Dec-2026): the remark of every booking starts with the request ID
+        if (['ekartCreateOrder', 'selfShipCreate', 'otherCourierCreate', 'delhiveryCreateOrder'].includes(act) && isTestId(((body && body.order) || {}).remark))
+          return json({ ok: false, error: TEST_NO_BOOKING }, 400);
+
         // ── EKART — create a forward order (same inputs as delhiveryCreateOrder).
         if (act === 'ekartCreateOrder') {
           await ensureDelhiveryTable(env.DB);
@@ -10532,6 +10538,7 @@ async function nextDelhiveryOrderId(DB, prefix) {
 // so both legs of a round share the same number.
 async function nextClaimOrderId(DB, claimId, dir, fromId) {
   const claim = String(claimId || '').trim().toUpperCase();
+  if (isTestId(claim)) return { error: TEST_NO_BOOKING };
   if (!/^[A-Z]{2,3}-\d{6}-\d{1,3}$/.test(claim) || /^NV-/.test(claim)) return { error: 'Not a verified request ID: ' + claim };
   const letter = dir === 'forward' ? 'F' : 'R';
   const base = letter + claim;
@@ -11570,6 +11577,7 @@ async function srAction(env, user, b) {
   if (!claimId || !k) return { ok: false, error: 'claim_id and a valid kind are required' };
   const row = await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ? OR prev_claim_id = ?').bind(claimId, claimId).first();
   if (!row) return { ok: false, error: 'No such request' };
+  if (kind === 'approve' && isTestId(row.claim_id)) return { ok: false, error: TEST_NO_BOOKING };
   if (kind === 'approve' && /^NV-/.test(row.claim_id)) return { ok: false, error: 'Verify the order first (Verify order tab)' };
   let rebookOf = null;   // set when this approve re-books a courier-cancelled pickup
   let focInsteadOf = null;   // set when an FOC part goes out instead of re-booking a cancelled pickup (10-Dec-2026)
@@ -11649,7 +11657,7 @@ async function srInvoiceRequest(env, user, b) {
   const id = String(b.claim_id || '').trim();
   const row = await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ?').bind(id).first();
   if (!row) return { ok: false, error: 'No such request' };
-  if (!/^NV-/.test(row.claim_id)) return { ok: false, error: 'Only NV- requests (order not verified) use this' };
+  if (!/^(TEST-)?NV-/.test(row.claim_id)) return { ok: false, error: 'Only NV- requests (order not verified) use this' };
   if (['closed', 'not_covered'].includes(row.status)) return { ok: false, error: 'This request is closed' };
   const platform = String(b.platform || row.platform || '');
   if (INVOICE_LINK_PLATFORMS_SKIP.includes(platform)) return { ok: false, error: 'Amazon / Flipkart / Website orders are verified by order ID' };
@@ -12198,12 +12206,12 @@ async function srVerify(env, user, b) {
   const id = s(b.claim_id, 40);
   const row = await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ?').bind(id).first();
   if (!row) return { ok: false, error: 'No such request' };
-  if (!/^NV-/.test(row.claim_id)) return { ok: false, error: 'Only NV- requests need verifying' };
+  if (!/^(TEST-)?NV-/.test(row.claim_id)) return { ok: false, error: 'Only NV- requests need verifying' };
   if (['closed', 'not_covered'].includes(row.status)) return { ok: false, error: 'This request is closed' };
 
   const orderId = normOrderId(s(b.order_id, 40) || row.order_id);
   if (orderId.length < 3) return { ok: false, error: 'Enter the order ID' };
-  const orderKey = normOrderId(orderId);
+  const orderKey = srOrderKey(orderId, isTestId(row.claim_id));
   let platform = s(b.platform, 30) || row.platform;
   if (CLAIM_PLATFORMS.indexOf(platform) === -1) platform = row.platform;
 
@@ -12604,6 +12612,7 @@ async function rpCreate(env, user, b) {
   const amount = Math.round(lines.reduce((t, l) => t + l.amount, 0) * 100) / 100;
   const desc = (clean(b.description) || lines.map(l => l.label).filter(Boolean).join(', ')).slice(0, 300);
   if (!claimId) return { ok: false, error: 'claim_id is required' };
+  if (isTestId(claimId)) return { ok: false, error: 'This is a TEST request: payment links and invoices are switched off for it.' };
   if (!lines.length || !(amount > 0) || amount > 200000) return { ok: false, error: kind === 'logistics' ? 'Enter the pickup and delivery charges (before GST).' : kind === 'delivery' ? 'Enter the delivery charge (before GST).' : 'Enter the repair cost (before GST).' };
   if (lines.some(l => !l.label)) return { ok: false, error: 'Every charge line needs a name.' };
   if (!desc) return { ok: false, error: 'Describe the repair work in a few words.' };
@@ -13595,7 +13604,7 @@ async function ccAiReadInput(env, rawId) {
   const words = ccAiCleanText(desc.replace(/\[[^\]]*\]/g, ' '), 1500);
   const formDate = (/purchase date\s+(\d{4}-\d{2}-\d{2})/i.exec(desc) || [])[1] || '';
   const bought = ccAiIstDay(r.order_date) || formDate, delivered = ccAiIstDay(r.delivered_at), rep = ccAiIstDay(r.created_at);
-  const drn = isDrnRow(r), nv = /^NV-/.test(r.claim_id || '');
+  const drn = isDrnRow(r), nv = /^(TEST-)?NV-/.test(r.claim_id || '');
   return { case_id: r.claim_id, data: {
     case_type: drn ? 'Delivery issue (DRN)' : nv ? 'Service request, order not verified yet (NV)' : 'Warranty / service request (SR)',
     product: ccAiCleanText(r.confirmed_product || r.product, 160), sku: ccAiCleanText(r.confirmed_sku || r.order_skus, 120),
@@ -14102,7 +14111,7 @@ async function ccInvoiceRead(env, rawId, opts) {
   if (!/^[A-Z][A-Z0-9-]{3,39}$/.test(id)) return { ok: false, status: 404, error: 'No such request' };
   const row = await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ? OR prev_claim_id = ?').bind(id, id).first();
   if (!row) return { ok: false, status: 404, error: 'No such request' };
-  if (!/^NV-/.test(row.claim_id) || ['closed', 'not_covered'].includes(row.status)) return { ok: true, claim_id: row.claim_id, skip: 'Not an open NV request' };
+  if (!/^(TEST-)?NV-/.test(row.claim_id) || ['closed', 'not_covered'].includes(row.status)) return { ok: true, claim_id: row.claim_id, skip: 'Not an open NV request' };
   await ensureCcInvoiceTable(env.DB);
   const { pick: cands, missing, pdfOnly } = await ccInvImages(env, row, false);
   if (pdfOnly) return { ok: true, claim_id: row.claim_id, skip: 'PDF invoice: check by hand' };
@@ -14981,14 +14990,25 @@ function istYYMMDD() {
   return ist.slice(2, 4) + ist.slice(5, 7) + ist.slice(8, 10);
 }
 
+// ── TEST requests (27-Dec-2026, Naimuddin) ──
+// The hidden page tomahawk.tools/pages/raise-request-test sends test: true. Such a request is
+// saved like any other but its ID starts with TEST- (TEST-WRN-261227-01, own running number),
+// so it is easy to see and delete. It never mixes with real requests: order_key gets TEST: in
+// front, WhatsApp goes only to SR_WA_TEST_PHONES, customer email only to our own addresses, and
+// couriers and payment links are refused.
+const TEST_NO_BOOKING = 'This is a TEST request: courier booking is switched off for it.';
+function isTestId(id) { return /^TEST-/i.test(String(id || '').trim()); }
+function srOrderKey(orderId, test) { return (test ? 'TEST:' : '') + normOrderId(orderId); }
+function srWaTestOnly(mode, claimId, phone) { return (mode !== 'live' || isTestId(claimId)) && SR_WA_TEST_PHONES.indexOf(phone) === -1; }
+
 // Request IDs share ONE running number per day across all types (21-Nov-2026):
 //   SRN-261121-01, WRN-261121-02, SRN-261121-03, DRN-261121-04, NV-261121-05 …
 // Returns the next free number for that date (highest used today + 1).
 // prev_claim_id is checked too, so a number freed by a type change is never reused.
-async function nextSharedClaimNumber(DB, datePart) {
+async function nextSharedClaimNumber(DB, datePart, test) {
   const rows = await DB.prepare('SELECT claim_id, prev_claim_id FROM warranty_claims WHERE claim_id LIKE ? OR prev_claim_id LIKE ?')
     .bind('%-' + datePart + '-%', '%-' + datePart + '-%').all();
-  const re = new RegExp('^[A-Z]+-' + datePart + '-(\\d+)$');
+  const re = new RegExp('^' + (test ? 'TEST-' : '') + '[A-Z]+-' + datePart + '-(\\d+)$');
   let max = 0;
   for (const r of rows.results || []) {
     for (const id of [r.claim_id, r.prev_claim_id]) {
@@ -15004,10 +15024,12 @@ async function nextSharedClaimNumber(DB, datePart) {
 // Older days may have the same number under two prefixes; if the kept ID is
 // already taken, fall back to the next free shared number.
 async function typeChangeIdCandidates(DB, prefix, oldId) {
+  const test = isTestId(oldId);
+  if (test) { prefix = 'TEST-' + prefix; oldId = String(oldId).replace(/^TEST-/i, ''); }
   const parts = String(oldId).split('-');
   const datePart = parts[1] || istYYMMDD();
   const keep = parts[2] && /^\d+$/.test(parts[2]) ? prefix + '-' + datePart + '-' + parts[2] : null;
-  let n = await nextSharedClaimNumber(DB, datePart);
+  let n = await nextSharedClaimNumber(DB, datePart, test);
   const out = keep ? [keep] : [];
   while (out.length < 5) out.push(prefix + '-' + datePart + '-' + String(n++).padStart(2, '0'));
   return out;
@@ -15021,7 +15043,7 @@ async function insertWithSerialId(DB, prefix, table, col, makeStmt) {
   let n;
   if (table === 'warranty_claims') {
     // Requests share one daily counter across SRN/WRN/DRN/NV (21-Nov-2026)
-    n = await nextSharedClaimNumber(DB, istYYMMDD());
+    n = await nextSharedClaimNumber(DB, istYYMMDD(), isTestId(prefix));
   } else {
     const cnt = await DB.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE ${col} LIKE ?`).bind(base + '%').first();
     n = ((cnt && cnt.n) || 0) + 1;
@@ -15054,6 +15076,8 @@ function validEmail(e) { return /^[^@\s]+@[^@\s.]+(\.[^@\s.]+)*\.[a-z]{2,}$/i.te
 // logs it, and the request itself still goes through.
 const SR_NOREPLY_FROM = 'Tomahawk Tools <no-reply@tomahawk.tools>';
 async function sendNoReplyEmail(env, { to, subject, text, html }) {
+  if (/\bTEST-[A-Z]{2,3}-\d{6}-\d+/.test(subject + ' ' + text) && !/@(bullet\.co\.in|tomahawk\.tools)$/i.test(String(to).trim()))
+    throw new Error('test request: email goes only to our own addresses');
   if (!env.RESEND_API_KEY) throw new Error('RESEND_API_KEY Worker secret missing — customer email not sent');
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
@@ -15307,7 +15331,7 @@ async function srWaProcessQueue(env) {
 async function srSendWhatsAppReceived(env, r, opts) {
   const mode = String(env.SR_WA_MODE || 'test').toLowerCase();
   if (mode === 'off') return { sent: false, skipped: 'off' };
-  if (mode !== 'live' && SR_WA_TEST_PHONES.indexOf(r.phone) === -1) return { sent: false, skipped: 'test mode' };
+  if (srWaTestOnly(mode, r.claimId, r.phone)) return { sent: false, skipped: 'test mode' };
   let step = 'setup';
   const trace = {};
   try {
@@ -15425,7 +15449,7 @@ async function srSendWhatsAppInvoice(env, row, token) {
   if (!/^[6-9]\d{9}$/.test(phone)) return { sent: false, skipped: 'no valid mobile' };
   const mode = String(env.SR_WA_MODE || 'test').toLowerCase();
   if (mode === 'off') return { sent: false, skipped: 'WhatsApp off' };
-  if (mode !== 'live' && SR_WA_TEST_PHONES.indexOf(phone) === -1) return { sent: false, skipped: 'test mode — only test numbers get WhatsApp' };
+  if (srWaTestOnly(mode, row.claim_id, phone)) return { sent: false, skipped: 'test mode — only test numbers get WhatsApp' };
   let step = 'setup';
   const trace = {};
   try {
@@ -15503,7 +15527,7 @@ async function srSendWhatsAppVerified(env, row, oldId) {
   if (!/^[6-9]\d{9}$/.test(phone)) return { sent: false, skipped: 'no valid mobile' };
   const mode = String(env.SR_WA_MODE || 'test').toLowerCase();
   if (mode === 'off') return { sent: false, skipped: 'WhatsApp off' };
-  if (mode !== 'live' && SR_WA_TEST_PHONES.indexOf(phone) === -1) return { sent: false, skipped: 'test mode — only test numbers get WhatsApp' };
+  if (srWaTestOnly(mode, row.claim_id, phone)) return { sent: false, skipped: 'test mode — only test numbers get WhatsApp' };
   let step = 'setup';
   const trace = {};
   try {
@@ -15608,7 +15632,7 @@ async function srSendWhatsAppFollowup(env, row, tpl, fields, ref, by) {
   if (!/^[6-9]\d{9}$/.test(phone)) return done({ sent: false, skipped: 'no valid mobile' });
   const mode = String(env.SR_WA_MODE || 'test').toLowerCase();
   if (mode === 'off') return done({ sent: false, skipped: 'WhatsApp off' });
-  if (mode !== 'live' && SR_WA_TEST_PHONES.indexOf(phone) === -1) return done({ sent: false, skipped: 'test mode — only test numbers get WhatsApp' });
+  if (srWaTestOnly(mode, claimId, phone)) return done({ sent: false, skipped: 'test mode — only test numbers get WhatsApp' });
   let step = 'setup';
   const trace = {};
   try {
@@ -15794,8 +15818,9 @@ async function srProductTicket(env, phone, sku, orderKey) {
   const rows = (await env.DB.prepare(
     "SELECT * FROM warranty_claims WHERE phone = ? AND COALESCE(order_key, '') <> ? AND COALESCE(status, 'new') NOT IN ('closed','not_covered') ORDER BY created_at LIMIT 20"
   ).bind(phone, orderKey).all()).results || [];
-  const same = [];
+  const same = [], test = String(orderKey).startsWith('TEST:');
   for (const row of rows) {
+    if (isTestId(row.claim_id) !== test) continue;   // test and real requests never join
     const codes = row.confirmed_sku ? [row.confirmed_sku] : row.confirmed_product ? [row.confirmed_product] : srSkuList(row.order_skus);
     if (!codes.some(c => c.toLowerCase() === want)) continue;
     if (codes.length > 1) {   // order had several items → is the reported one this product?
@@ -15898,6 +15923,7 @@ async function submitWarrantyClaim(env, b, ip, opts) {
   // Delivery issue (DRN-, 17-Nov-2026) — its own rules, same table. See submitDeliveryIssue.
   if (String(b.request_type || '').toUpperCase() === 'DRN') return submitDeliveryIssue(env, b, ip, opts);
   const silent = !!(opts && opts.silent);   // staff route ccCaseAddSilent only: no customer WhatsApp / email
+  const test = b.test === true;             // hidden test page → TEST- ID
   const clean = (v, max) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, max);
   const f = {
     name: clean(b.name, 80), phone: normPhone(clean(b.phone, 20)),
@@ -15932,7 +15958,7 @@ async function submitWarrantyClaim(env, b, ip, opts) {
   if (files.reduce((n, x) => n + x.base64.length, 0) > CLAIM_MAX_BYTES) throw claimErr('Files are too large — please use a shorter video or fewer photos.');
 
   await ensureServiceRequestCols(env.DB);
-  const orderKey = normOrderId(f.order_id);
+  const orderKey = srOrderKey(f.order_id, test);
 
   // One open request per order, any type — add this to it instead of a new ID (21-Dec-2026)
   const open = await srTicketFor(env.DB, orderKey, f.phone, f.platform, false);
@@ -15942,7 +15968,7 @@ async function submitWarrantyClaim(env, b, ip, opts) {
   let w = { found: false };
   try { w = await warrantyLookup(env, f.order_id); } catch (e) { /* lookup down — claim still goes through */ }
   // Only delivered products (21-Dec-2026) — same check as the page, so it can't be skipped
-  w = await withWebsiteDeliveredAt(env, f.order_id, w);
+  w = await withWebsiteDeliveredAt(env, f.order_id, w, test);
   if (w.can_request === false) throw claimErr(w.use_delivery_issue ? USE_DELIVERY_ISSUE_MSG : NOT_DELIVERED_MSG);
   let warrantyStatus = !w.found ? 'Order not verified' : w.cancelled ? 'Order cancelled'
     : w.under_warranty ? 'Under warranty' : 'Out of warranty';
@@ -15982,7 +16008,7 @@ async function submitWarrantyClaim(env, b, ip, opts) {
 
   // Claim ID: <prefix>-YYMMDD-NN (IST date, per-day serial per prefix).
   // Older requests keep their WC- IDs.
-  const prefix = srIdPrefix(warrantyStatus);
+  const prefix = (test ? 'TEST-' : '') + srIdPrefix(warrantyStatus);
   const claimId = await insertWithSerialId(env.DB, prefix, 'warranty_claims', 'claim_id', id => env.DB.prepare(
     `INSERT INTO warranty_claims (claim_id, order_id, order_key, platform, product, name, phone, email,
       issue_type, description, address, pincode, city, state, warranty_status, order_date, warranty_until, order_skus, file_count, ip)
@@ -16026,7 +16052,7 @@ async function submitWarrantyClaim(env, b, ip, opts) {
   ].join('\n');
   await sendGmailMessage(env, {
     to, replyTo: f.email || undefined,
-    subject: (CC_ORDER_EMAIL_TEST_MODE ? '[TEST] ' : '') + `Service Request ${claimId} · ${f.name} · ${f.order_id} · ${warrantyStatus}`,
+    subject: (CC_ORDER_EMAIL_TEST_MODE || test ? '[TEST] ' : '') + `Service Request ${claimId} · ${f.name} · ${f.order_id} · ${warrantyStatus}`,
     text, attachments: files.map((x, i) => ({ ...x, filename: claimId + '_' + (i + 1) + '_' + x.filename }))
   });
   await env.DB.prepare("UPDATE warranty_claims SET emailed_at = datetime('now') WHERE claim_id = ?").bind(claimId).run();
@@ -16187,7 +16213,7 @@ async function ucPackageStatuses(env, orderId) {
 // Adds delivered_at, days_since_delivery (IST days) and delivery_state to a
 // warrantyLookup() result for website orders. can_request: false = the page must
 // stop the customer: show not_delivered_message, or (use_delivery_issue) send them to the delivery issue form. Never fails the lookup.
-async function withWebsiteDeliveredAt(env, orderId, w) {
+async function withWebsiteDeliveredAt(env, orderId, w, test) {
   if (!w || !w.found || w.cancelled || !/website|shopify/i.test(w.platform || '')) return w;
   let d = { at: null, state: 'unknown' };
   try { d = await websiteDelivery(env, orderId); } catch (e) { console.warn('warrantyLookup delivered_at', e.message); }
@@ -16199,7 +16225,7 @@ async function withWebsiteDeliveredAt(env, orderId, w) {
   if (useDrn) {
     try {
       await ensureServiceRequestCols(env.DB);
-      const had = await env.DB.prepare("SELECT claim_id FROM warranty_claims WHERE order_key = ? AND (request_type = 'DRN' OR claim_id LIKE 'DRN-%' OR prev_claim_id LIKE 'DRN-%') LIMIT 1").bind(normOrderId(orderId)).first();
+      const had = await env.DB.prepare("SELECT claim_id FROM warranty_claims WHERE order_key = ? AND (request_type = 'DRN' OR claim_id LIKE 'DRN-%' OR prev_claim_id LIKE 'DRN-%') LIMIT 1").bind(srOrderKey(orderId, test)).first();
       if (had) useDrn = false;
     } catch (e) { console.warn('earlier DRN check', e.message); useDrn = false; }
   }
@@ -16279,7 +16305,7 @@ async function drnParcelDelivered(env, company, awb) {
 // Find the Shopify order (order no. + mobile OR email must match) and work out,
 // item by item, whether it can be reported. Never trusts the browser: the
 // submit runs this again. Same "not found" answer for no order / wrong contact.
-async function drnOrder(env, orderRaw, phoneRaw, emailRaw) {
+async function drnOrder(env, orderRaw, phoneRaw, emailRaw, test) {
   const num = String(orderRaw || '').replace(/\D/g, '');
   const phone = normPhone(phoneRaw);
   const email = String(emailRaw || '').trim().toLowerCase();
@@ -16317,7 +16343,7 @@ async function drnOrder(env, orderRaw, phoneRaw, emailRaw) {
   }
 
   await ensureServiceRequestCols(env.DB);
-  const orderKey = normOrderId(num);
+  const orderKey = srOrderKey(num, test);
   const prior = (await env.DB.prepare("SELECT claim_id, line_id, order_skus FROM warranty_claims WHERE order_key = ? AND (request_type = 'DRN' OR claim_id LIKE 'DRN-%' OR prev_claim_id LIKE 'DRN-%')")
     .bind(orderKey).all()).results || [];
 
@@ -16355,8 +16381,8 @@ async function drnOrder(env, orderRaw, phoneRaw, emailRaw) {
 // Public lookup for the page (step 1 → item list). Drops the private block.
 async function drnLookup(env, b) {
   const raw = b.order || b.order_id;
-  if (drnMarketplaceOf(raw)) return drnMarketOrder(env, raw, b.delivered_on);
-  const r = await drnOrder(env, raw, b.phone, b.email);
+  if (drnMarketplaceOf(raw)) return drnMarketOrder(env, raw, b.delivered_on, b.test === true);
+  const r = await drnOrder(env, raw, b.phone, b.email, b.test === true);
   if (r.ok) delete r._private;
   return r;
 }
@@ -16381,13 +16407,13 @@ function drnCheckDeliveredOn(d, orderDate) {
   if (orderDate && d < String(orderDate).slice(0, 10)) return { error: 'The delivery date cannot be before the order date (' + fmtDateIN(orderDate) + ').' };
   return { ok: true, days };
 }
-async function drnMarketOrder(env, raw, deliveredOn) {
+async function drnMarketOrder(env, raw, deliveredOn, test) {
   const oc = drnMarketplaceOf(raw);
   let w = { found: false };
   try { w = await warrantyLookup(env, oc.order_id); } catch (e) { console.warn('drn marketplace lookup', e.message); }
   if (w.found && w.cancelled) return { ok: false, code: 'cancelled', error: 'This order was cancelled, so there is nothing to report here.' };
   await ensureServiceRequestCols(env.DB);
-  const orderKey = normOrderId(oc.order_id), win = drnWindowDays(oc.platform);
+  const orderKey = srOrderKey(oc.order_id, test), win = drnWindowDays(oc.platform);
   const prior = (await env.DB.prepare("SELECT claim_id, line_id FROM warranty_claims WHERE order_key = ? AND (request_type = 'DRN' OR claim_id LIKE 'DRN-%' OR prev_claim_id LIKE 'DRN-%')")
     .bind(orderKey).all()).results || [];
   let dd = null;
@@ -16407,6 +16433,7 @@ async function drnMarketOrder(env, raw, deliveredOn) {
 
 async function submitDeliveryIssue(env, b, ip, opts) {
   const silent = !!(opts && opts.silent);   // staff route ccCaseAddSilent only: no customer WhatsApp / email
+  const test = b.test === true;             // hidden test page → TEST- ID
   const clean = (v, max) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, max);
   const f = {
     order_id: clean(b.order_id, 20), line_id: clean(b.line_id, 80),
@@ -16433,7 +16460,7 @@ async function submitDeliveryIssue(env, b, ip, opts) {
   if (mp) {
     const dd = drnCheckDeliveredOn(clean(b.delivered_on, 10));
     if (dd.error) throw claimErr(dd.error);
-    ord = await drnMarketOrder(env, f.order_id, clean(b.delivered_on, 10));
+    ord = await drnMarketOrder(env, f.order_id, clean(b.delivered_on, 10), test);
     if (!ord.ok) throw claimErr(ord.error);
     const name = clean(b.name, 80), address = clean(b.address, 300), pincode = clean(b.pincode, 6);
     if (name.length < 2) throw claimErr('Please enter your full name.');
@@ -16447,13 +16474,13 @@ async function submitDeliveryIssue(env, b, ip, opts) {
       other.title = prod;
     }
   } else {
-    ord = await drnOrder(env, f.order_id, b.lookup_phone || f.phone, b.lookup_email || f.email);
+    ord = await drnOrder(env, f.order_id, b.lookup_phone || f.phone, b.lookup_email || f.email, test);
     if (!ord.ok) throw claimErr(ord.error);
   }
   const it = ord.items.find(x => x.line_id === f.line_id);
   if (!it) throw claimErr('That item is not on this order.');
   await ensureServiceRequestCols(env.DB);
-  const drnKey = normOrderId(ord.order_id), drnPlat = mp ? mp.platform : 'Website (Shopify)';
+  const drnKey = srOrderKey(ord.order_id, test), drnPlat = mp ? mp.platform : 'Website (Shopify)';
   // One open request per order, any type (21-Dec-2026). Website orders were matched by mobile / email above.
   const open = await srTicketFor(env.DB, drnKey, f.phone, drnPlat, !mp);
   if (it.state === 'reported' && !open) {
@@ -16484,13 +16511,13 @@ async function submitDeliveryIssue(env, b, ip, opts) {
   const name = p.name || 'Customer';
   const email = f.email || p.email || '';
   const sku = it.sku ? it.sku + (it.qty > 1 ? ' x' + it.qty : '') : '';
-  const claimId = await insertWithSerialId(env.DB, 'DRN', 'warranty_claims', 'claim_id', id => env.DB.prepare(
+  const claimId = await insertWithSerialId(env.DB, test ? 'TEST-DRN' : 'DRN', 'warranty_claims', 'claim_id', id => env.DB.prepare(
     `INSERT INTO warranty_claims (claim_id, order_id, order_key, platform, product, name, phone, email,
       issue_type, description, address, pincode, city, state, warranty_status, order_date, warranty_until, order_skus, file_count, ip,
       request_type, line_id, issue_detail, delivered_at)
     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
     WHERE NOT EXISTS (SELECT 1 FROM warranty_claims WHERE order_key = ? AND phone = ? AND created_at > datetime('now', '-2 minutes') AND COALESCE(status, 'new') NOT IN ('closed','not_covered'))`).bind(
-    id, ord.order_id, normOrderId(ord.order_id), mp ? mp.platform : 'Website (Shopify)', it.title, name, f.phone, email || null,
+    id, ord.order_id, drnKey, mp ? mp.platform : 'Website (Shopify)', it.title, name, f.phone, email || null,
     f.issue_type, f.description, p.address, p.pincode, p.city, p.state,
     'Delivery issue', orderDate, until, sku, files.length, ip,
     'DRN', it.line_id, f.issue_detail || null, it.delivered_at,
@@ -16527,7 +16554,7 @@ async function submitDeliveryIssue(env, b, ip, opts) {
   try {
     await sendGmailMessage(env, {
       to: CC_ORDER_EMAIL_TEST_MODE ? CC_ORDER_EMAIL_TEST_TO : SR_ALERT_EMAIL_TO, replyTo: email || undefined,
-      subject: (CC_ORDER_EMAIL_TEST_MODE ? '[TEST] ' : '') + `Delivery Issue ${claimId} · ${name} · ${ord.order} · ${f.issue_type}`,
+      subject: (CC_ORDER_EMAIL_TEST_MODE || test ? '[TEST] ' : '') + `Delivery Issue ${claimId} · ${name} · ${ord.order} · ${f.issue_type}`,
       text, attachments: files.map((x, i) => ({ ...x, filename: claimId + '_' + (i + 1) + '_' + x.filename }))
     });
     await env.DB.prepare("UPDATE warranty_claims SET emailed_at = datetime('now') WHERE claim_id = ?").bind(claimId).run();
@@ -16568,7 +16595,7 @@ async function srDrnToWrn(env, user, b) {
   await ensureServiceRequestCols(env.DB);
   const row = await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ?').bind(String(b.claim_id || '').trim()).first();
   if (!row) return { ok: false, error: 'No such request' };
-  if (!/^DRN-/.test(row.claim_id)) return { ok: false, error: 'Only DRN- requests can be converted' };
+  if (!/^(TEST-)?DRN-/.test(row.claim_id)) return { ok: false, error: 'Only DRN- requests can be converted' };
   if (['closed', 'not_covered'].includes(row.status)) return { ok: false, error: 'This request is closed' };
   if (row.case_id) return { ok: false, error: 'A shipment is already booked on this request (' + row.case_id + ')' };
   const other = (await srOpenTickets(env.DB, row.order_key, row.claim_id))[0];
@@ -16757,6 +16784,7 @@ async function externalPickupRecord(env, b) {
   // An NV- ID that our team has since verified still finds the request (prev_claim_id).
   const claim = await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ? OR prev_claim_id = ?').bind(claimId, claimId).first();
   if (!claim) return { ok: false, error: 'No such request: ' + claimId };
+  if (isTestId(claim.claim_id)) return { ok: false, error: TEST_NO_BOOKING };
 
   // Already recorded (retry from his side) → same answer, nothing new.
   const dup = await env.DB.prepare(
@@ -21469,7 +21497,7 @@ async function mbFactsFor(env, text, email, name) {
   }
   if (ids.amazon.length) facts.push('Amazon order ' + ids.amazon[0] + ' — returns/refunds/cancellation go through Amazon; warranty/repair through our service request page.');
   if (ids.flipkart.length) facts.push('Flipkart order ' + ids.flipkart[0] + ' — returns/refunds/cancellation go through Flipkart; warranty/repair through our service request page.');
-  const rq = (text.match(/\b(WRN|SRN|DRN|NV)-?\d{6}-?\d{1,3}\b/i) || [])[0];
+  const rq = (text.match(/\b(?:TEST-)?(WRN|SRN|DRN|NV)-?\d{6}-?\d{1,3}\b/i) || [])[0];
   if (rq) {
     const id = rq.toUpperCase().replace(/^([A-Z]+)-?(\d{6})-?(\d+)$/, '$1-$2-$3');
     const row = await env.DB.prepare('SELECT claim_id, status, product, case_id, created_at FROM warranty_claims WHERE claim_id = ? OR prev_claim_id = ?').bind(id, id).first().catch(() => null);

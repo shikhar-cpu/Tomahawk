@@ -4100,6 +4100,7 @@ window.TMSku = (function () {
     try {
       // RWRN-… / RSRN-… from the request ID; older formats fall back to the RPR serial
       var idRes = await api('delhiveryNextOrderId&claim=' + encodeURIComponent(o._claim) + '&dir=reverse');
+      if (!(idRes && idRes.ok && idRes.orderId) && /^TEST-/.test(o._claim || '')) throw new Error('This is a TEST request: courier booking is switched off for it.');
       if (!(idRes && idRes.ok && idRes.orderId)) idRes = await api('delhiveryNextOrderId&prefix=RPR');
       if (!idRes || !idRes.ok || !idRes.orderId) throw new Error("Couldn't get the next Order ID — try again.");
       var order = Object.assign({}, o, { order: idRes.orderId });
@@ -4335,6 +4336,7 @@ window.TMSku = (function () {
     try {
       // FSRN-… / FWRN-… from the request ID; older formats fall back to the FOC serial
       var idRes = await api('delhiveryNextOrderId&claim=' + encodeURIComponent(o._claim) + '&dir=forward');
+      if (!(idRes && idRes.ok && idRes.orderId) && /^TEST-/.test(o._claim || '')) throw new Error('This is a TEST request: courier booking is switched off for it.');
       if (!(idRes && idRes.ok && idRes.orderId)) idRes = await api('delhiveryNextOrderId&prefix=FOC');
       if (!idRes || !idRes.ok || !idRes.orderId) throw new Error("Couldn't get the next Order ID — try again.");
       var order = Object.assign({}, o, { order: idRes.orderId });
@@ -6073,7 +6075,7 @@ window.TMSku = (function () {
     aiReadLoad(b.getAttribute('data-ai-redo'), true);
   });
 
-  function casePaysShown(r) { return !!r && !/^NV-/.test(r.claim_id || '') && !isFreeReq(r); }
+  function casePaysShown(r) { return !!r && !/^(TEST-)?NV-/.test(r.claim_id || '') && !isFreeReq(r); }
 
   // ══ 7-STEP TRACKER (03-Nov-2026) ═══════════════════════════════════════
   // Every request / case is one of 7 steps; a step completes only after the
@@ -6813,11 +6815,11 @@ window.TMSku = (function () {
   // Tab order: All → Delivery issues (DRN-) → NV → Service (SRN-) → Warranty (WRN-) → Waiting → Closed.
   // Once a pickup is booked the request moves to the cases list (case ID = request ID).
   // Old SN-/WN- IDs still match. Default tab = first of NV / Service / Warranty that has requests.
-  function isSRN(r) { return /^SR?N-/.test(r.claim_id || ''); }
+  function isSRN(r) { return /^(TEST-)?SR?N-/.test(r.claim_id || ''); }
   // Delivery issue (17-Nov-2026): DRN- = reported within 7 days of delivery (website orders).
   // Free like a warranty request: no payments. Outcomes: Send FOC part, Book pickup (replace),
   // Convert to WRN, or Close (No delivery issue found / Refund approved — Admin + Shikhar).
-  function isDRN(r) { return /^DRN-/.test(r.claim_id || ''); }
+  function isDRN(r) { return /^(TEST-)?DRN-/.test(r.claim_id || ''); }
   // Marketplace delivery issue (17-Nov-2026): Amazon / Flipkart order; delivery date typed by the customer
   function isMarketDRN(r) { return isDRN(r) && /^(Amazon|Flipkart)$/.test(r.platform || ''); }
   function isFreeReq(r) { return !!r && (r.warranty_status === 'Under warranty' || r.warranty_status === 'Delivery issue'); }
@@ -6877,7 +6879,7 @@ window.TMSku = (function () {
     handed_over: 'Customer collected', converted: 'Converted to warranty request',
     pickup_cancelled: 'Pickup cancelled by courier', rebooked: 'Pickup re-booked' };
   function canActReq() { return window.TM_ROLE === 'admin' || window.TM_ROLE === 'manager'; }
-  function isNV(r) { return /^NV-/.test(r.claim_id || ''); }
+  function isNV(r) { return /^(TEST-)?NV-/.test(r.claim_id || ''); }
   // Waiting for customer → WHAT we're waiting on (23-Nov-2026): the latest "ask" in the
   // request history decides it. Returns { label, note, at } or null when not waiting.
   var WAIT_ASKS = { media_request: 'Photos / video', invoice_request: 'Invoice', payment_link: 'Payment',
