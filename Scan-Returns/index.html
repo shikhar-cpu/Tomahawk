@@ -304,12 +304,15 @@ html, body { overflow-x: hidden; }
 .sr button { font: 600 15px var(--font-body); min-height: 48px; padding: 0 18px; border-radius: 10px; border: 1px solid var(--border-default); background: var(--bg-surface); color: var(--text-primary); cursor: pointer; }
 .sr button:hover { background: var(--bg-hover); } .sr button:disabled { opacity: .55; cursor: default; }
 .sr button.p { background: var(--hero, #F5A800); border-color: var(--hero, #F5A800); color: #181818; width: 100%; min-height: 56px; font-size: 17px; }
-.sr button.w { width: 100%; }
 .sr input { font: 500 18px var(--font-body); flex: 1; width: 100%; min-width: 0; min-height: 54px; padding: 0 14px; border-radius: 10px; border: 2px solid var(--accent-border); background: var(--bg-base); color: var(--text-primary); text-transform: uppercase; }
 .sr input::placeholder { text-transform: none; color: var(--text-secondary); }
 .sr input:focus { outline: none; border-color: #F5A800; }
 .row { display: flex; gap: 10px; margin: 14px 0; }
-.cam { margin-top: 10px; border-radius: 12px; overflow: hidden; background: #15151d; position: relative; height: clamp(200px, 38vh, 340px); }
+.cam { margin-top: 10px; border-radius: 12px; overflow: hidden; background: #15151d; position: relative; height: clamp(240px, 46vh, 420px); }
+.cams { display: grid; gap: 10px; } @media (min-width: 560px) { .cams { grid-template-columns: 1fr 1fr; } }
+.cams button { min-height: 56px !important; }
+.cam p { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 14px; text-align: center; font-size: 14px; font-weight: 600; color: #fff; background: rgba(0,0,0,.6); }
+.sr #light { position: absolute; top: 10px; right: 10px; z-index: 2; min-height: 44px; background: rgba(0,0,0,.6); color: #fff; border-color: rgba(255,255,255,.5); }
 .cam video { width: 100%; height: 100%; object-fit: cover; display: block; }
 .cam::after { content: ""; position: absolute; left: 10%; right: 10%; top: 50%; height: 2px; background: #f87171; }
 .res { border-radius: 12px; padding: 16px; margin-top: 14px; border: 1px solid; }
@@ -360,8 +363,9 @@ html, body { overflow-x: hidden; }
     <h1>Scan a parcel</h1>
     <p class="m">Scan the courier barcode on the parcel, or type the tracking number.</p>
     <form class="row" id="form"><input id="q" placeholder="Tracking number" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search" aria-label="Tracking number"><button>Find</button></form>
-    <button class="w" id="cam-btn">Scan with phone camera</button>
-    <div class="cam" id="cam" hidden><video id="video" playsinline muted></video></div>
+    <div class="cams"><button class="p" id="cam-btn">Scan with phone camera</button><button id="photo-btn">Take a photo of the barcode</button></div>
+    <input type="file" id="photo" accept="image/*" capture="environment" hidden>
+    <div class="cam" id="cam" hidden><video id="video" playsinline muted autoplay></video><button id="light" type="button" hidden>Light on</button><p id="cam-tip"></p></div>
     <div id="res" aria-live="polite"></div>
   </section>
   <section class="box"><h2>Scanned today<span id="count"></span></h2><div id="list"><div class="sk"></div><div class="sk"></div></div></section>
@@ -370,7 +374,6 @@ html, body { overflow-x: hidden; }
 (function () {
   const WORKER_URL = 'https://tomahawk-returns.naimuddin.workers.dev';
   const SESSION_KEY = 'tm_session_v1', THEME_KEY = 'tm_theme';
-  const ZXING = 'https://unpkg.com/@zxing/library@0.18.6/umd/index.min.js';   // same version as the Scanner App
   const ROLES = { admin: 'Admin', manager: 'Manager', picker_packer: 'Field Operations' };
   const $ = id => document.getElementById(id);
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -468,41 +471,132 @@ html, body { overflow-x: hidden; }
       `<span class="tag">${p.received_at ? 'Received' : 'Arrived'}</span></div>`).join('') || tell('No parcel scanned today.');
   }
 
-  // ── Phone camera ──
-  let reader = null, stream = null, camOn = false;
-  function camStop() {
-    camOn = false;
-    if (reader) { try { reader.reset(); } catch (e) {} reader = null; }
-    if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
-    $('cam').hidden = true; $('cam-btn').textContent = 'Scan with phone camera';
+  // ── Reading the barcode ──
+  // First the phone's own reader (BarcodeDetector: Chrome on Android). If the phone has none, or it finds nothing
+  // for 2 seconds, zxing-wasm from our own /lib reads the same picture too.
+  let native, wasm;
+  async function nativeReader() {
+    if (native === undefined) {
+      native = null;
+      try {
+        const want = ['code_128', 'code_39', 'qr_code'], have = await BarcodeDetector.getSupportedFormats();
+        if (have.includes('code_128')) native = new BarcodeDetector({ formats: want.filter(f => have.includes(f)) });
+      } catch (e) {}
+    }
+    return native;
   }
-  const loadZxing = () => window.ZXing ? Promise.resolve() : new Promise((ok, bad) => {
-    const s = document.createElement('script'); s.src = ZXING; s.onload = ok; s.onerror = () => { s.remove(); bad(new Error('load')); }; document.head.appendChild(s);
-  });
+  function wasmReader() {
+    if (!wasm) wasm = (async () => {
+      await new Promise((ok, bad) => { const t = document.createElement('script'); t.src = 'lib/zxing-reader.js'; t.onload = ok; t.onerror = () => { t.remove(); bad(new Error('reader')); }; document.head.appendChild(t); });
+      const r = await fetch('lib/zxing_reader.wasm');
+      if (!r.ok) throw new Error('reader');
+      await ZXingWASM.prepareZXingModule({ overrides: { wasmBinary: await r.arrayBuffer() }, fireImmediately: true });
+    })().catch(e => { wasm = null; throw e; });
+    return wasm;
+  }
+  // The tracking number among the codes found. Order IDs (with a dash) and pincodes on the label are left out.
+  function pick(texts) {
+    const ok = texts.map(t => String(t).trim().toUpperCase()).filter(t => /^[A-Z0-9]{8,30}$/.test(t));
+    return ok.find(t => t.length === 14) || ok[0] || '';   // Delhivery and Ekart numbers have 14 characters
+  }
+  const pad = document.createElement('canvas'), ctx = pad.getContext('2d', { willReadFrequently: true });
+  // Draws a part of the picture (share of its height around the middle), at most `max` pixels wide.
+  function draw(src, w, h, share, max) {
+    const ch = Math.round(h * share), k = Math.min(1, max / Math.max(w, ch));
+    pad.width = Math.round(w * k); pad.height = Math.round(ch * k);
+    ctx.drawImage(src, 0, (h - ch) / 2, w, ch, 0, 0, pad.width, pad.height);
+  }
+  async function wasmRead() {
+    const r = await ZXingWASM.readBarcodes(ctx.getImageData(0, 0, pad.width, pad.height),
+      { formats: ['Code128', 'Code39', 'QRCode'], tryHarder: true, tryRotate: true, tryDownscale: true, maxNumberOfSymbols: 6 });
+    return pick(r.filter(x => x.isValid).map(x => x.text));
+  }
+
+  // ── Live camera ──
+  let stream = null, camNo = 0;
+  const camOn = () => !$('cam').hidden || $('cam-btn').dataset.on === '1';
+  function camStop() {
+    camNo++;
+    if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+    $('video').srcObject = null;
+    $('cam').hidden = true; $('light').hidden = true; $('cam-btn').dataset.on = ''; $('cam-btn').textContent = 'Scan with phone camera';
+  }
   async function camStart() {
-    camOn = true; $('cam-btn').textContent = 'Stop camera'; $('res').innerHTML = '';
+    const my = ++camNo;
+    $('cam-btn').dataset.on = '1'; $('cam-btn').textContent = 'Stop camera'; $('res').innerHTML = '';
     try {
-      await loadZxing();
       const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
-      if (!camOn) { st.getTracks().forEach(t => t.stop()); return; }   // stopped while it was opening
-      stream = st; $('cam').hidden = false;
-      reader = new ZXing.BrowserMultiFormatReader(new Map([[ZXing.DecodeHintType.TRY_HARDER, true]]));
-      reader.decodeFromStream(stream, $('video'), result => {
-        if (!result || !camOn) return;
-        const t = result.getText().trim();
-        if (!/^[A-Za-z0-9]{8,30}$/.test(t)) return;   // other codes on the label (pincode, order QR): keep looking
-        if (navigator.vibrate) navigator.vibrate(80);
-        camStop(); find(t);
-      });
+      if (my !== camNo) { st.getTracks().forEach(t => t.stop()); return; }   // stopped while it was opening
+      stream = st; $('cam').hidden = false; $('cam-tip').textContent = 'Hold the barcode on the red line';
+      const v = $('video'), track = st.getVideoTracks()[0];
+      v.srcObject = st; await v.play();
+      tune(track);
+      await look(v, my);
     } catch (e) {
+      if (my !== camNo) return;
       camStop();
-      card('no', 'Camera did not open', tell(e.name === 'NotAllowedError' ? 'Allow the camera for this site in the browser, then tap again.' : 'Try again, or type the tracking number.'));
+      card('no', 'Camera did not open', tell((e.name === 'NotAllowedError' ? 'Allow the camera for this site in the browser, then tap again. ' : '') +
+        'You can also tap "Take a photo of the barcode".') + `<p class="m">Reason: ${esc(e.name || 'unknown')}</p>`);
+    }
+  }
+  // Sharp focus, a little zoom (small barcodes need the phone too close otherwise) and the light, where the phone has them.
+  async function tune(track) {
+    const can = track.getCapabilities ? track.getCapabilities() : {};
+    const set = async c => { try { await track.applyConstraints({ advanced: [c] }); } catch (e) {} };
+    if ((can.focusMode || []).includes('continuous')) await set({ focusMode: 'continuous' });
+    if (can.zoom && can.zoom.max >= 1.5) await set({ zoom: Math.min(2, can.zoom.max) });
+    if (can.torch) {
+      let on = false;
+      $('light').hidden = false; $('light').textContent = 'Light on';
+      $('light').onclick = async () => { on = !on; await set({ torch: on }); $('light').textContent = on ? 'Light off' : 'Light on'; };
+    }
+  }
+  async function look(v, my) {
+    const det = await nativeReader(), start = Date.now();
+    let backup = false, tipped = false, turn = 0;
+    const loadBackup = () => wasmReader().then(() => { backup = true; }, () => {});
+    if (!det) loadBackup();
+    while (my === camNo) {
+      let t = '';
+      if (v.videoWidth) {
+        if (det) { try { t = pick((await det.detect(v)).map(x => x.rawValue)); } catch (e) {} }
+        if (!t && backup) {
+          turn++;
+          draw(v, v.videoWidth, v.videoHeight, turn % 3 ? 0.5 : 1, 1920);   // mostly the part around the red line, it is faster
+          try { t = await wasmRead(); } catch (e) {}
+        }
+      }
+      if (my !== camNo) return;
+      if (t) { if (navigator.vibrate) navigator.vibrate(80); camStop(); find(t); return; }
+      const sec = (Date.now() - start) / 1000;
+      if (det && !backup && sec > 2) { loadBackup(); }
+      if (!tipped && sec > 8) { tipped = true; $('cam-tip').textContent = 'Not reading? Move a little back, or take a photo instead'; }
+      await new Promise(ok => setTimeout(ok, 60));
     }
   }
 
+  // ── Photo of the barcode: full sharpness, and works even where the live camera is not allowed ──
+  async function photo(file) {
+    camStop();
+    $('res').innerHTML = '<div class="sk"></div>';
+    let t = '';
+    try {
+      const img = await createImageBitmap(file), det = await nativeReader();
+      if (det) { try { t = pick((await det.detect(img)).map(x => x.rawValue)); } catch (e) {} }
+      if (!t) {
+        await wasmReader();
+        for (const [share, max] of [[1, 2400], [0.5, 3200], [1, 1200]]) { draw(img, img.width, img.height, share, max); t = await wasmRead(); if (t) break; }
+      }
+    } catch (e) {}
+    if (t) find(t);
+    else card('no', 'No barcode found in the photo', tell('Fill the photo with the barcode, keep the phone steady, and try once more. You can also type the number.'));
+  }
+
   $('form').addEventListener('submit', e => { e.preventDefault(); find($('q').value); });
-  $('cam-btn').addEventListener('click', () => camOn ? camStop() : camStart());
-  document.addEventListener('visibilitychange', () => { if (document.hidden && camOn) camStop(); });
+  $('cam-btn').addEventListener('click', () => camOn() ? camStop() : camStart());
+  $('photo-btn').addEventListener('click', () => $('photo').click());
+  $('photo').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) photo(f); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && camOn()) camStop(); });
   $('header-logout-btn').addEventListener('click', async () => { await api('logout', {}); localStorage.removeItem(SESSION_KEY); goToHub(); });
   $('theme-btn').addEventListener('click', () => {
     const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
