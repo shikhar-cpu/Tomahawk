@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#181818">
+<title>Team Tomahawk · new look (PREVIEW)</title>
+<link rel="preload" href="/Tomahawk/assets/fonts/Manrope-var.woff2" as="font" type="font/woff2" crossorigin>
+<!--
+  PREVIEW ONLY (Naimuddin, request 312 follow-up, 28 Dec 2026).
+  - Sample data written into this file. This page fetches nothing and sends nothing.
+  - Every "save" button only shows a "Preview: nothing saved" note.
+  - The live staff app (team.tomahawk.tools/assets/staff/) is not touched.
+-->
+<style>
+@font-face{font-family:Manrope;src:url('/Tomahawk/assets/fonts/Manrope-var.woff2') format('woff2');font-weight:200 800;font-display:swap}
+:root{--y:#F7A600;--y2:#FFF4D6;--ink:#181818;--bg:#F6F6F4;--card:#fff;--line:#E6E4DF;--mut:#6B6B6B;--ok:#1E8E4E;--okb:#E6F5EC;--bad:#C2362B;--badb:#FBEAE8;--r:16px}
+[data-theme=dark]{--y2:#3A2E10;--ink:#F2F2F2;--bg:#121212;--card:#1C1C1C;--line:#2E2E2E;--mut:#A5A5A5;--okb:#12301F;--badb:#3A1714}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{background:var(--bg);color:var(--ink);font-family:Manrope,system-ui,sans-serif;font-size:16px;line-height:1.4}
+body{padding-bottom:calc(78px + env(safe-area-inset-bottom))}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+.pv{background:var(--ink);color:var(--y);text-align:center;font-size:12px;font-weight:700;padding:6px 10px;letter-spacing:.02em}
+[data-theme=dark] .pv{background:var(--y);color:#181818}
+header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;padding:8px 12px;min-height:56px}
+.logo{width:36px;height:36px;border-radius:10px;background:var(--y);color:#181818;font-weight:800;display:grid;place-items:center;flex:none}
+.hi{flex:1;min-width:0}.hi b{display:block;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.hi small{color:var(--mut);font-size:12px}
+.hb{min-width:44px;height:44px;border-radius:12px;display:grid;place-items:center;font-weight:700;font-size:13px;border:1px solid var(--line)}
+main{padding:14px 12px;max-width:640px;margin:0 auto}
+h2{font-size:20px;margin:4px 2px 12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:12px}
+.big{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px;min-height:96px;text-align:left;display:flex;flex-direction:column;justify-content:space-between}
+.tile .n{font-size:30px;font-weight:800}.tile .l{font-size:13px;color:var(--mut);font-weight:600}
+.tile.hot{background:var(--y);border-color:var(--y);color:#181818}.tile.hot .l{color:#181818}
+.next{display:flex;gap:12px;align-items:center}
+.when{background:var(--y2);border-radius:12px;padding:8px 10px;text-align:center;min-width:64px;font-weight:800}
+.when small{display:block;font-size:11px;font-weight:700;color:var(--mut)}
+.row{display:flex;align-items:center;gap:10px;padding:12px 0;border-top:1px solid var(--line)}
+.row:first-of-type{border-top:0}
+.row .t{flex:1;min-width:0}.row .t b{display:block;font-size:15px}.row .t small{color:var(--mut);font-size:13px}
+.pill{font-size:12px;font-weight:700;padding:4px 10px;border-radius:99px;white-space:nowrap}
+.ok{background:var(--okb);color:var(--ok)}.bad{background:var(--badb);color:var(--bad)}.wait{background:var(--y2);color:var(--ink)}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:52px;border-radius:14px;background:var(--y);color:#181818;font-weight:800;font-size:16px;margin-top:10px}
+.btn.sec{background:var(--card);border:1.5px solid var(--ink);color:var(--ink)}
+.step{display:flex;align-items:center;gap:10px;margin:0 0 10px}
+.step i{font-style:normal;width:28px;height:28px;border-radius:99px;background:var(--ink);color:var(--card);display:grid;place-items:center;font-weight:800;font-size:14px;flex:none}
+input{font:inherit;width:100%;min-height:52px;border:1.5px solid var(--line);border-radius:14px;padding:0 14px;background:var(--card);color:var(--ink);font-size:17px}
+input:focus{outline:none;border-color:var(--y)}
+.cnt{display:flex;align-items:center;gap:8px}
+.cnt button{width:52px;height:52px;border-radius:14px;border:1.5px solid var(--line);font-size:24px;font-weight:800}
+.cnt input{text-align:center;font-weight:800;font-size:22px}
+.days{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;margin-bottom:12px;scrollbar-width:none}
+.day{flex:none;width:58px;min-height:68px;border-radius:14px;border:1px solid var(--line);background:var(--card);display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:800}
+.day small{font-size:11px;color:var(--mut);font-weight:700}.day.on{background:var(--ink);color:var(--card);border-color:var(--ink)}.day.on small{color:var(--y)}
+.day .dot{width:6px;height:6px;border-radius:9px;background:var(--y);margin-top:4px}
+.scan{aspect-ratio:4/3;border-radius:var(--r);background:#181818;display:grid;place-items:center;color:#fff;position:relative;overflow:hidden;margin-bottom:12px}
+.scan:before{content:"";position:absolute;inset:18% 12%;border:3px solid var(--y);border-radius:14px}
+.scan span{position:relative;font-weight:700;font-size:14px;opacity:.85}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--card);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(5,1fr);padding-bottom:env(safe-area-inset-bottom)}
+nav button{min-height:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:12px;font-weight:700;color:var(--mut)}
+nav button svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+nav button.on{color:var(--ink)}nav button.on svg{stroke:var(--ink)}
+nav button.on .ic{background:var(--y);border-radius:99px}
+.ic{width:56px;height:30px;display:grid;place-items:center}
+.toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%) translateY(20px);background:var(--ink);color:var(--card);padding:12px 16px;border-radius:12px;font-weight:700;font-size:14px;opacity:0;transition:.2s;pointer-events:none;width:max-content;max-width:90vw;text-align:center;z-index:9}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.sec-h{font-size:13px;font-weight:800;color:var(--mut);text-transform:uppercase;letter-spacing:.06em;margin:16px 2px 8px}
+.hide{display:none}
+@media (max-width:340px){.tile .n{font-size:26px}.hi b{font-size:15px}nav button{font-size:11px}.ic{width:48px}}
+</style>
+</head>
+<body>
+<div class="pv" data-t="pv">PREVIEW · sample data · nothing is saved</div>
+<header>
+  <div class="logo">T</div>
+  <div class="hi"><b data-t="hello">Good morning, Ramesh</b><small data-t="sub">Packing team · Bhiwandi</small></div>
+  <button class="hb" id="lang" aria-label="Hindi / English">हि</button>
+  <button class="hb" id="theme" aria-label="Light / dark">◐</button>
+</header>
+
+<main>
+<!-- HOME -->
+<section id="v-home">
+  <h2 data-t="today">Today</h2>
+  <div class="big">
+    <button class="tile hot" data-go="pack"><span class="n">3</span><span class="l" data-t="t1">Shipments to pack</span></button>
+    <button class="tile" data-go="cal"><span class="n">2</span><span class="l" data-t="t2">Trucks today</span></button>
+    <button class="tile" data-go="pack"><span class="n">5</span><span class="l" data-t="t3">Carton counts missing</span></button>
+    <button class="tile" data-go="scan"><span class="n">12</span><span class="l" data-t="t4">Stickers printed</span></button>
+  </div>
+  <div class="card">
+    <div class="sec-h" style="margin-top:0" data-t="nextTruck">Next truck</div>
+    <div class="next">
+      <div class="when">11:30<small data-t="am">TODAY</small></div>
+      <div class="t" style="flex:1"><b>Amazon · BOM7</b><br><small style="color:var(--mut)" data-t="nt">4 shipments · 38 cartons</small></div>
+      <span class="pill wait" data-t="ready">2 of 4 ready</span>
+    </div>
+    <button class="btn" data-go="pack" data-t="startPack">Start packing</button>
+  </div>
+  <div class="card">
+    <div class="sec-h" style="margin-top:0" data-t="needs">Needs you</div>
+    <div class="row"><div class="t"><b data-t="n1">Carton photo missing</b><small>Cordless drill kit</small></div><span class="pill bad" data-t="todo">To do</span></div>
+    <div class="row"><div class="t"><b data-t="n2">Count the cartons</b><small>Angle grinder 4 in</small></div><span class="pill bad" data-t="todo">To do</span></div>
+    <div class="row"><div class="t"><b data-t="n3">Appointment papers</b><small>Amazon · BOM7 · 11:30</small></div><span class="pill ok" data-t="done">Done</span></div>
+  </div>
+</section>
+
+<!-- CALENDAR -->
+<section id="v-cal" class="hide">
+  <h2 data-t="cal">Trucks &amp; appointments</h2>
+  <div class="days" id="days"></div>
+  <div class="card">
+    <div class="row"><div class="when">11:30<small>BOM7</small></div><div class="t"><b>Amazon · 4 shipments</b><small data-t="c1">38 cartons · papers ready</small></div><button class="pill ok" data-x="file">PDF</button></div>
+    <div class="row"><div class="when">15:00<small>BOM5</small></div><div class="t"><b>Amazon · 1 shipment</b><small data-t="c2">9 cartons · papers pending</small></div><span class="pill wait" data-t="wait">Pending</span></div>
+  </div>
+  <button class="btn sec" data-x="file" data-t="allPapers">Download all papers for today</button>
+</section>
+
+<!-- PACKING -->
+<section id="v-pack" class="hide">
+  <h2 data-t="pack">Packing</h2>
+  <div class="card">
+    <div class="step"><i>1</i><b data-t="s1">Pick the product</b></div>
+    <div class="row"><div class="t"><b>Cordless drill kit</b><small data-t="p1">Shipment for BOM7 · 24 pieces</small></div><span class="pill bad" data-t="photo">No photo</span></div>
+    <div class="row"><div class="t"><b>Angle grinder 4 in</b><small data-t="p2">Shipment for BOM7 · 40 pieces</small></div><span class="pill bad" data-t="count">No count</span></div>
+    <div class="row"><div class="t"><b>Hedge trimmer</b><small data-t="p3">Shipment for BOM5 · 10 pieces</small></div><span class="pill ok" data-t="done">Done</span></div>
+  </div>
+  <div class="card">
+    <div class="step"><i>2</i><b data-t="s2">Pieces in one carton</b></div>
+    <div class="cnt"><button id="m">−</button><input id="q" inputmode="numeric" value="6"><button id="p">+</button></div>
+    <div class="step" style="margin-top:16px"><i>3</i><b data-t="s3">Photo of the carton</b></div>
+    <button class="btn sec" data-x="photo" data-t="takePhoto">📷 Take photo</button>
+    <button class="btn" data-x="save" data-t="save">Save</button>
+  </div>
+</section>
+
+<!-- SCAN -->
+<section id="v-scan" class="hide">
+  <h2 data-t="scan">Scan &amp; sticker</h2>
+  <div class="scan"><span data-t="aim">Point the camera at the barcode</span></div>
+  <input id="code" placeholder="Or type the code" data-tp="typeCode">
+  <div class="card" style="margin-top:12px">
+    <div class="row"><div class="t"><b>Cordless drill kit</b><small data-t="sc1">Sample result · 1 sticker</small></div><span class="pill ok" data-t="found">Found</span></div>
+  </div>
+  <button class="btn" data-x="sticker" data-t="print">Send sticker to printer</button>
+</section>
+
+<!-- STOCK -->
+<section id="v-stock" class="hide">
+  <h2 data-t="stock">Stock search</h2>
+  <input id="s" placeholder="Search a product" data-tp="search">
+  <div class="card" style="margin-top:12px" id="list"></div>
+</section>
+</main>
+
+<nav>
+  <button data-go="home" class="on"><span class="ic"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg></span><span data-t="home">Home</span></button>
+  <button data-go="cal"><span class="ic"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span><span data-t="calS">Trucks</span></button>
+  <button data-go="pack"><span class="ic"><svg viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg></span><span data-t="packS">Packing</span></button>
+  <button data-go="scan"><span class="ic"><svg viewBox="0 0 24 24"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M7 12h10"/></svg></span><span data-t="scanS">Scan</span></button>
+  <button data-go="stock"><span class="ic"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.5-4.5"/></svg></span><span data-t="stockS">Stock</span></button>
+</nav>
+<div class="toast" id="toast"></div>
+
+<script>
+// PREVIEW ONLY: no fetch, no network, no storage of business data. Sample data below.
+const STOCK=[["Cordless drill kit",42],["Angle grinder 4 in",0],["Hedge trimmer",18],["Chainsaw 12 in",7],["Heat gun",25],["Laser level",3],["Leaf blower",11]];
+const T={en:{},hi:{pv:"प्रीव्यू · नमूना डेटा · कुछ सेव नहीं होता",hello:"सुप्रभात, रमेश",sub:"पैकिंग टीम · भिवंडी",today:"आज",t1:"पैक करने वाले शिपमेंट",t2:"आज के ट्रक",t3:"कार्टन गिनती बाकी",t4:"स्टिकर छपे",nextTruck:"अगला ट्रक",am:"आज",nt:"4 शिपमेंट · 38 कार्टन",ready:"4 में से 2 तैयार",startPack:"पैकिंग शुरू करें",needs:"आपका काम",n1:"कार्टन फोटो बाकी",n2:"कार्टन गिनें",n3:"अपॉइंटमेंट के कागज़",todo:"करना है",done:"हो गया",cal:"ट्रक और अपॉइंटमेंट",c1:"38 कार्टन · कागज़ तैयार",c2:"9 कार्टन · कागज़ बाकी",wait:"बाकी",allPapers:"आज के सारे कागज़ डाउनलोड करें",pack:"पैकिंग",s1:"प्रोडक्ट चुनें",p1:"BOM7 शिपमेंट · 24 पीस",p2:"BOM7 शिपमेंट · 40 पीस",p3:"BOM5 शिपमेंट · 10 पीस",photo:"फोटो नहीं",count:"गिनती नहीं",s2:"एक कार्टन में पीस",s3:"कार्टन की फोटो",takePhoto:"📷 फोटो लें",save:"सेव करें",scan:"स्कैन और स्टिकर",aim:"कैमरा बारकोड पर रखें",typeCode:"या कोड लिखें",sc1:"नमूना नतीजा · 1 स्टिकर",found:"मिला",print:"स्टिकर प्रिंटर पर भेजें",stock:"स्टॉक खोजें",search:"प्रोडक्ट खोजें",home:"होम",calS:"ट्रक",packS:"पैकिंग",scanS:"स्कैन",stockS:"स्टॉक",inS:"स्टॉक में",outS:"खत्म",nosave:"प्रीव्यू: कुछ सेव नहीं हुआ"}};
+let L='en';
+document.querySelectorAll('[data-t]').forEach(e=>T.en[e.dataset.t]=e.innerHTML);
+document.querySelectorAll('[data-tp]').forEach(e=>T.en[e.dataset.tp]=e.placeholder);
+Object.assign(T.en,{inS:"in stock",outS:"Out of stock",nosave:"Preview: nothing was saved"});
+const t=k=>(T[L][k]||T.en[k]);
+function lang(){document.documentElement.lang=L;document.querySelectorAll('[data-t]').forEach(e=>e.innerHTML=t(e.dataset.t));document.querySelectorAll('[data-tp]').forEach(e=>e.placeholder=t(e.dataset.tp));document.getElementById('lang').textContent=L==='en'?'हि':'EN';stock()}
+document.getElementById('lang').onclick=()=>{L=L==='en'?'hi':'en';lang()};
+document.getElementById('theme').onclick=()=>{const d=document.documentElement;d.dataset.theme=d.dataset.theme==='dark'?'light':'dark'};
+function go(v){document.querySelectorAll('main>section').forEach(s=>s.classList.toggle('hide',s.id!=='v-'+v));document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.go===v));scrollTo(0,0)}
+document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
+let tm;function toast(){const e=document.getElementById('toast');e.textContent=t('nosave');e.classList.add('show');clearTimeout(tm);tm=setTimeout(()=>e.classList.remove('show'),1800)}
+document.querySelectorAll('[data-x]').forEach(b=>b.onclick=toast);
+const q=document.getElementById('q');document.getElementById('m').onclick=()=>q.value=Math.max(1,(+q.value||1)-1);document.getElementById('p').onclick=()=>q.value=(+q.value||0)+1;
+function stock(){const f=(document.getElementById('s').value||'').toLowerCase();document.getElementById('list').innerHTML=STOCK.filter(r=>r[0].toLowerCase().includes(f)).map(r=>`<div class="row"><div class="t"><b>${r[0]}</b></div><span class="pill ${r[1]?'ok':'bad'}">${r[1]?r[1]+' '+t('inS'):t('outS')}</span></div>`).join('')}
+document.getElementById('s').oninput=stock;
+(function(){const n=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],d=new Date();let h='';for(let i=0;i<7;i++){const x=new Date(d);x.setDate(d.getDate()+i);h+=`<button class="day${i?'':' on'}"><small>${n[(x.getDay()+6)%7]}</small>${x.getDate()}${i<3?'<span class="dot"></span>':''}</button>`}document.getElementById('days').innerHTML=h})();
+lang();
+</script>
+</body>
+</html>
