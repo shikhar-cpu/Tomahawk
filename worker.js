@@ -8178,13 +8178,20 @@ const portalWorker = {
               const p = hit.find(x => scanParcelState(x) === 'found') || hit[0];
               if (p) return json({ ok: true, state: scanParcelState(p), parcel: scanParcelView(p), by_ai: true });
             }
+            for (const no of r.numbers.map(n => n.replace(/[^A-Z0-9]/g, '')).filter(n => n.length >= 8 && n.length <= 30).slice(0, 4)) {
+              const source = await scanOtherSource(env, no);
+              if (source) return json({ ok: true, state: 'other', source, awb: no, by_ai: true });
+            }
             return json({ ok: true, state: 'unread', numbers: r.numbers.filter(n => /^[A-Z0-9]{8,30}$/.test(n)) });
           }
           const awb = String(body.awb || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
           if (awb.length < 8 || awb.length > 30) return json({ ok: true, state: 'unknown' });   // "NA" etc. are not tracking numbers
           const rows = (await env.DB.prepare('SELECT * FROM delhivery_orders WHERE waybill = ? AND delhivery_ok = 1 ORDER BY created_at DESC').bind(awb).all()).results || [];
           const row = rows.find(r => scanParcelState(r) === 'found') || rows[0];
-          if (!row) return json({ ok: true, state: 'unknown' });
+          if (!row) {
+            const source = act === 'ccScanParcel' ? await scanOtherSource(env, awb) : null;
+            return json(source ? { ok: true, state: 'other', source, awb } : { ok: true, state: 'unknown' });
+          }
           const state = scanParcelState(row);
           if (act === 'ccScanParcel' || state !== 'found') return json({ ok: true, state, parcel: scanParcelView(row) });
           const su = (await resolveSession(request, env.DB)) || {};
@@ -10118,6 +10125,34 @@ async function ensureRefundTables(DB) {
   )`).run();
   await DB.prepare("DELETE FROM refund_bank_details WHERE purge_after IS NOT NULL AND purge_after < datetime('now')").run();
   refundTablesReady = true;
+}
+
+// Scan Returns: a parcel that is not customer care. 'Shopify' | 'Amazon' | null (Naimuddin, 28-Dec-2026).
+// awb is already clean (A-Z, 0-9 only). A failed lookup counts as "not known", never as an error.
+async function scanOtherSource(env, awb) {
+  const own = async (sql, ...v) => { try { return await env.DB.prepare(sql).bind(...v).first(); } catch (e) { return null; } };
+  if (await own('SELECT awb FROM shopify_shipments WHERE awb = ?', awb)) return 'Shopify';
+  // Amazon gives customer returns a new number: 12 digits starting 630 (every one in the Return OTP lists)
+  if (/^630\d{9}$/.test(awb)) return 'Amazon';
+  if (await own("SELECT key FROM sa_settings WHERE key IN ('rotp_returns_VLDD', 'rotp_returns_XDQP') AND instr(value, ?) > 0", '"' + awb + '"')) return 'Amazon';
+  if (await own('SELECT tracking FROM fbr_boxes WHERE tracking = ?', awb)) return 'Amazon';
+  if (!env.SUPABASE_URL || !env.SUPABASE_SECRET_KEY) return null;
+  const live = async path => {
+    try {
+      const r = await fetch(env.SUPABASE_URL.replace(/\/$/, '') + '/rest/v1/' + path + '&limit=1', { headers: supabaseHeaders(env), signal: AbortSignal.timeout(8000) });
+      if (!r.ok) throw new Error('Supabase ' + r.status);
+      return (await r.json())[0] || null;
+    } catch (e) { console.error('scanOtherSource:', path.split('?')[0], e.message); return null; }
+  };
+  const [pack, web, flex, box] = await Promise.all([
+    live('uc_shipping_packages?select=channel&raw->>trackingNumber=eq.' + awb),
+    live('shopify_fulfillments?select=order_id&tracking_number=eq.' + awb),
+    live('amz_flex_shipments?select=shipment_id&raw=cs.' + encodeURIComponent(JSON.stringify({ 'tracking-number': awb }))),
+    live('amz_removal_shipments?select=id&tracking_number=eq.' + awb)
+  ]);
+  const ch = String((pack && pack.channel) || '');
+  if (flex || box || /amazon/i.test(ch)) return 'Amazon';
+  return web || /shopify/i.test(ch) ? 'Shopify' : null;
 }
 
 function randomToken() {

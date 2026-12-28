@@ -434,7 +434,7 @@ html, body { overflow-x: hidden; }
 
   function show(r) {
     const p = r.parcel;
-    if (r.by_ai) $('q').value = p.awb;
+    if (r.by_ai) $('q').value = p ? p.awb : r.awb;
     if (r.state === 'found') {
       card('ok', 'Parcel found', (r.by_ai ? tell('<b>Read by AI.</b> Check that the number below is the same as on the parcel.') : '') + info(p) + '<button class="p" id="arrive">Parcel arrived</button>');
       $('arrive').onclick = () => arrive(p.awb);
@@ -446,6 +446,7 @@ html, body { overflow-x: hidden; }
     else if (r.state === 'received') card('dup', 'Already received: ' + esc(when(p.received_at)), info(p) + tell('Nothing more to do.'));
     else if (r.state === 'cancelled') card('no', 'This pickup was cancelled', info(p) + tell('Keep it aside and tell the Customer Care team.'));
     else if (r.state === 'outgoing') card('no', 'We sent this parcel to a customer', info(p) + tell('It is not marked as coming back. Keep it aside and tell the Customer Care team.'));
+    else if (r.state === 'other') card('dup', r.source + ' Returns', tell('This is not a customer care parcel. Keep it with the ' + esc(r.source) + ' returns.'));
     else card('no', 'Not a customer care parcel', tell('Check the number once. If it is right, keep the parcel aside and tell the Customer Care team.'));
   }
 
