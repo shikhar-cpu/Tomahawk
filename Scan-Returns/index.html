@@ -312,7 +312,7 @@ html, body { overflow-x: hidden; }
 .row { display: flex; gap: 10px; margin: 14px 0; }
 .cam { margin-top: 10px; border-radius: 12px; overflow: hidden; background: #15151d; position: relative; height: clamp(240px, 46vh, 420px); }
 .cams { display: grid; gap: 10px; } @media (min-width: 560px) { .cams { grid-template-columns: 1fr 1fr; } }
-.cams button { min-height: 56px !important; }
+.cams button { min-height: 56px !important; display: flex; align-items: center; justify-content: center; gap: 10px; } .cams svg { flex: none; }
 .cam p { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 14px; text-align: center; font-size: 14px; font-weight: 600; color: #fff; background: rgba(0,0,0,.6); }
 .sr #light { position: absolute; top: 10px; right: 10px; z-index: 2; min-height: 44px; background: rgba(0,0,0,.6); color: #fff; border-color: rgba(255,255,255,.5); }
 .cam video { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -381,7 +381,7 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
     <h1>Scan a parcel</h1>
     <p class="m">Scan the courier barcode. If it is damaged, AI reads the number. You can also type it here any time.</p>
     <form class="row" id="form"><input id="q" placeholder="Tracking number" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search" aria-label="Tracking number"><button>Find</button></form>
-    <div class="cams"><button class="p" id="cam-btn">Scan with phone camera</button><button id="photo-btn">Take a photo of the label</button></div>
+    <div class="cams"><button class="p" id="cam-btn"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8V5a2 2 0 012-2h3M16 3h3a2 2 0 012 2v3M21 16v3a2 2 0 01-2 2h-3M8 21H5a2 2 0 01-2-2v-3M7 8.5v7M10.5 8.5v7M13.5 8.5v7M17 8.5v7"/></svg><span id="cam-t">Scan with phone camera</span></button><button id="photo-btn"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l2-3h6l2 3h3a1 1 0 011 1v11a1 1 0 01-1 1H4a1 1 0 01-1-1V8a1 1 0 011-1z"/><circle cx="12" cy="13" r="3.8"/></svg><span>Take a photo of the label</span></button></div>
     <input type="file" id="photo" accept="image/*" capture="environment" hidden>
     <div class="cam" id="cam" hidden><video id="video" playsinline muted autoplay></video><button id="light" type="button" hidden>Light on</button><p id="cam-tip"></p></div>
     <div id="res" aria-live="polite"></div>
@@ -625,11 +625,11 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
     camNo++;
     if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
     $('video').srcObject = null;
-    $('cam').hidden = true; $('light').hidden = true; $('cam-btn').dataset.on = ''; $('cam-btn').textContent = 'Scan with phone camera';
+    $('cam').hidden = true; $('light').hidden = true; $('cam-btn').dataset.on = ''; $('cam-t').textContent = 'Scan with phone camera';
   }
   async function camStart() {
     const my = ++camNo;
-    $('cam-btn').dataset.on = '1'; $('cam-btn').textContent = 'Stop camera'; $('res').innerHTML = '';
+    $('cam-btn').dataset.on = '1'; $('cam-t').textContent = 'Stop camera'; $('res').innerHTML = '';
     try {
       const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
       if (my !== camNo) { st.getTracks().forEach(t => t.stop()); return; }   // stopped while it was opening
