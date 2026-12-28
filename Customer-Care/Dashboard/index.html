@@ -2832,6 +2832,8 @@ window.TMSku = (function () {
     // 'verify' = delivered, check receipt · 'arriving' = at hub / out for delivery
     // + an open courier escalation (not yet raised, or raised 48h+ ago and still stuck)
     // + a forward delivery attempt failed and nobody has called the customer yet
+    // Not here once scanned in on Scan Returns: it waits for Verify in In process only (Naimuddin, 28-Dec-2026)
+    if (c.st.label === 'Arrived') return false;
     return !!c.st.attn || !!(c.esc && !c.esc.raised) || !!c.call;
   }
   // Forward shipment with a failed delivery attempt (any courier, from the
@@ -3163,7 +3165,7 @@ window.TMSku = (function () {
       return '<div class="nd-plain" title="Ekart only acts on returns 15 days after pickup">In Ekart\u2019s 15-day window \u00b7 eligible ' + esc(dayLabel(elig)) + '</div>';
     }
     else {
-      h = { 'in': 'On the way to us', 'bad-in': 'Pickup problem', house: fwdCancelled(c) ? 'Send again or cancel case' : 'With us — ' + c.st.label, out: 'On the way to customer', 'bad-out': 'Delivery problem', closed: 'Closed' }[c.st.tone] || '—';
+      h = { 'in': 'On the way to us', 'bad-in': 'Pickup problem', house: fwdCancelled(c) ? 'Send again or cancel case' : c.st.label === 'Arrived' ? 'RTO is back — mark Received' : 'With us — ' + c.st.label, out: 'On the way to customer', 'bad-out': 'Delivery problem', closed: 'Closed' }[c.st.tone] || '—';
       return '<div class="nd-plain">' + esc(h) + '</div>';
     }
     // One line only (overview). The second line stays just for ticket state
@@ -3178,7 +3180,7 @@ window.TMSku = (function () {
     if (c.call && (window.TM_ROLE === 'admin' || window.TM_ROLE === 'manager'))
       return '<button class="row-btn rb-amber" data-act="called" title="Mark that the customer has been called">Called &#10003;</button>';
     if (e && !e.raised) return '<button class="row-btn rb-red" data-act="esc">' + (e.followup ? 'Re-escalate' : 'Raise ticket') + '</button>';
-    if (c.st.attn === 'verify') return '<button class="row-btn rb-amber" data-act="open">Verify</button>';
+    if (c.st.attn === 'verify' || c.st.label === 'Arrived') return '<button class="row-btn rb-amber" data-act="open">Verify</button>';
     return '';
   }
 
@@ -3523,7 +3525,7 @@ window.TMSku = (function () {
   // One case row (9 columns) — used by the cases table and the Escalations group.
   function caseRowEl(c) {
       var tr = document.createElement('tr');
-      tr.className = 'case-row' + (c.st.attn === 'verify' ? ' attn' : '');
+      tr.className = 'case-row' + (c.st.attn === 'verify' || c.st.label === 'Arrived' ? ' attn' : '');
       // Fixed 9 columns (23-Nov-2026): Request ID · Customer · Type · Product ·
       // Reference (courier + AWB of the leg moving now) · Status · What's needed · TAT · Action
       var lg = liveLeg(c) || c.forward || c.reverse;
