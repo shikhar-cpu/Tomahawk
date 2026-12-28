@@ -14,7 +14,7 @@ try { if (localStorage.getItem('tm_theme') !== 'dark') document.documentElement.
 <!--
   Scan Returns: Field Operations scans customer care parcels that come back to the warehouse. 28-Dec-2026.
   It only saves "Arrived". Admin / Faique still checks the parcel and marks it Received in the Customer Care Dashboard.
-  Worker actions: ccScanParcel / ccScanArrive / ccScanToday (no customer name, phone or address is sent here).
+  Worker actions: ccScanParcel / ccScanArrive / ccScanToday / ccScanRead (no customer name, phone or address is sent here).
   Login: the shared tm_session_v1, or the team site's single login (signIn below), same as the hub.
 -->
 <style>
@@ -320,6 +320,7 @@ html, body { overflow-x: hidden; }
 .ok { background: var(--c-green-dim); border-color: var(--c-green-border); } .ok h3 { color: var(--c-green); }
 .no { background: var(--c-red-dim); border-color: var(--c-red-border); } .no h3 { color: var(--c-red); }
 .dup { background: var(--c-orange-dim); border-color: var(--c-orange-border); } .dup h3 { color: var(--c-orange); }
+.res .m + dl { margin-top: 10px; }
 .res dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 7px 16px; margin-bottom: 14px; }
 .res dt { color: var(--text-secondary); } .res dd { font-weight: 600; overflow-wrap: anywhere; }
 .it { display: flex; gap: 12px; justify-content: space-between; align-items: center; padding: 12px 0; border-top: 1px solid var(--border-subtle); }
@@ -361,9 +362,9 @@ html, body { overflow-x: hidden; }
 <main class="sr" id="app" hidden>
   <section class="box">
     <h1>Scan a parcel</h1>
-    <p class="m">Scan the courier barcode on the parcel, or type the tracking number.</p>
+    <p class="m">Scan the courier barcode. If it is damaged, AI reads the number. You can also type it here any time.</p>
     <form class="row" id="form"><input id="q" placeholder="Tracking number" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search" aria-label="Tracking number"><button>Find</button></form>
-    <div class="cams"><button class="p" id="cam-btn">Scan with phone camera</button><button id="photo-btn">Take a photo of the barcode</button></div>
+    <div class="cams"><button class="p" id="cam-btn">Scan with phone camera</button><button id="photo-btn">Take a photo of the label</button></div>
     <input type="file" id="photo" accept="image/*" capture="environment" hidden>
     <div class="cam" id="cam" hidden><video id="video" playsinline muted autoplay></video><button id="light" type="button" hidden>Light on</button><p id="cam-tip"></p></div>
     <div id="res" aria-live="polite"></div>
@@ -429,8 +430,9 @@ html, body { overflow-x: hidden; }
 
   function show(r) {
     const p = r.parcel;
+    if (r.by_ai) $('q').value = p.awb;
     if (r.state === 'found') {
-      card('ok', 'Parcel found', info(p) + '<button class="p" id="arrive">Parcel arrived</button>');
+      card('ok', 'Parcel found', (r.by_ai ? tell('<b>Read by AI.</b> Check that the number below is the same as on the parcel.') : '') + info(p) + '<button class="p" id="arrive">Parcel arrived</button>');
       $('arrive').onclick = () => arrive(p.awb);
       $('arrive').scrollIntoView({ block: 'nearest' });
     } else if (r.state === 'saved') {
@@ -447,6 +449,7 @@ html, body { overflow-x: hidden; }
   async function find(awb) {
     awb = String(awb || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (!awb) return;
+    if (camOn()) camStop();                       // typed while the camera was running
     const my = ++no;
     $('q').value = awb;
     $('res').innerHTML = '<div class="sk"></div><div class="sk"></div>';
@@ -512,6 +515,30 @@ html, body { overflow-x: hidden; }
     return pick(r.filter(x => x.isValid).map(x => x.text));
   }
 
+  // ── AI reads the printed number, for labels whose barcode is damaged ──
+  // It works next to the barcode reader; whichever finds the parcel first wins. The Worker answers only with a number that is in our bookings.
+  let aiOff = false;   // today's AI limit is used up
+  async function aiRead(src, w, h) {
+    if (aiOff) return null;
+    const c = document.createElement('canvas'), k = Math.min(1, 1400 / Math.max(w, h));
+    c.width = Math.round(w * k); c.height = Math.round(h * k);
+    c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+    const r = await api('ccScanRead', { image: c.toDataURL('image/jpeg', 0.85) });
+    if (r.limit) aiOff = true;
+    return r.ok ? r : null;
+  }
+  async function aiLook(v, my) {
+    for (let i = 0; i < 3; i++) {                       // after 2.5 s without a barcode, at most 3 pictures
+      await new Promise(ok => setTimeout(ok, i ? 1500 : 2500));
+      if (my !== camNo || aiOff) return;
+      $('cam-tip').textContent = 'AI is also reading the number. Hold steady';
+      const r = await aiRead(v, v.videoWidth, v.videoHeight);
+      if (my !== camNo) return;
+      if (r && r.state !== 'unread') { if (navigator.vibrate) navigator.vibrate(80); camStop(); no++; show(r); return; }
+    }
+    $('cam-tip').textContent = 'Not reading? Take a photo, or type the number above';
+  }
+
   // ── Live camera ──
   let stream = null, camNo = 0;
   const camOn = () => !$('cam').hidden || $('cam-btn').dataset.on === '1';
@@ -530,13 +557,14 @@ html, body { overflow-x: hidden; }
       stream = st; $('cam').hidden = false; $('cam-tip').textContent = 'Hold the barcode on the red line';
       const v = $('video'), track = st.getVideoTracks()[0];
       v.srcObject = st; await v.play();
-      tune(track);
+      tune(track); aiLook(v, my);
+      $('cam').scrollIntoView({ block: 'center' });
       await look(v, my);
     } catch (e) {
       if (my !== camNo) return;
       camStop();
       card('no', 'Camera did not open', tell((e.name === 'NotAllowedError' ? 'Allow the camera for this site in the browser, then tap again. ' : '') +
-        'You can also tap "Take a photo of the barcode".') + `<p class="m">Reason: ${esc(e.name || 'unknown')}</p>`);
+        'You can also tap "Take a photo of the label".') + `<p class="m">Reason: ${esc(e.name || 'unknown')}</p>`);
     }
   }
   // Sharp focus, a little zoom (small barcodes need the phone too close otherwise) and the light, where the phone has them.
@@ -553,7 +581,7 @@ html, body { overflow-x: hidden; }
   }
   async function look(v, my) {
     const det = await nativeReader(), start = Date.now();
-    let backup = false, tipped = false, turn = 0;
+    let backup = false, turn = 0;
     const loadBackup = () => wasmReader().then(() => { backup = true; }, () => {});
     if (!det) loadBackup();
     while (my === camNo) {
@@ -570,7 +598,6 @@ html, body { overflow-x: hidden; }
       if (t) { if (navigator.vibrate) navigator.vibrate(80); camStop(); find(t); return; }
       const sec = (Date.now() - start) / 1000;
       if (det && !backup && sec > 2) { loadBackup(); }
-      if (!tipped && sec > 8) { tipped = true; $('cam-tip').textContent = 'Not reading? Move a little back, or take a photo instead'; }
       await new Promise(ok => setTimeout(ok, 60));
     }
   }
@@ -578,18 +605,27 @@ html, body { overflow-x: hidden; }
   // ── Photo of the barcode: full sharpness, and works even where the live camera is not allowed ──
   async function photo(file) {
     camStop();
-    $('res').innerHTML = '<div class="sk"></div>';
-    let t = '';
+    const my = ++no;
+    $('res').innerHTML = '<div class="sk"></div>' + tell('Reading the photo…');
+    let t = '', ai = null;
     try {
       const img = await createImageBitmap(file), det = await nativeReader();
+      ai = new Promise(ok => setTimeout(ok, 700)).then(() => t || my !== no ? null : aiRead(img, img.width, img.height));   // next to the barcode reader
       if (det) { try { t = pick((await det.detect(img)).map(x => x.rawValue)); } catch (e) {} }
       if (!t) {
         await wasmReader();
         for (const [share, max] of [[1, 2400], [0.5, 3200], [1, 1200]]) { draw(img, img.width, img.height, share, max); t = await wasmRead(); if (t) break; }
       }
     } catch (e) {}
-    if (t) find(t);
-    else card('no', 'No barcode found in the photo', tell('Fill the photo with the barcode, keep the phone steady, and try once more. You can also type the number.'));
+    if (my !== no) return;                         // something newer is on screen
+    if (t) { find(t); return; }
+    const r = await ai;
+    if (my !== no) return;
+    if (r && r.state !== 'unread') { show(r); return; }
+    if (r && r.numbers.length) {
+      $('q').value = r.numbers[0];
+      card('dup', 'AI read ' + esc(r.numbers[0]), tell('No customer care parcel has this number. Check it against the label, correct it in the box above, and tap Find.'));
+    } else card('no', 'Could not read the photo', tell('Fill the photo with the label, keep the phone steady, and try once more. Or type the number in the box above.'));
   }
 
   $('form').addEventListener('submit', e => { e.preventDefault(); find($('q').value); });
