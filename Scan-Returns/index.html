@@ -450,13 +450,23 @@ html, body { overflow-x: hidden; }
     else card('no', 'Not a customer care parcel', tell('Check the number once. If it is right, keep the parcel aside and tell the Customer Care team.'));
   }
 
+  // Parcels still coming, loaded when the page opens and again every minute. Kept in memory only, never saved on the phone.
+  let coming = null, comingAt = 0;
+  const clean = t => String(t || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  function known(awb) {
+    if (awb.length < 8 || !coming || Date.now() - comingAt > 5 * 60000) return null;   // "NA", or list too old: ask the server
+    return coming.get(awb) || (/^630\d{9}$/.test(awb) ? { state: 'other', source: 'Amazon', awb } : null);
+  }
+
   let no = 0;
   async function find(awb) {
-    awb = String(awb || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    awb = clean(awb);
     if (!awb) return;
     if (camOn()) camStop();                       // typed while the camera was running
     const my = ++no;
     $('q').value = awb;
+    const k = known(awb);
+    if (k) { show(k); ready(); return; }           // "Parcel arrived" is checked again by the server
     wait('searching…');
     const r = await api('ccScanParcel', { awb });
     if (my !== no) return;                         // a newer scan is already on screen
@@ -471,8 +481,17 @@ html, body { overflow-x: hidden; }
     b.disabled = false; b.textContent = 'Not saved. Tap again';
   }
 
-  async function loadToday() {
-    const r = await api('ccScanToday', {});
+  let loadNo = 0;
+  async function loadToday(quiet) {
+    const my = ++loadNo, r = await api('ccScanToday', {});
+    if (my !== loadNo) return;                     // a newer list is on its way
+    if (r.ok && r.coming) {
+      coming = new Map((r.shopify || []).map(a => [clean(a), { state: 'other', source: 'Shopify', awb: a }]));
+      r.coming.slice().reverse().sort((a, b) => (a.state === 'found') - (b.state === 'found'))   // same number twice: the open one, then the newest, wins
+        .forEach(x => coming.set(clean(x.parcel.awb), x));
+      comingAt = Date.now();
+    }
+    if (!r.ok && quiet) return;
     if (!r.ok) { $('list').innerHTML = tell(esc(r.error || 'Could not load the list.')); return; }
     $('count').textContent = ' (' + r.parcels.length + ')';
     $('list').innerHTML = r.parcels.map(p => `<div class="it"><div><b>${esc(p.product || p.request)}</b><span class="m">${esc(p.request)} · ${p.customer ? esc(p.customer) + ' · ' : ''}${esc(p.courier)} · ${esc(when(p.arrived_at))}</span></div>` +
@@ -637,7 +656,8 @@ html, body { overflow-x: hidden; }
   $('cam-btn').addEventListener('click', () => camOn() ? camStop() : camStart());
   $('photo-btn').addEventListener('click', () => $('photo').click());
   $('photo').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) photo(f); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden && camOn()) camStop(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && camOn()) camStop(); if (!document.hidden && coming) loadToday(true); });
+  setInterval(() => { if (!document.hidden && coming) loadToday(true); }, 60000);
   $('header-logout-btn').addEventListener('click', async () => { await api('logout', {}); localStorage.removeItem(SESSION_KEY); goToHub(); });
   $('theme-btn').addEventListener('click', () => {
     const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';

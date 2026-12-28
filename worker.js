@@ -8158,14 +8158,20 @@ const portalWorker = {
 
         // ── Scan Returns page (28-Dec-2026, Naimuddin): Field Operations scans the courier barcode.
         //   ccScanParcel { awb } → which request it belongs to · ccScanArrive { awb } → saves "Arrived"
-        //   ccScanToday → parcels scanned in today (IST) · ccScanRead { image } → AI reads the printed numbers,
+        //   ccScanToday → parcels scanned in today (IST) + the ones still coming · ccScanRead { image } → AI reads the printed numbers,
         //   only a number that is really in our bookings counts. Sends the customer's name (Naimuddin, 28-Dec-2026), never phone or address.
         if (act === 'ccScanParcel' || act === 'ccScanArrive' || act === 'ccScanToday' || act === 'ccScanRead') {
           await ensureDelhiveryTable(env.DB);
           if (act === 'ccScanToday') {
             const from = new Date(istDateParts(0).ymd + 'T00:00:00+05:30').toISOString().slice(0, 19).replace('T', ' ');
             const rows = (await env.DB.prepare('SELECT * FROM delhivery_orders WHERE arrived_at >= ? ORDER BY arrived_at DESC LIMIT 200').bind(from).all()).results || [];
-            return json({ ok: true, parcels: rows.map(scanParcelView) });
+            // Coming parcels go along, so the page can show a scanned one at once (Naimuddin, 28-Dec-2026). ccScanArrive always checks again.
+            const coming = (await env.DB.prepare(`SELECT * FROM delhivery_orders WHERE delhivery_ok = 1 AND waybill <> '' AND received_at IS NULL AND cancelled_at IS NULL
+              AND (direction = 'reverse' OR track_stage IN ('RTO', 'RTO Delivered')) ORDER BY created_at DESC LIMIT 1000`).all()).results || [];
+            const shop = await env.DB.prepare("SELECT awb FROM shopify_shipments WHERE track_stage IN ('RTO', 'RTO Delivered') ORDER BY shipped_at DESC LIMIT 1000").all().catch(() => ({ results: [] }));
+            return json({ ok: true, parcels: rows.map(scanParcelView),
+              coming: coming.map(r => ({ state: scanParcelState(r), parcel: scanParcelView(r) })).filter(x => x.state === 'found' || x.state === 'arrived'),
+              shopify: (shop.results || []).map(x => x.awb) });
           }
           if (act === 'ccScanRead') {
             const img = String(body.image || '');
