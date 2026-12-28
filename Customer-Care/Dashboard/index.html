@@ -7131,6 +7131,8 @@ window.TMSku = (function () {
     if (r.issue_type === 'Broken / damaged part') return 'Part broken';
     if (r.issue_type === 'Damaged in transit') return 'Damaged on arrival';
     if (r.issue_type !== 'Missing part / accessory') return '';
+    // the form no longer asks which of the two (28-Dec-2026)
+    if (/^Part missing or broken\s*:/i.test(r.description || '')) return 'Part missing or broken';
     return /\bwhy=broken\b/i.test(r.description || '') ? 'Part broken' : 'Part missing';
   }
   // "Machine not working" cards on the form (27-Dec-2026): same flow, own tag. On a new delivery the
