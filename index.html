@@ -1086,6 +1086,31 @@ html .site-header { background: var(--tmh-bg); }
         </div>
       </a>
 
+      <!-- Scan Returns (/Scan-Returns/, 28-Dec-2026): customer care parcels coming back. The only card Field Operations sees (FIELD_APPS). -->
+      <a href="./Scan-Returns/" data-app-slug="Scan-Returns" class="app-card"
+         style="--card-color:var(--accent);--card-color-dim:var(--accent-dim);--card-color-border:var(--accent-border);">
+        <div class="card-corner-glow"></div>
+        <div class="card-top">
+          <div class="card-icon">
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+              <path d="M2 6V3.5A1.5 1.5 0 013.5 2H6M14 2h2.5A1.5 1.5 0 0118 3.5V6M18 14v2.5a1.5 1.5 0 01-1.5 1.5H14M6 18H3.5A1.5 1.5 0 012 16.5V14M6 6v8M9 6v8M11.5 6v8M14 6v8" stroke="var(--accent)" stroke-width="1.5" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <span class="card-badge">New</span>
+        </div>
+        <div class="card-name">Scan Returns</div>
+        <div class="card-version">Customer care parcels</div>
+        <div class="card-desc">Scan a parcel that came back to the warehouse and mark it arrived</div>
+        <div class="card-chips">
+          <span class="chip chip-colored">Phone camera</span>
+          <span class="chip">Scanner</span>
+        </div>
+        <div class="card-footer">
+          <span class="card-open-label">Open app</span>
+          <div class="card-open-arrow">→</div>
+        </div>
+      </a>
+
       <!-- FBA Returns (/FBA-Returns/, 24-Dec-2026): boxes Amazon sends back to us. Same team visibility as Returns Manager. -->
       <a href="./FBA-Returns/" data-app-slug="FBA-Returns" class="app-card"
          style="--card-color:var(--accent);--card-color-dim:var(--accent-dim);--card-color-border:var(--accent-border);">
@@ -1672,6 +1697,9 @@ html .site-header { background: var(--tmh-bg); }
     'Listing-Control'
   ];
 
+  // Field Operations (stored as picker_packer) sees only these cards (Naimuddin, 28-Dec-2026).
+  var FIELD_APPS = ['Scan-Returns'];
+
   // Hides every app card not in TEAM_VISIBLE_APPS for non-admin users.
   // Custom accounts skip this list and see exactly their ticked apps.
   function applyRoleCardVisibility(user) {
@@ -1680,8 +1708,11 @@ html .site-header { background: var(--tmh-bg); }
     // even for apps outside the 6 — applyAppVisibility() handles them.
     if (user.allowedApps) return;
     var own = defaultAppFor(user);
+    var field = user.role === 'picker_packer';
+    if (field) document.querySelector('.section-meta').hidden = true;   // "8 tools" is not true for them
     document.querySelectorAll('.app-card[data-app-slug]').forEach(function (card) {
       var slug = card.getAttribute('data-app-slug');
+      if (field) { card.hidden = FIELD_APPS.indexOf(slug) === -1; return; }
       if (own && own.slug === slug) return; // their default app stays visible
       if (user.role === 'manager' && MANAGER_EXTRA_APPS.indexOf(slug) !== -1) return;
       if (TEAM_VISIBLE_APPS.indexOf(slug) === -1) card.hidden = true;

@@ -2716,7 +2716,7 @@ window.TMSku = (function () {
     }
     if (!r.delhivery_ok) return null;
     var rs = legStage(r);
-    if (rs === 'Cancelled' && !r.received_at) return null;
+    if (rs === 'Cancelled' && !r.received_at && !r.arrived_at) return null;
     if (r.refunded_at) return { label: 'Refunded', tone: 'closed' };
     if (fwdLive) return dispatchStatus(fs, f);
     if (r.handed_over_at) return { label: 'Collected by customer', tone: 'closed' };   // self-ship, customer collected (14-Nov-2026)
@@ -2727,6 +2727,7 @@ window.TMSku = (function () {
     // Marked received early and still no Delivered scan 48h later → check it (07-Nov-2026)
     if (recvEarly(r) && hrsSince(tsMs(r.received_at)) >= 48) return { label: 'In Process', tone: 'house', attn: 'nocourier' };
     if (r.in_process_at || r.received_at) return { label: 'In Process', tone: 'house' }; // Received = In Process
+    if (scannedIn(r)) return { label: 'Arrived', tone: 'house', attn: 'verify' };   // scanned in at the warehouse → In process, waiting for Good / Bad (Naimuddin, 28-Dec-2026)
     if (rs === 'RTO' || rs === 'Lost') return { label: 'Pickup ' + rs, tone: 'bad-in' };
     if (rs === 'Delivered') return { label: PICKUP_LABEL.Delivered, tone: 'in', attn: 'verify' }; // needs Verify received
     // Parcel close to our warehouse → heads-up in Needs attention.
@@ -2739,6 +2740,8 @@ window.TMSku = (function () {
     if (isSelfShip(r) && rs === 'In Transit') return { label: PICKUP_LABEL[rs], tone: 'in', attn: 'arriving', eta: 'Self-shipped · mark arrived when it comes' };
     return { label: PICKUP_LABEL[rs] || rs, tone: 'in' };
   }
+  // Scan Returns page (28-Dec-2026): warehouse staff scanned the parcel in, not marked Received yet.
+  function scannedIn(o) { return !!(o && o.arrived_at && !o.received_at); }
   // Dispatch-only case (FOC / spare part) whose parcel was cancelled with the courier, by them or
   // by us on their portal. "Cancel case" (cancelled_at) stays hidden. Old manual cases stay hidden too.
   function fwdCancelled(c) {
@@ -2755,6 +2758,7 @@ window.TMSku = (function () {
     if (isRtoStage(fs) && f && f.rto_closed_at) return { label: 'Closed (RTO)', tone: 'closed' };
     if (isRtoStage(fs) && f && f.received_at) return { label: 'RTO received', tone: 'house' };
     if (fs === 'Delivered') return { label: 'Delivered', tone: 'closed' }; // Delivered = case closed (grey)
+    if (scannedIn(f)) return { label: 'Arrived', tone: 'house', attn: 'rtoback' };   // RTO parcel scanned in on the Scan Returns page
     if (fs === 'RTO Delivered') return { label: 'Delivered back to us', tone: 'bad-in', attn: 'rtoback' };
     if (fs === 'RTO') return { label: DISPATCH_LABEL.RTO, tone: 'bad-in' };
     if (fs === 'Lost') return { label: fs, tone: 'bad-out' };
@@ -2783,7 +2787,7 @@ window.TMSku = (function () {
   var STAGE_TEXT = {
     'Booked': 'white', 'RTD': 'white', 'Received': 'white', 'Awaiting Customer Dispatch': 'white',
     'Picked': 'blue', 'In Transit': 'blue', 'At Bhiwandi Hub': 'blue', 'Last Mile Hub': 'blue',
-    'Out For Pickup': 'amber', 'Out For Delivery': 'amber', 'In Process': 'amber',
+    'Out For Pickup': 'amber', 'Out For Delivery': 'amber', 'In Process': 'amber', 'Arrived': 'green',
     'Awaiting Bank Details': 'white', 'Refund Pending': 'amber', 'RTO received': 'amber', 'Cancelled': 'red',
     'Delivered to us': 'green', 'Delivered': 'green', 'Refunded': 'green', 'Collected by customer': 'green'
   };
@@ -2929,7 +2933,7 @@ window.TMSku = (function () {
     var st = legStage(o), info = scanInfo(o) || {}, rev = o.direction === 'reverse';
     var hub = info.hub, hubH = info.hub_since ? hrsSince(info.hub_since) : 0;
     var lastH = info.last ? hrsSince(info.last.t) : 0;
-    if (st === 'Delivered' || st === 'RTO Delivered' || st === 'Cancelled' || st === 'Failed') return null;   // back with us = nothing to escalate
+    if (st === 'Delivered' || st === 'RTO Delivered' || st === 'Cancelled' || st === 'Failed' || scannedIn(o)) return null;   // back with us = nothing to escalate
     if (!rev && (o.received_at || o.rto_closed_at)) return null;   // RTO parcel already back with us
     if (st === 'Lost') return { code: 'LOST', short: 'Marked lost by courier',
       facts: ['Shipment is marked LOST / damaged.'], ask: 'Please confirm status and process lost-shipment claim.' };
@@ -3118,6 +3122,7 @@ window.TMSku = (function () {
     // Only "Delivered to us" gets a time line (when it reached our warehouse).
     var sub = '';
     if (st.label === PICKUP_LABEL.Delivered && c.reverse) { var dv = tsMs(c.reverse.delivered_at || c.reverse.tracked_at); sub = dv ? fmtMs(dv) : ''; }
+    if (st.label === 'Arrived') sub = fmtMs(tsMs((scannedIn(c.reverse) ? c.reverse : c.forward).arrived_at));
     // Same badge as before: truck facing left = coming to us, right = going to the customer.
     // Payment chip (SRN cases) from the request behind the case — same as New requests
     return badgeHtml(st) + payChip(caseRequest(c)) + (sub ? '<div class="sub st-sub">' + esc(sub) + '</div>' : '');
@@ -3141,8 +3146,8 @@ window.TMSku = (function () {
       ico = ndIcon(e.code, muted ? 'grey' : 'red');
     }
     else if (c.st.attn === 'verify') {
-      var dv = tsMs(c.reverse.delivered_at || c.reverse.tracked_at); age = dv ? hrsSince(dv) : 0;
-      h = 'Verify receipt'; sub = 'Delivered to our warehouse'; ico = ndIcon('verify', 'green');
+      var si = scannedIn(c.reverse), dv = tsMs(si ? c.reverse.arrived_at : c.reverse.delivered_at || c.reverse.tracked_at); age = dv ? hrsSince(dv) : 0;
+      h = si ? 'Mark Good or Bad' : 'Verify receipt'; sub = si ? 'Scanned in at our warehouse' : 'Delivered to our warehouse'; ico = ndIcon('verify', 'green');
       if (age < 24) age = 0;
     }
     else if (c.st.attn === 'nocourier') {
@@ -3602,6 +3607,7 @@ window.TMSku = (function () {
           '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>' : '') +
         f('Courier status', esc(stLabel), showRaw ? esc(raw) : '') +
         f('Booked by', esc(o.created_by || ''), esc(fmtWhen(o.created_at))) +
+        (o.arrived_at ? f('Scanned in', esc(fmtWhen(o.arrived_at)), esc(o.arrived_by || '')) : '') +   // Scan Returns page
         // RTO leg back with us / closed (06-Nov-2026)
         (o.direction !== 'reverse' && o.received_at ? f('Back with us', esc(fmtWhen(o.received_at)), esc(o.received_by || '')) : '') +
         (o.direction !== 'reverse' && o.rto_closed_at ? f('Case closed', esc(o.rto_close_reason || 'No reason given'), esc([o.rto_closed_by, fmtWhen(o.rto_closed_at)].filter(Boolean).join(' · '))) : '') +
@@ -3635,18 +3641,18 @@ window.TMSku = (function () {
     // RTO came back (06-Nov-2026): Received → Send back again / Close case. Any case type.
     if (isRtoLeg(f)) {
       if (f.rto_closed_at) return '';
-      if (!f.received_at) return fs === 'RTO Delivered' && canReceive() ? btn('rtorecv', 'Received') : '';
+      if (!f.received_at) return (fs === 'RTO Delivered' || scannedIn(f)) && canReceive() ? btn('rtorecv', 'Received') : '';
       return btn('resend', 'Send back again &#8594;') + '<button class="case-act" data-act="rtoclose">Close case</button>';
     }
     if (fwdCancelled(c)) return btn('resend', 'Send again &#8594;') +
       (window.TM_ROLE === 'admin' ? '<button class="case-act" data-cancel="1">Cancel case</button>' : '');   // Worker: admin only
     if (!r || !r.delhivery_ok || r.refunded_at || r.handed_over_at) return '';
     if (fs && fs !== 'Cancelled') return '';
-    if (!r.received_at && isSelfShip(r) && legStage(r) !== 'Delivered')   // self-ship: tracking + arrival by hand
+    if (!r.received_at && isSelfShip(r) && legStage(r) !== 'Delivered' && !scannedIn(r))   // self-ship: tracking + arrival by hand
       return '<button class="case-act" data-act="addtrk">' + (r.waybill ? 'Edit tracking no.' : 'Add tracking no.') + '</button>' + btn('arrived', 'Mark arrived');
     if (!r.received_at) {
       if (!canReceive()) return '';
-      if (legStage(r) === 'Delivered') return btn('recv', 'Received');
+      if (legStage(r) === 'Delivered' || scannedIn(r)) return btn('recv', scannedIn(r) && !isFocCase(c) ? 'Mark Good / Bad' : 'Received');
       // Courier scans Delivered late (we get it at 2 pm, they mark 8 pm) → receive early
       return RECV_EARLY_STAGES.indexOf(legStage(r)) !== -1 ? '<button class="case-act" data-act="recvearly">Received (before courier update)</button>' : '';
     }
@@ -6235,7 +6241,7 @@ window.TMSku = (function () {
       else notes[2] = courierName(rv) + ' · ' + stepShort(PICKUP_LABEL[rs] || rs || 'Booked');
     }
     // Step 4 while the parcel is on its way: "In Transit" (or the later courier stage).
-    if (cur === 3) notes[3] = rs === 'Delivered' ? 'Delivered to us · confirm receipt'
+    if (cur === 3) notes[3] = scannedIn(rv) ? 'Arrived · mark Good or Bad' : rs === 'Delivered' ? 'Delivered to us · confirm receipt'
       : !rs || rs === 'Picked' ? 'In Transit' : stepShort(PICKUP_LABEL[rs] || rs);
     if (cur === 4) {
       var rp = pay && pay.repair;

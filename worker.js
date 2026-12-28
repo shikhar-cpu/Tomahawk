@@ -2238,6 +2238,8 @@ const ACTION_TIERS = {
   ccEmailForwardOrder: 'manager_up',
   // — Reverse pickup: mark a parcel as received at the warehouse. —
   delhiveryMarkReceived: 'manager_up', delhiveryMarkRefunded: 'manager_up',
+  // — Scan Returns page (28-Dec-2026): Field Operations scans a parcel in = "Arrived" only, never Received. —
+  ccScanParcel: 'scanner_app', ccScanArrive: 'scanner_app', ccScanToday: 'scanner_app',
   // — CC inward (05-Dec-2026): received units → one UC PO a day (CCR/DDMMYY), made by hand from Approvals. —
   ccInwardList: 'viewer_read', ccInwardTrail: 'viewer_read', ccInwardSave: 'manager_up', ccInwardRemove: 'manager_up',
   ccInwardPutawayDone: 'manager_up', ccInwardManualDone: 'manager_up', ccInwardRetry: 'manager_up', ccInwardCreatePo: 'manager_up', ccInwardRunBatch: 'admin_only',
@@ -2345,7 +2347,8 @@ const ALWAYS_GATED = new Set(['fbrLoad', 'fbrGet', 'fbrArrive', 'fbrReceive', 'f
   'dsProducts', 'dsList', 'dsCreate', 'dsCancel', 'dsHandover',
   'qryList', 'qryFiles', 'qryReply', 'qryClose', 'qryReopen',
   'ccShareAdd', 'ccWaSharesList', 'ccClaimAddsList', 'ccGrievanceSync', 'ccGrievanceList', 'ccClaimShare', 'ccCaseAddSilent',
-  'perfLoad', 'perfOpen', 'perfWorkAdd', 'perfWorkDecide', 'perfSettingSave', 'perfZohoSync']);  // 23-Dec-2026: Care actions need a login
+  'perfLoad', 'perfOpen', 'perfWorkAdd', 'perfWorkDecide', 'perfSettingSave', 'perfZohoSync',
+  'ccScanParcel', 'ccScanArrive', 'ccScanToday']);  // 23-Dec-2026: Care actions need a login
 
 function getAuthRequirement(act) {
   return ACTION_TIERS[act] || 'manager_up'; // fail-closed default for anything unmapped
@@ -8153,6 +8156,30 @@ const portalWorker = {
           catch (e) { return json({ ok: false, error: e.message }, 502); }
         }
 
+        // ── Scan Returns page (28-Dec-2026, Naimuddin): Field Operations scans the courier barcode.
+        //   ccScanParcel { awb } → which request it belongs to · ccScanArrive { awb } → saves "Arrived"
+        //   ccScanToday → parcels scanned in today (IST). Never sends customer name, phone or address.
+        if (act === 'ccScanParcel' || act === 'ccScanArrive' || act === 'ccScanToday') {
+          await ensureDelhiveryTable(env.DB);
+          if (act === 'ccScanToday') {
+            const from = new Date(istDateParts(0).ymd + 'T00:00:00+05:30').toISOString().slice(0, 19).replace('T', ' ');
+            const rows = (await env.DB.prepare('SELECT * FROM delhivery_orders WHERE arrived_at >= ? ORDER BY arrived_at DESC LIMIT 200').bind(from).all()).results || [];
+            return json({ ok: true, parcels: rows.map(scanParcelView) });
+          }
+          const awb = String(body.awb || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+          if (awb.length < 8 || awb.length > 30) return json({ ok: true, state: 'unknown' });   // "NA" etc. are not tracking numbers
+          const rows = (await env.DB.prepare('SELECT * FROM delhivery_orders WHERE waybill = ? AND delhivery_ok = 1 ORDER BY created_at DESC').bind(awb).all()).results || [];
+          const row = rows.find(r => scanParcelState(r) === 'found') || rows[0];
+          if (!row) return json({ ok: true, state: 'unknown' });
+          const state = scanParcelState(row);
+          if (act === 'ccScanParcel' || state !== 'found') return json({ ok: true, state, parcel: scanParcelView(row) });
+          const su = (await resolveSession(request, env.DB)) || {};
+          await env.DB.prepare("UPDATE delhivery_orders SET arrived_at = datetime('now'), arrived_by = ? WHERE id = ? AND arrived_at IS NULL")
+            .bind(String(su.display_name || su.username || 'unknown'), row.id).run();
+          const saved = await env.DB.prepare('SELECT * FROM delhivery_orders WHERE id = ?').bind(row.id).first();
+          return json({ ok: true, state: 'saved', parcel: scanParcelView(saved) });
+        }
+
         // ── Reverse pickup → mark received at our warehouse (manual). Once set,
         //   the Recent list shows "Received" whatever Delhivery tracking says,
         //   and the "Send back" button becomes available.
@@ -10033,7 +10060,10 @@ const ensureDelhiveryTable = onceEnsure('ensureDelhiveryTable', async function e
                      // UC gatepass no. entered on the approval ('Not needed' allowed for FOC only)
                      'gatepass_no TEXT',
                      // Purchase / putaway no. of the returned unit — Replacement only (04-Dec-2026)
-                     'putaway_no TEXT']) {
+                     'putaway_no TEXT',
+                     // Scan Returns page (28-Dec-2026): parcel scanned in at the warehouse. Not the same as
+                     // received_at — Admin / Faique still checks it and marks it Received.
+                     'arrived_at TEXT', 'arrived_by TEXT']) {
     try { await DB.prepare(`ALTER TABLE delhivery_orders ADD COLUMN ${col}`).run(); } catch (e) { /* column already exists */ }
   }
   // Indexes (26-Nov-2026, D1 quota fix) — tracking UPDATE ... WHERE waybill = ?,
@@ -10082,6 +10112,23 @@ function randomToken() {
 }
 function shipOf(row) {
   try { const p = JSON.parse(row.payload_json || '{}'); return (p.shipments && p.shipments[0]) || p || {}; } catch (e) { return {}; }
+}
+// Scan Returns page: what a scanned parcel is, and the few details its staff may see.
+function scanParcelState(r) {
+  if (r.received_at) return 'received';
+  if (r.arrived_at) return 'arrived';
+  if (r.cancelled_at || r.track_stage === 'Cancelled') return 'cancelled';
+  if (r.direction !== 'reverse' && r.track_stage !== 'RTO' && r.track_stage !== 'RTO Delivered') return 'outgoing';
+  return 'found';
+}
+function scanParcelView(r) {
+  return {
+    request: r.claim_id || r.order_id, awb: r.waybill,
+    product: String(shipOf(r).products_desc || '').replace(/^(Repair|Repaired|Replacement|Refund|FOC)\s*-\s*/i, ''),
+    type: r.direction === 'reverse' ? 'Customer return' : 'Came back undelivered',
+    courier: r.courier === 'Self-ship' ? (r.self_courier || 'Sent by customer') : (r.courier || 'Delhivery'),
+    arrived_at: r.arrived_at || null, received_at: r.received_at || null
+  };
 }
 // Row for a live customer link token, or an { error } object.
 async function refundRowForToken(DB, token) {

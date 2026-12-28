@@ -582,7 +582,7 @@ details.adv div{flex-direction:column;align-items:flex-start}.mu-top{flex-wrap:n
   };
   const ROLE_HELP = {
     admin: 'Everything, and can manage users', manager: 'Can use and edit all apps', viewer: 'Can look, cannot change anything',
-    picker_packer: 'Phone scanning app only', custom: 'Can edit, but sees only the apps you tick'
+    picker_packer: 'Scan Returns only', custom: 'Can edit, but sees only the apps you tick'
   };
 
   // Apps that can be ticked for "Chosen apps" (keep in step with APP_LIST on the hub).
@@ -643,7 +643,7 @@ details.adv div{flex-direction:column;align-items:flex-start}.mu-top{flex-wrap:n
     if (u.off) return 'Cannot open the portal';
     if (!u.role) return 'Cannot open the portal yet';
     if (u.role === 'custom') return u.apps.map(appName).join(', ');
-    return u.role === 'picker_packer' ? 'Phone scanning app' : 'All apps';
+    return u.role === 'picker_packer' ? 'Scan Returns' : 'All apps';
   }
   const who = u => `<div class="who"><span class="av">${esc(u.n.slice(0, 2).toUpperCase())}</span><span><b>${esc(u.n)}</b><small>@${esc(u.u)}</small></span></div>`;
 
