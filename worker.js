@@ -8162,16 +8162,20 @@ const portalWorker = {
         //   only a number that is really in our bookings counts. Sends the customer's name (Naimuddin, 28-Dec-2026), never phone or address.
         if (act === 'ccScanParcel' || act === 'ccScanArrive' || act === 'ccScanToday' || act === 'ccScanRead') {
           await ensureDelhiveryTable(env.DB);
+          await ensureShopShipTable(env.DB);
           if (act === 'ccScanToday') {
             const from = new Date(istDateParts(0).ymd + 'T00:00:00+05:30').toISOString().slice(0, 19).replace('T', ' ');
             const rows = (await env.DB.prepare('SELECT * FROM delhivery_orders WHERE arrived_at >= ? ORDER BY arrived_at DESC LIMIT 200').bind(from).all()).results || [];
             // Coming parcels go along, so the page can show a scanned one at once (Naimuddin, 28-Dec-2026). ccScanArrive always checks again.
             const coming = (await env.DB.prepare(`SELECT * FROM delhivery_orders WHERE delhivery_ok = 1 AND waybill <> '' AND received_at IS NULL AND cancelled_at IS NULL
               AND (direction = 'reverse' OR track_stage IN ('RTO', 'RTO Delivered')) ORDER BY created_at DESC LIMIT 1000`).all()).results || [];
-            const shop = await env.DB.prepare("SELECT awb FROM shopify_shipments WHERE track_stage IN ('RTO', 'RTO Delivered') ORDER BY shipped_at DESC LIMIT 1000").all().catch(() => ({ results: [] }));
-            return json({ ok: true, parcels: rows.map(scanParcelView),
-              coming: coming.map(r => ({ state: scanParcelState(r), parcel: scanParcelView(r) })).filter(x => x.state === 'found' || x.state === 'arrived'),
-              shopify: (shop.results || []).map(x => x.awb) });
+            const shopIn = (await env.DB.prepare('SELECT * FROM shopify_shipments WHERE arrived_at >= ? ORDER BY arrived_at DESC LIMIT 200').bind(from).all()).results || [];
+            const shop = (await env.DB.prepare(`SELECT * FROM shopify_shipments WHERE received_at IS NULL
+              AND (track_stage IN ('RTO', 'RTO Delivered') OR uc_status = 'RETURN_EXPECTED') ORDER BY shipped_at DESC LIMIT 1000`).all()).results || [];
+            return json({ ok: true,
+              parcels: rows.map(scanParcelView).concat(shopIn.map(scanShopView)).sort((a, b) => String(b.arrived_at).localeCompare(String(a.arrived_at))),
+              coming: coming.map(r => ({ state: scanParcelState(r), parcel: scanParcelView(r) })).filter(x => x.state === 'found' || x.state === 'arrived')
+                .concat(shop.map(r => ({ state: scanShopState(r), parcel: scanShopView(r) }))) });
           }
           if (act === 'ccScanRead') {
             const img = String(body.image || '');
@@ -8185,8 +8189,8 @@ const portalWorker = {
               if (p) return json({ ok: true, state: scanParcelState(p), parcel: scanParcelView(p), by_ai: true });
             }
             for (const no of r.numbers.map(n => n.replace(/[^A-Z0-9]/g, '')).filter(n => n.length >= 8 && n.length <= 30).slice(0, 4)) {
-              const source = await scanOtherSource(env, no);
-              if (source) return json({ ok: true, state: 'other', source, awb: no, by_ai: true });
+              const other = await scanOtherSource(env, no);
+              if (other) return json({ ok: true, ...other, by_ai: true });
             }
             return json({ ok: true, state: 'unread', numbers: r.numbers.filter(n => /^[A-Z0-9]{8,30}$/.test(n)) });
           }
@@ -8195,8 +8199,15 @@ const portalWorker = {
           const rows = (await env.DB.prepare('SELECT * FROM delhivery_orders WHERE waybill = ? AND delhivery_ok = 1 ORDER BY created_at DESC').bind(awb).all()).results || [];
           const row = rows.find(r => scanParcelState(r) === 'found') || rows[0];
           if (!row) {
-            const source = act === 'ccScanParcel' ? await scanOtherSource(env, awb) : null;
-            return json(source ? { ok: true, state: 'other', source, awb } : { ok: true, state: 'unknown' });
+            const other = await scanOtherSource(env, awb);
+            if (act === 'ccScanArrive' && other && other.state === 'found') {   // Shopify return: noted as Arrived, "Received" stays on the Shopify Orders page
+              const su = (await resolveSession(request, env.DB)) || {};
+              await env.DB.prepare("UPDATE shopify_shipments SET arrived_at = datetime('now'), arrived_by = ? WHERE awb = ? AND arrived_at IS NULL")
+                .bind(String(su.display_name || su.username || 'unknown'), awb).run();
+              const saved = await env.DB.prepare('SELECT * FROM shopify_shipments WHERE awb = ?').bind(awb).first();
+              return json({ ok: true, state: 'saved', parcel: scanShopView(saved) });
+            }
+            return json({ ok: true, ...(other || { state: 'unknown' }) });
           }
           const state = scanParcelState(row);
           if (act === 'ccScanParcel' || state !== 'found') return json({ ok: true, state, parcel: scanParcelView(row) });
@@ -10133,15 +10144,18 @@ async function ensureRefundTables(DB) {
   refundTablesReady = true;
 }
 
-// Scan Returns: a parcel that is not customer care. 'Shopify' | 'Amazon' | null (Naimuddin, 28-Dec-2026).
+// Scan Returns: a parcel that is not customer care (Naimuddin, 28-Dec-2026). Shopify with details { state, parcel },
+// Amazon (or a Shopify parcel older than our list) only by name { state: 'other', source, awb }, or null.
 // awb is already clean (A-Z, 0-9 only). A failed lookup counts as "not known", never as an error.
 async function scanOtherSource(env, awb) {
   const own = async (sql, ...v) => { try { return await env.DB.prepare(sql).bind(...v).first(); } catch (e) { return null; } };
-  if (await own('SELECT awb FROM shopify_shipments WHERE awb = ?', awb)) return 'Shopify';
+  const ship = await own('SELECT * FROM shopify_shipments WHERE awb = ?', awb);
+  if (ship) return { state: scanShopState(ship), parcel: scanShopView(ship) };
+  const named = source => ({ state: 'other', source, awb });
   // Amazon gives customer returns a new number: 12 digits starting 630 (every one in the Return OTP lists)
-  if (/^630\d{9}$/.test(awb)) return 'Amazon';
-  if (await own("SELECT key FROM sa_settings WHERE key IN ('rotp_returns_VLDD', 'rotp_returns_XDQP') AND instr(value, ?) > 0", '"' + awb + '"')) return 'Amazon';
-  if (await own('SELECT tracking FROM fbr_boxes WHERE tracking = ?', awb)) return 'Amazon';
+  if (/^630\d{9}$/.test(awb)) return named('Amazon');
+  if (await own("SELECT key FROM sa_settings WHERE key IN ('rotp_returns_VLDD', 'rotp_returns_XDQP') AND instr(value, ?) > 0", '"' + awb + '"')) return named('Amazon');
+  if (await own('SELECT tracking FROM fbr_boxes WHERE tracking = ?', awb)) return named('Amazon');
   if (!env.SUPABASE_URL || !env.SUPABASE_SECRET_KEY) return null;
   const live = async path => {
     try {
@@ -10157,8 +10171,20 @@ async function scanOtherSource(env, awb) {
     live('amz_removal_shipments?select=id&tracking_number=eq.' + awb)
   ]);
   const ch = String((pack && pack.channel) || '');
-  if (flex || box || /amazon/i.test(ch)) return 'Amazon';
-  return web || /shopify/i.test(ch) ? 'Shopify' : null;
+  if (flex || box || /amazon/i.test(ch)) return named('Amazon');
+  return web || /shopify/i.test(ch) ? named('Shopify') : null;
+}
+function scanShopState(r) {
+  if (r.received_at) return 'received';
+  if (r.arrived_at) return 'arrived';
+  return r.track_stage === 'Created' ? 'outgoing' : 'found';   // Created = has not left us yet
+}
+function scanShopView(r) {
+  return {
+    source: 'Shopify', request: r.order_name || r.order_id, awb: r.awb, customer: String(r.cust_name || '').trim().slice(0, 80), product: r.items || '',
+    type: r.track_stage === 'Delivered' ? 'Customer return' : 'Came back undelivered', courier: r.courier || '',
+    arrived_at: r.arrived_at || null, received_at: r.received_at || null
+  };
 }
 
 function randomToken() {
@@ -10206,7 +10232,7 @@ async function scanAiRead(env, dataUrl) {
 }
 function scanParcelView(r) {
   return {
-    request: r.claim_id || r.order_id, awb: r.waybill, customer: String(shipOf(r).name || '').trim().slice(0, 80),
+    source: 'Customer Care', request: r.claim_id || r.order_id, awb: r.waybill, customer: String(shipOf(r).name || '').trim().slice(0, 80),
     product: String(shipOf(r).products_desc || '').replace(/^(Repair|Repaired|Replacement|Refund|FOC)\s*-\s*/i, ''),
     type: r.direction === 'reverse' ? 'Customer return' : 'Came back undelivered',
     courier: r.courier === 'Self-ship' ? (r.self_courier || 'Sent by customer') : (r.courier || 'Delhivery'),
@@ -20945,6 +20971,8 @@ const ensureShopShipTable = onceEnsure('ensureShopShipTable', async function ens
   // order_id index — without it the customer-name UPDATE ... WHERE order_id = ?
   // scanned the whole table per row (3.5M rows read/day, 26-Nov-2026).
   await DB.prepare('CREATE INDEX IF NOT EXISTS idx_shopship_order ON shopify_shipments (order_id)').run();
+  // Scan Returns (28-Dec-2026): Field Operations scanned the parcel at our warehouse. Not the same as Received.
+  for (const c of ['arrived_at', 'arrived_by']) { try { await DB.prepare(`ALTER TABLE shopify_shipments ADD COLUMN ${c} TEXT`).run(); } catch (e) { /* column already exists */ } }
 });
 
 function shopShipCourier(c) {
@@ -21142,7 +21170,7 @@ async function shopShipRefresh(env, force, trackOnly) {
 async function shopShipList(env) {
   await ensureShopShipTable(env.DB);
   const rows = (await env.DB.prepare(`SELECT awb, courier, order_id, order_name, shipped_at, is_cod, amount, items, order_cancelled,
-      cust_name, city, phone, track_stage, track_status, attempts, rto_reason, rto_at, last_scan, tracked_at, uc_status, received_at, received_by
+      cust_name, city, phone, track_stage, track_status, attempts, rto_reason, rto_at, last_scan, tracked_at, uc_status, received_at, received_by, arrived_at, arrived_by
     FROM shopify_shipments WHERE shipped_at >= ? ORDER BY shipped_at DESC`).bind(new Date(Date.now() - SHOP_SHIP_DAYS * 864e5).toISOString()).all()).results || [];
   const st = await env.DB.prepare("SELECT value FROM tm_settings WHERE key = 'shop_ship_refreshed'").first().catch(() => null);
   return { ok: true, rows, refreshed_at: st ? st.value : null, days: SHOP_SHIP_DAYS };

@@ -1298,9 +1298,10 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
   // RTO = courier says RTO / RTO delivered, or Unicommerce says return expected / returned.
   function isRto(r) {
     return r.track_stage === 'RTO' || r.track_stage === 'RTO Delivered' ||
-      r.uc_status === 'RETURN_EXPECTED' || r.uc_status === 'RETURNED' || !!r.received_at;
+      r.uc_status === 'RETURN_EXPECTED' || r.uc_status === 'RETURNED' || !!r.received_at || !!r.arrived_at;
   }
-  function rtoBack(r) { return r.track_stage === 'RTO Delivered' || r.uc_status === 'RETURNED'; }
+  // arrived_at = scanned in at our warehouse with Scan Returns (UTC, no Z)
+  function rtoBack(r) { return !!r.arrived_at || r.track_stage === 'RTO Delivered' || r.uc_status === 'RETURNED'; }
   function kind(r) {
     if (isRto(r)) return 'rto';
     if (r.track_stage === 'Delivered') return 'delivered';
@@ -1310,6 +1311,7 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
   }
   function statusBadge(r) {
     if (r.received_at) return '<span class="so-badge so-b-green">Received ✓</span><div class="so-muted">' + esc(day(r.received_at)) + (r.received_by ? ' · ' + esc(r.received_by) : '') + '</div>';
+    if (r.arrived_at) return '<span class="so-badge so-b-amber">Arrived</span><div class="so-muted">' + esc(day(r.arrived_at.replace(' ', 'T') + 'Z')) + (r.arrived_by ? ' · scanned by ' + esc(r.arrived_by) : '') + '</div>';
     if (rtoBack(r)) return '<span class="so-badge so-b-amber">Returned to us</span><div class="so-muted">mark Received</div>';
     if (isRto(r)) return '<span class="so-badge so-b-red">RTO in transit</span>';
     var s = r.track_stage || 'Not tracked yet';

@@ -12,7 +12,7 @@ try { if (localStorage.getItem('tm_theme') !== 'dark') document.documentElement.
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <!--
-  Scan Returns: Field Operations scans customer care parcels that come back to the warehouse. 28-Dec-2026.
+  Scan Returns: Field Operations scans customer care and Shopify parcels that come back to the warehouse. 28-Dec-2026.
   It only saves "Arrived". Admin / Faique still checks the parcel and marks it Received in the Customer Care Dashboard.
   Worker actions: ccScanParcel / ccScanArrive / ccScanToday / ccScanRead (only the customer's name is sent here, no phone or address).
   Login: the shared tm_session_v1, or the team site's single login (signIn below), same as the hub.
@@ -323,6 +323,10 @@ html, body { overflow-x: hidden; }
 .ok { background: var(--c-green-dim); border-color: var(--c-green-border); } .ok h3 { color: var(--c-green); }
 .no { background: var(--c-red-dim); border-color: var(--c-red-border); } .no h3 { color: var(--c-red); }
 .dup { background: var(--c-orange-dim); border-color: var(--c-orange-border); } .dup h3 { color: var(--c-orange); }
+.res .top { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; } .res .top h3 { margin: 0; } .res .top .m { margin: 2px 0 0; }
+.logo-t { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; background: #fff; border: 1px solid var(--border-subtle); }
+.logo-t svg { width: 30px; height: 30px; display: block; }
+.it .logo-t { width: 34px; height: 34px; border-radius: 9px; } .it .logo-t svg { width: 21px; height: 21px; } .it > div { flex: 1; min-width: 0; }
 .res .m + dl { margin-top: 10px; }
 .res dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 7px 16px; margin-bottom: 14px; }
 .res dt { color: var(--text-secondary); } .res dd { font-weight: 600; overflow-wrap: anywhere; }
@@ -426,8 +430,16 @@ html, body { overflow-x: hidden; }
     return (day(d) === day(new Date()) ? '' : day(d) + ', ') + d.toLocaleTimeString('en-US', Object.assign({ hour: 'numeric', minute: '2-digit' }, z));
   }
 
-  const card = (cls, title, html) => { $('res').innerHTML = `<div class="res ${cls}"><h3>${title}</h3>${html}</div>`; };
-  const info = p => `<dl><dt>Request</dt><dd>${esc(p.request)}</dd><dt>Customer</dt><dd>${esc(p.customer || 'Not known')}</dd><dt>Product</dt><dd>${esc(p.product || 'Not known')}</dd>` +
+  // Where the parcel belongs: customer care headset (same as the hub), Shopify, Amazon
+  const LOGO = {
+    'Customer Care': '<svg viewBox="0 0 20 20" fill="none" stroke="#5b5fd6" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 11v-1a6 6 0 0112 0v1"/><rect x="2" y="11" width="4" height="5" rx="1.4"/><rect x="14" y="11" width="4" height="5" rx="1.4"/><path d="M16 16v.5A2.5 2.5 0 0113.5 19H11"/></svg>',
+    Shopify: '<svg viewBox="0 0 24 24" fill="#5e8e3e" aria-hidden="true"><path d="M15.337 23.979l7.216-1.561s-2.604-17.613-2.625-17.73c-.018-.116-.114-.192-.211-.192s-1.929-.136-1.929-.136-1.275-1.274-1.439-1.411c-.045-.037-.075-.057-.121-.074l-.914 21.104h.023zM11.71 11.305s-.81-.424-1.774-.424c-1.447 0-1.504.906-1.504 1.141 0 1.232 3.24 1.715 3.24 4.629 0 2.295-1.44 3.76-3.406 3.76-2.354 0-3.54-1.465-3.54-1.465l.646-2.086s1.245 1.066 2.28 1.066c.675 0 .975-.545.975-.932 0-1.619-2.654-1.694-2.654-4.359-.034-2.237 1.571-4.416 4.827-4.416 1.257 0 1.875.361 1.875.361l-.945 2.715-.02.01zM11.17.83c.136 0 .271.038.405.135-.984.465-2.064 1.639-2.508 3.992-.656.213-1.293.405-1.889.578C7.697 3.75 8.951.84 11.17.84V.83zm1.235 2.949v.135c-.754.232-1.583.484-2.394.736.466-1.777 1.333-2.645 2.085-2.971.193.501.309 1.176.309 2.1zm.539-2.234c.694.074 1.141.867 1.429 1.755-.349.114-.735.231-1.158.366v-.252c0-.752-.096-1.371-.271-1.871v.002zm2.992 1.289c-.02 0-.06.021-.078.021s-.289.075-.714.21c-.423-1.233-1.176-2.37-2.508-2.37h-.115C12.135.209 11.669 0 11.265 0 8.159 0 6.675 3.877 6.21 5.846c-1.194.365-2.063.636-2.16.674-.675.213-.694.232-.772.87-.075.462-1.83 14.063-1.83 14.063L15.009 24l.927-21.166z"/></svg>',
+    Amazon: '<svg viewBox="0 0 24 24" fill="url(#amz)" aria-hidden="true"><defs><linearGradient id="amz" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="24"><stop offset=".73" stop-color="#181818"/><stop offset=".73" stop-color="#f90"/></linearGradient></defs><path d="M.045 18.02c.072-.116.187-.124.348-.022 3.636 2.11 7.594 3.166 11.87 3.166 2.852 0 5.668-.533 8.447-1.595l.315-.14c.138-.06.234-.1.293-.13.226-.088.39-.046.525.13.12.174.09.336-.12.48-.256.19-.6.41-1.006.654-1.244.743-2.64 1.316-4.185 1.726a17.617 17.617 0 01-10.951-.577 17.88 17.88 0 01-5.43-3.35c-.1-.074-.151-.15-.151-.22 0-.047.021-.09.051-.13zm6.565-6.218c0-1.005.247-1.863.743-2.577.495-.71 1.17-1.25 2.04-1.615.796-.335 1.756-.575 2.912-.72.39-.046 1.033-.103 1.92-.174v-.37c0-.93-.105-1.558-.3-1.875-.302-.43-.78-.65-1.44-.65h-.182c-.48.046-.896.196-1.246.46-.35.27-.575.63-.675 1.096-.06.3-.206.465-.435.51l-2.52-.315c-.248-.06-.372-.18-.372-.39 0-.046.007-.09.022-.15.247-1.29.855-2.25 1.82-2.88.976-.616 2.1-.975 3.39-1.05h.54c1.65 0 2.957.434 3.888 1.29.135.15.27.3.405.48.12.165.224.314.283.45.075.134.15.33.195.57.06.254.105.42.135.51.03.104.062.3.076.615.01.313.02.493.02.553v5.28c0 .376.06.72.165 1.036.105.313.21.54.315.674l.51.674c.09.136.136.256.136.36 0 .12-.06.226-.18.314-1.2 1.05-1.86 1.62-1.963 1.71-.165.135-.375.15-.63.045a6.062 6.062 0 01-.526-.496l-.31-.347a9.391 9.391 0 01-.317-.42l-.3-.435c-.81.886-1.603 1.44-2.4 1.665-.494.15-1.093.227-1.83.227-1.11 0-2.04-.343-2.76-1.034-.72-.69-1.08-1.665-1.08-2.94l-.05-.076zm3.753-.438c0 .566.14 1.02.425 1.364.285.34.675.512 1.155.512.045 0 .106-.007.195-.02.09-.016.134-.023.166-.023.614-.16 1.08-.553 1.424-1.178.165-.28.285-.58.36-.91.09-.32.12-.59.135-.8.015-.195.015-.54.015-1.005v-.54c-.84 0-1.484.06-1.92.18-1.275.36-1.92 1.17-1.92 2.43l-.035-.02zm9.162 7.027c.03-.06.075-.11.132-.17.362-.243.714-.41 1.05-.5a8.094 8.094 0 011.612-.24c.14-.012.28 0 .41.03.65.06 1.05.168 1.172.33.063.09.099.228.099.39v.15c0 .51-.149 1.11-.424 1.8-.278.69-.664 1.248-1.156 1.68-.073.06-.14.09-.197.09-.03 0-.06 0-.09-.012-.09-.044-.107-.12-.064-.24.54-1.26.806-2.143.806-2.64 0-.15-.03-.27-.087-.344-.145-.166-.55-.257-1.224-.257-.243 0-.533.016-.87.046-.363.045-.7.09-1 .135-.09 0-.148-.014-.18-.044-.03-.03-.036-.047-.02-.077 0-.017.006-.03.02-.063v-.06z"/></svg>'
+  };
+  const logo = s => LOGO[s] ? `<span class="logo-t">${LOGO[s]}</span>` : '';
+  const NAME = { 'Customer Care': 'Customer Care return', Shopify: 'Shopify return' };
+  const card = (cls, title, html, source) => { $('res').innerHTML = `<div class="res ${cls}">` + (source ? `<div class="top">${logo(source)}<div><h3>${title}</h3>${NAME[source] && title !== source + ' Returns' ? tell(NAME[source]) : ''}</div></div>` : `<h3>${title}</h3>`) + html + '</div>'; };
+  const info = p => `<dl><dt>${p.source === 'Shopify' ? 'Order' : 'Request'}</dt><dd>${esc(p.request)}</dd><dt>Customer</dt><dd>${esc(p.customer || 'Not known')}</dd><dt>Product</dt><dd>${esc(p.product || 'Not known')}</dd>` +
     `<dt>Type</dt><dd>${esc(p.type)}</dd><dt>Courier</dt><dd>${esc(p.courier)} ${esc(p.awb)}</dd></dl>`;
   const wait = t => { $('res').innerHTML = `<div class="res wait"><i></i><div><h3>Please wait, ${t}</h3><p class="m">Keep this page open.</p></div></div>`; $('res').scrollIntoView({ block: 'nearest' }); };
   const tell = t => `<p class="m">${t}</p>`;
@@ -436,17 +448,17 @@ html, body { overflow-x: hidden; }
     const p = r.parcel;
     if (r.by_ai) $('q').value = p ? p.awb : r.awb;
     if (r.state === 'found') {
-      card('ok', 'Parcel found', (r.by_ai ? tell('<b>Read by AI.</b> Check that the number below is the same as on the parcel.') : '') + info(p) + '<button class="p" id="arrive">Parcel arrived</button>');
+      card('ok', 'Parcel found', (r.by_ai ? tell('<b>Read by AI.</b> Check that the number below is the same as on the parcel.') : '') + info(p) + '<button class="p" id="arrive">Parcel arrived</button>', p.source);
       $('arrive').onclick = () => arrive(p.awb);
       $('arrive').scrollIntoView({ block: 'nearest' });
     } else if (r.state === 'saved') {
-      card('ok', 'Saved. Scan the next parcel.', tell('Customer Care can now check ' + esc(p.request) + '.'));
+      card('ok', 'Saved. Scan the next parcel.', tell(p.source === 'Shopify' ? 'Shopify order ' + esc(p.request) + ' is noted as arrived.' : 'Customer Care can now check ' + esc(p.request) + '.'), p.source);
       $('q').value = ''; loadToday();
-    } else if (r.state === 'arrived') card('dup', 'Already scanned: ' + esc(when(p.arrived_at)), info(p) + tell('Nothing more to do.'));
-    else if (r.state === 'received') card('dup', 'Already received: ' + esc(when(p.received_at)), info(p) + tell('Nothing more to do.'));
-    else if (r.state === 'cancelled') card('no', 'This pickup was cancelled', info(p) + tell('Keep it aside and tell the Customer Care team.'));
-    else if (r.state === 'outgoing') card('no', 'We sent this parcel to a customer', info(p) + tell('It is not marked as coming back. Keep it aside and tell the Customer Care team.'));
-    else if (r.state === 'other') card('dup', r.source + ' Returns', tell('This is not a customer care parcel. Keep it with the ' + esc(r.source) + ' returns.'));
+    } else if (r.state === 'arrived') card('dup', 'Already scanned: ' + esc(when(p.arrived_at)), info(p) + tell('Nothing more to do.'), p.source);
+    else if (r.state === 'received') card('dup', 'Already received: ' + esc(when(p.received_at)), info(p) + tell('Nothing more to do.'), p.source);
+    else if (r.state === 'cancelled') card('no', 'This pickup was cancelled', info(p) + tell('Keep it aside and tell the Customer Care team.'), p.source);
+    else if (r.state === 'outgoing') card('no', p.source === 'Shopify' ? 'This order has not gone out yet' : 'We sent this parcel to a customer', info(p) + tell(p.source === 'Shopify' ? 'It is a new Shopify order, not a return.' : 'It is not marked as coming back. Keep it aside and tell the Customer Care team.'), p.source);
+    else if (r.state === 'other') card('dup', r.source + ' Returns', tell('This is not a customer care parcel. Keep it with the ' + esc(r.source) + ' returns.'), r.source);
     else card('no', 'Not a customer care parcel', tell('Check the number once. If it is right, keep the parcel aside and tell the Customer Care team.'));
   }
 
@@ -486,7 +498,7 @@ html, body { overflow-x: hidden; }
     const my = ++loadNo, r = await api('ccScanToday', {});
     if (my !== loadNo) return;                     // a newer list is on its way
     if (r.ok && r.coming) {
-      coming = new Map((r.shopify || []).map(a => [clean(a), { state: 'other', source: 'Shopify', awb: a }]));
+      coming = new Map();
       r.coming.slice().reverse().sort((a, b) => (a.state === 'found') - (b.state === 'found'))   // same number twice: the open one, then the newest, wins
         .forEach(x => coming.set(clean(x.parcel.awb), x));
       comingAt = Date.now();
@@ -494,7 +506,7 @@ html, body { overflow-x: hidden; }
     if (!r.ok && quiet) return;
     if (!r.ok) { $('list').innerHTML = tell(esc(r.error || 'Could not load the list.')); return; }
     $('count').textContent = ' (' + r.parcels.length + ')';
-    $('list').innerHTML = r.parcels.map(p => `<div class="it"><div><b>${esc(p.product || p.request)}</b><span class="m">${esc(p.request)} · ${p.customer ? esc(p.customer) + ' · ' : ''}${esc(p.courier)} · ${esc(when(p.arrived_at))}</span></div>` +
+    $('list').innerHTML = r.parcels.map(p => `<div class="it">${logo(p.source)}<div><b>${esc(p.product || p.request)}</b><span class="m">${esc(p.request)} · ${p.customer ? esc(p.customer) + ' · ' : ''}${esc(p.courier)} · ${esc(when(p.arrived_at))}</span></div>` +
       `<span class="tag">${p.received_at ? 'Received' : 'Arrived'}</span></div>`).join('') || tell('No parcel scanned today.');
   }
 
