@@ -3,7 +3,7 @@
   "name": "Tomahawk Team (test)",
   "short_name": "Team test",
   "start_url": "/Tomahawk/Team-App-test/",
-  "scope": "/Tomahawk/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#FAFAF7",
   "theme_color": "#181818",
