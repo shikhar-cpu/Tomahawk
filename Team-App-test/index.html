@@ -1,190 +1,92 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('tm_theme')==='dark'?'dark':'light'}catch(e){document.documentElement.dataset.theme='light'}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#181818">
-<title>Team Tomahawk · new look (PREVIEW)</title>
+<title>Tomahawk Team · home page (PREVIEW)</title>
 <link rel="preload" href="/Tomahawk/assets/fonts/Manrope-var.woff2" as="font" type="font/woff2" crossorigin>
-<!--
-  PREVIEW ONLY (Naimuddin, request 312 follow-up, 28 Dec 2026).
-  - Sample data written into this file. This page fetches nothing and sends nothing.
-  - Every "save" button only shows a "Preview: nothing saved" note.
-  - The live staff app (team.tomahawk.tools/assets/staff/) is not touched.
--->
+<!-- PREVIEW ONLY: home page for the warehouse staff app. Sends and saves nothing; the live app (/assets/staff/) is not touched. -->
 <style>
 @font-face{font-family:Manrope;src:url('/Tomahawk/assets/fonts/Manrope-var.woff2') format('woff2');font-weight:200 800;font-display:swap}
-:root{--y:#F7A600;--y2:#FFF4D6;--ink:#181818;--bg:#F6F6F4;--card:#fff;--line:#E6E4DF;--mut:#6B6B6B;--ok:#1E8E4E;--okb:#E6F5EC;--bad:#C2362B;--badb:#FBEAE8;--r:16px}
-[data-theme=dark]{--y2:#3A2E10;--ink:#F2F2F2;--bg:#121212;--card:#1C1C1C;--line:#2E2E2E;--mut:#A5A5A5;--okb:#12301F;--badb:#3A1714}
+:root{--ground:#FAFAF7;--card:#FFF;--ink:#181818;--quiet:#6E6E68;--line:#E4E4DE;--hero:#F7A600;--soft:#FCEFCF;--icon:#8A5F00}
+[data-theme=dark]{--ground:#141412;--card:#1C1C1A;--ink:#F0EFEA;--quiet:#9A9A90;--line:#2C2C28;--soft:#33290F;--icon:#F7A600}
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
-html,body{background:var(--bg);color:var(--ink);font-family:Manrope,system-ui,sans-serif;font-size:16px;line-height:1.4}
-body{padding-bottom:calc(78px + env(safe-area-inset-bottom))}
-button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
-.pv{background:var(--ink);color:var(--y);text-align:center;font-size:12px;font-weight:700;padding:6px 10px;letter-spacing:.02em}
-[data-theme=dark] .pv{background:var(--y);color:#181818}
-header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;padding:8px 12px;min-height:56px}
-.logo{width:36px;height:36px;border-radius:10px;background:var(--y);color:#181818;font-weight:800;display:grid;place-items:center;flex:none}
-.hi{flex:1;min-width:0}.hi b{display:block;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.hi small{color:var(--mut);font-size:12px}
-.hb{min-width:44px;height:44px;border-radius:12px;display:grid;place-items:center;font-weight:700;font-size:13px;border:1px solid var(--line)}
-main{padding:14px 12px;max-width:640px;margin:0 auto}
-h2{font-size:20px;margin:4px 2px 12px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:12px}
-.big{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
-.tile{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px;min-height:96px;text-align:left;display:flex;flex-direction:column;justify-content:space-between}
-.tile .n{font-size:30px;font-weight:800}.tile .l{font-size:13px;color:var(--mut);font-weight:600}
-.tile.hot{background:var(--y);border-color:var(--y);color:#181818}.tile.hot .l{color:#181818}
-.next{display:flex;gap:12px;align-items:center}
-.when{background:var(--y2);border-radius:12px;padding:8px 10px;text-align:center;min-width:64px;font-weight:800}
-.when small{display:block;font-size:11px;font-weight:700;color:var(--mut)}
-.row{display:flex;align-items:center;gap:10px;padding:12px 0;border-top:1px solid var(--line)}
-.row:first-of-type{border-top:0}
-.row .t{flex:1;min-width:0}.row .t b{display:block;font-size:15px}.row .t small{color:var(--mut);font-size:13px}
-.pill{font-size:12px;font-weight:700;padding:4px 10px;border-radius:99px;white-space:nowrap}
-.ok{background:var(--okb);color:var(--ok)}.bad{background:var(--badb);color:var(--bad)}.wait{background:var(--y2);color:var(--ink)}
-.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:52px;border-radius:14px;background:var(--y);color:#181818;font-weight:800;font-size:16px;margin-top:10px}
-.btn.sec{background:var(--card);border:1.5px solid var(--ink);color:var(--ink)}
-.step{display:flex;align-items:center;gap:10px;margin:0 0 10px}
-.step i{font-style:normal;width:28px;height:28px;border-radius:99px;background:var(--ink);color:var(--card);display:grid;place-items:center;font-weight:800;font-size:14px;flex:none}
-input{font:inherit;width:100%;min-height:52px;border:1.5px solid var(--line);border-radius:14px;padding:0 14px;background:var(--card);color:var(--ink);font-size:17px}
-input:focus{outline:none;border-color:var(--y)}
-.cnt{display:flex;align-items:center;gap:8px}
-.cnt button{width:52px;height:52px;border-radius:14px;border:1.5px solid var(--line);font-size:24px;font-weight:800}
-.cnt input{text-align:center;font-weight:800;font-size:22px}
-.days{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;margin-bottom:12px;scrollbar-width:none}
-.day{flex:none;width:58px;min-height:68px;border-radius:14px;border:1px solid var(--line);background:var(--card);display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:800}
-.day small{font-size:11px;color:var(--mut);font-weight:700}.day.on{background:var(--ink);color:var(--card);border-color:var(--ink)}.day.on small{color:var(--y)}
-.day .dot{width:6px;height:6px;border-radius:9px;background:var(--y);margin-top:4px}
-.scan{aspect-ratio:4/3;border-radius:var(--r);background:#181818;display:grid;place-items:center;color:#fff;position:relative;overflow:hidden;margin-bottom:12px}
-.scan:before{content:"";position:absolute;inset:18% 12%;border:3px solid var(--y);border-radius:14px}
-.scan span{position:relative;font-weight:700;font-size:14px;opacity:.85}
-nav{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--card);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(5,1fr);padding-bottom:env(safe-area-inset-bottom)}
-nav button{min-height:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:12px;font-weight:700;color:var(--mut)}
-nav button svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-nav button.on{color:var(--ink)}nav button.on svg{stroke:var(--ink)}
-nav button.on .ic{background:var(--y);border-radius:99px}
-.ic{width:56px;height:30px;display:grid;place-items:center}
-.toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%) translateY(20px);background:var(--ink);color:var(--card);padding:12px 16px;border-radius:12px;font-weight:700;font-size:14px;opacity:0;transition:.2s;pointer-events:none;width:max-content;max-width:90vw;text-align:center;z-index:9}
-.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
-.sec-h{font-size:13px;font-weight:800;color:var(--mut);text-transform:uppercase;letter-spacing:.06em;margin:16px 2px 8px}
-.hide{display:none}
-@media (max-width:340px){.tile .n{font-size:26px}.hi b{font-size:15px}nav button{font-size:11px}.ic{width:48px}}
+body{background:var(--ground);color:var(--ink);font:400 14.5px/1.4 Manrope,'Noto Sans Devanagari',-apple-system,'Segoe UI',sans-serif;min-height:100vh}
+button{font:inherit;color:inherit;cursor:pointer}
+header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;padding:8px var(--pad);padding-top:calc(8px + env(safe-area-inset-top))}
+:root{--pad:16px}
+.home{flex:1;min-width:0;color:var(--ink);display:flex}
+.lg{height:30px;width:auto;max-width:100%;display:block;fill:currentColor}
+.hb{width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-weight:700;display:grid;place-items:center;flex:none}
+.hb svg,.op svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+main{padding:22px var(--pad) calc(28px + env(safe-area-inset-bottom))}
+h1{font-size:26px;font-weight:800;line-height:1.25;overflow-wrap:anywhere}
+.date{color:var(--quiet);margin-top:2px}
+.mods{display:grid;gap:22px;margin-top:22px}
+h2{font-size:16px;font-weight:700;margin-bottom:10px}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.op{background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 1px 2px rgba(24,24,24,.05);min-height:98px;padding:12px 6px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;font-size:13px;font-weight:600;line-height:1.25;text-align:center}
+.op:active{background:var(--soft)}
+.op:focus-visible,.hb:focus-visible{outline:2px solid var(--hero);outline-offset:2px}
+@media(hover:hover){.op:hover{border-color:var(--hero)}}
+.ic{width:42px;height:42px;border-radius:10px;background:var(--soft);color:var(--icon);display:grid;place-items:center}
+.pv{color:var(--quiet);font-size:12px;margin-top:24px}
+.toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--ground);padding:12px 16px;border-radius:10px;font-weight:600;width:max-content;max-width:90vw;text-align:center;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.on{opacity:1}
+@media(min-width:700px){:root{--pad:24px}.lg{height:38px}.mods{grid-template-columns:1fr 1fr}.mod:first-child{grid-column:1/-1}.op{min-height:112px}}
+@media(min-width:1100px){:root{--pad:32px}.mods{grid-template-columns:2fr 1fr 1fr;gap:28px;margin-top:28px}.mod:first-child{grid-column:auto}.grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.op{min-height:128px;font-size:14.5px}.mod:not(:first-child) .grid{grid-template-columns:minmax(0,1fr)}.mod:not(:first-child) .op{flex-direction:row;justify-content:flex-start;min-height:80px;padding:12px 16px;gap:14px;text-align:left}}
 </style>
 </head>
 <body>
-<div class="pv" data-t="pv">PREVIEW · sample data · nothing is saved</div>
-<header>
-  <div class="logo">T</div>
-  <div class="hi"><b data-t="hello">Good morning, Ramesh</b><small data-t="sub">Packing team · Bhiwandi</small></div>
-  <button class="hb" id="lang" aria-label="Hindi / English">हि</button>
-  <button class="hb" id="theme" aria-label="Light / dark">◐</button>
-</header>
-
+<header><a class="home" href="/Tomahawk/" aria-label="Tomahawk"><svg xmlns="http://www.w3.org/2000/svg" viewBox="474 509 6803 1270" class="lg" role="img" aria-label="Tomahawk">
+        <path d="M796.6 803.57l625.42 0c4.17,0.55 6.71,2.65 7.48,6.14l-84.8 151.21 -181.47 0c-16.1,25.18 -100.16,178.13 -252.2,458.77l-203.52 0 -0.67 -3.08c109.72,-202.64 190.86,-354.55 243.59,-455.69l-240.46 0 -0.77 -3.7c47.6,-91.52 76.61,-142.78 87.4,-153.65zm-14.19 821.74l-287.36 153.05 187.35 -278.86 1362.49 0 -8.53 5.99 -1253.95 119.82zm6102.31 -1005.2l131.69 -113.42 0 215.51 -960.53 0 8.48 -6 820.36 -96.09zm-574.92 183.46l298.9 0 1.32 6.14c-45.66,84.33 -70.46,131.58 -74.1,141.4 160.29,-96.44 243.35,-144.55 249.31,-144.55l224.51 0 1.32 6.11c-3.09,0.39 -163.87,96.95 -482.4,289.8l215.31 314.14 -5.44 3.08 -212.81 0c-5.17,-3.62 -50.38,-70.48 -135.48,-200.49l-3.14 0c-57.01,115.32 -92.82,182.15 -107.4,200.49l-203.49 0 -0.68 -3.08 273.91 -514.68c2.57,-7.53 2.7,-15.77 0.77,-24.7l-1.96 -9.09c-2.91,-13.47 -17.46,-33.95 -43.92,-61.58l5.47 -2.99zm-900.24 0.38l295.21 0 0.67 3.13 -177.4 332.67 0.7 3.15 3.15 0 281.78 -191.3c5.47,6.84 8.72,12.09 9.42,15.42l50.56 191.26 2.97 0c-0.06,-5.07 62.84,-123.21 188.62,-354.33l199.85 0 7 3.13c-2.97,8.9 -110.79,213.14 -323.65,612.64l-212.28 0c-4.01,0 -6.55,-2.09 -7.43,-6.09l-8.67 -40.1c-6.4,-29.71 -17.38,-75.75 -32.99,-138.44l-289.68 184.63 -221.52 0 -0.69 -3.12 276.81 -529.56 -3.98 -18.37c-2.88,-13.46 -17.46,-33.93 -43.89,-61.59l5.44 -3.13zm-792.78 -0.38l758.24 0 0.66 2.99c-195.43,377.28 -303.39,581.65 -323.9,613.13l-197.37 0c-4.22,0 -6.58,-2.06 -7.45,-6.06 5.76,-4.89 46.12,-79.83 121.01,-225.06l-249.55 0c-5.54,7.52 -48.45,84.55 -128.62,231.12l-203.51 0 -0.67 -3.08c178.19,-329 269.43,-500.66 273.89,-514.68 2.75,-6.83 3.49,-17.15 2.64,-30.81 -2.41,-11.19 -17.16,-31.67 -44.05,-61.41l-1.32 -6.14zm185.18 228.04l249.02 0c5.96,-4.03 19.59,-27.63 40.74,-70.69l-249.73 0c-2.8,0 -16.07,23.62 -40.03,70.69zm-991.54 -228.04l298.86 0 1.32 6.14 -118.16 221.9 0.69 3.15 249.5 0c81.88,-151.73 124.55,-228.88 128.62,-231.19l191.28 0c4.13,0.55 6.7,2.65 7.45,6.14 -213.25,402.5 -322.44,606 -327.72,609.98l-196.86 0 -0.67 -3.08 112.7 -218.93 -252.85 0c-6.07,5.96 -41.47,70.68 -105.58,194.4 -11.11,18.37 -17.29,27.61 -18.72,27.61l-203.49 0 -0.68 -3.08 273.91 -514.68c2.57,-7.53 2.7,-15.77 0.79,-24.7l-1.98 -9.09c-2.9,-13.47 -17.45,-33.95 -43.92,-61.58l5.51 -2.99zm-792.75 0l758.27 0 0.64 2.99c-195.44,377.28 -303.38,581.65 -323.89,613.13l-197.37 0c-4.24,0 -6.6,-2.06 -7.45,-6.06 5.75,-4.89 46.12,-79.83 120.97,-225.06l-249.51 0c-5.56,7.52 -48.47,84.55 -128.62,231.12l-203.49 0 -0.69 -3.08c178.16,-329 269.38,-500.66 273.91,-514.68 2.71,-6.83 3.45,-17.15 2.6,-30.81 -2.39,-11.19 -17.15,-31.67 -44.05,-61.41l-1.32 -6.14zm185.2 228.04l249 0c5.96,-4.03 19.59,-27.63 40.74,-70.69l-249.72 0c-2.81,0 -16.06,23.62 -40.02,70.69zm-1103.91 -228.04l298.89 0c4.16,0.55 6.74,2.81 7.57,6.66l9.27 43.04c6.44,29.76 17.44,75.82 32.88,138.45 190.96,-123.03 291.13,-185.84 300.97,-188.15l206.5 0c4.3,0.55 6.73,2.81 7.55,6.66 -212.8,402.15 -321.84,605.48 -327.27,609.46l-203.52 0 -0.69 -3.08 175.45 -329.54 -0.68 -3.15 -2.97 0 -282.28 191.28c-5.52,-6.84 -8.76,-12.07 -9.47,-15.4l-50.55 -191.26 -2.98 0c-112.09,216.6 -175.21,333.7 -189.29,351.15l-202.99 0 -0.71 -3.08 274.04 -514.16c2.58,-7.52 2.71,-15.74 0.78,-24.65l-1.95 -9.11c-2.91,-13.47 -17.46,-33.95 -43.93,-61.59l5.38 -3.53zm-496.95 0l400.37 0c23.26,0 40.99,20.47 53.34,61.46 5.96,27.63 -9.61,69.81 -46.53,126.69 -44.77,80.33 -115.53,214.7 -211.82,403.33 -9.73,16.45 -24.43,24.64 -43.84,24.64l-517.82 0c-14.01,-8.19 -22.34,-17.45 -24.49,-27.61 -6.2,-28.7 27.81,-103.76 102.25,-225.02 91.52,-179.21 152.8,-290.15 184.01,-332.87 24.3,-20.48 59.21,-30.62 104.53,-30.62zm-137.63 461.82l203.51 0c1.89,-7.52 54.92,-107.99 159.41,-301.53l-0.63 -2.94 -196.86 0c-5.24,4 -60.32,105.51 -165.43,304.47z"/>
+        <path d="M7160.73 529.99c52.95,0 95.89,42.94 95.89,95.95 0,52.95 -42.94,95.89 -95.89,95.89 -53,0 -95.97,-42.94 -95.97,-95.89 0,-53.01 42.97,-95.95 95.97,-95.95zm-42.35 149.95l0 -110.28 46.91 0c11.77,0 20.35,1.01 25.65,3.01 5.34,1.97 9.65,5.52 12.86,10.57 3.22,5.05 4.8,10.81 4.8,17.39 0,8.2 -2.44,15.09 -7.3,20.45 -4.85,5.38 -12.16,8.8 -21.83,10.2 4.84,2.81 8.84,5.9 11.95,9.27 3.13,3.36 7.34,9.3 12.66,17.89l13.46 21.5 -26.6 0 -16.09 -23.99c-5.74,-8.56 -9.67,-13.99 -11.76,-16.2 -2.1,-2.26 -4.33,-3.73 -6.7,-4.58 -2.37,-0.83 -6.08,-1.25 -11.2,-1.25l-4.5 0 0 46.02 -22.31 0zm22.31 -63.65l16.45 0c10.69,0 17.35,-0.44 20.02,-1.32 2.65,-0.87 4.74,-2.48 6.23,-4.68 1.53,-2.18 2.3,-4.96 2.3,-8.25 0,-3.76 -1.01,-6.69 -3,-8.99 -1.97,-2.32 -4.75,-3.73 -8.39,-4.34 -1.8,-0.25 -7.21,-0.37 -16.25,-0.37l-17.36 0 0 27.95zm20.04 -72.89c45.53,0 82.45,36.94 82.45,82.54 0,45.52 -36.92,82.49 -82.45,82.49 -45.59,0 -82.53,-36.97 -82.53,-82.49 0,-45.6 36.94,-82.54 82.53,-82.54z"/>
+      </svg></a>
+<button class="hb" id="lang" type="button" aria-label="Hindi / English">हि</button>
+<button class="hb" id="theme" type="button" aria-label="Dark / light"><svg viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg></button></header>
 <main>
-<!-- HOME -->
-<section id="v-home">
-  <h2 data-t="today">Today</h2>
-  <div class="big">
-    <button class="tile hot" data-go="pack"><span class="n">3</span><span class="l" data-t="t1">Shipments to pack</span></button>
-    <button class="tile" data-go="cal"><span class="n">2</span><span class="l" data-t="t2">Trucks today</span></button>
-    <button class="tile" data-go="pack"><span class="n">5</span><span class="l" data-t="t3">Carton counts missing</span></button>
-    <button class="tile" data-go="scan"><span class="n">12</span><span class="l" data-t="t4">Stickers printed</span></button>
-  </div>
-  <div class="card">
-    <div class="sec-h" style="margin-top:0" data-t="nextTruck">Next truck</div>
-    <div class="next">
-      <div class="when">11:30<small data-t="am">TODAY</small></div>
-      <div class="t" style="flex:1"><b>Amazon · BOM7</b><br><small style="color:var(--mut)" data-t="nt">4 shipments · 38 cartons</small></div>
-      <span class="pill wait" data-t="ready">2 of 4 ready</span>
-    </div>
-    <button class="btn" data-go="pack" data-t="startPack">Start packing</button>
-  </div>
-  <div class="card">
-    <div class="sec-h" style="margin-top:0" data-t="needs">Needs you</div>
-    <div class="row"><div class="t"><b data-t="n1">Carton photo missing</b><small>Cordless drill kit</small></div><span class="pill bad" data-t="todo">To do</span></div>
-    <div class="row"><div class="t"><b data-t="n2">Count the cartons</b><small>Angle grinder 4 in</small></div><span class="pill bad" data-t="todo">To do</span></div>
-    <div class="row"><div class="t"><b data-t="n3">Appointment papers</b><small>Amazon · BOM7 · 11:30</small></div><span class="pill ok" data-t="done">Done</span></div>
-  </div>
-</section>
-
-<!-- CALENDAR -->
-<section id="v-cal" class="hide">
-  <h2 data-t="cal">Trucks &amp; appointments</h2>
-  <div class="days" id="days"></div>
-  <div class="card">
-    <div class="row"><div class="when">11:30<small>BOM7</small></div><div class="t"><b>Amazon · 4 shipments</b><small data-t="c1">38 cartons · papers ready</small></div><button class="pill ok" data-x="file">PDF</button></div>
-    <div class="row"><div class="when">15:00<small>BOM5</small></div><div class="t"><b>Amazon · 1 shipment</b><small data-t="c2">9 cartons · papers pending</small></div><span class="pill wait" data-t="wait">Pending</span></div>
-  </div>
-  <button class="btn sec" data-x="file" data-t="allPapers">Download all papers for today</button>
-</section>
-
-<!-- PACKING -->
-<section id="v-pack" class="hide">
-  <h2 data-t="pack">Packing</h2>
-  <div class="card">
-    <div class="step"><i>1</i><b data-t="s1">Pick the product</b></div>
-    <div class="row"><div class="t"><b>Cordless drill kit</b><small data-t="p1">Shipment for BOM7 · 24 pieces</small></div><span class="pill bad" data-t="photo">No photo</span></div>
-    <div class="row"><div class="t"><b>Angle grinder 4 in</b><small data-t="p2">Shipment for BOM7 · 40 pieces</small></div><span class="pill bad" data-t="count">No count</span></div>
-    <div class="row"><div class="t"><b>Hedge trimmer</b><small data-t="p3">Shipment for BOM5 · 10 pieces</small></div><span class="pill ok" data-t="done">Done</span></div>
-  </div>
-  <div class="card">
-    <div class="step"><i>2</i><b data-t="s2">Pieces in one carton</b></div>
-    <div class="cnt"><button id="m">−</button><input id="q" inputmode="numeric" value="6"><button id="p">+</button></div>
-    <div class="step" style="margin-top:16px"><i>3</i><b data-t="s3">Photo of the carton</b></div>
-    <button class="btn sec" data-x="photo" data-t="takePhoto">📷 Take photo</button>
-    <button class="btn" data-x="save" data-t="save">Save</button>
-  </div>
-</section>
-
-<!-- SCAN -->
-<section id="v-scan" class="hide">
-  <h2 data-t="scan">Scan &amp; sticker</h2>
-  <div class="scan"><span data-t="aim">Point the camera at the barcode</span></div>
-  <input id="code" placeholder="Or type the code" data-tp="typeCode">
-  <div class="card" style="margin-top:12px">
-    <div class="row"><div class="t"><b>Cordless drill kit</b><small data-t="sc1">Sample result · 1 sticker</small></div><span class="pill ok" data-t="found">Found</span></div>
-  </div>
-  <button class="btn" data-x="sticker" data-t="print">Send sticker to printer</button>
-</section>
-
-<!-- STOCK -->
-<section id="v-stock" class="hide">
-  <h2 data-t="stock">Stock search</h2>
-  <input id="s" placeholder="Search a product" data-tp="search">
-  <div class="card" style="margin-top:12px" id="list"></div>
-</section>
+<h1 id="hi"></h1><p class="date" id="date"></p>
+<div class="mods">
+<section class="mod"><h2 data-en="Packing" data-hi="पैकिंग">Packing</h2><div class="grid">
+<button class="op" type="button"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6"/></svg></span><span data-en="Picklist" data-hi="पिकलिस्ट">Picklist</span></button>
+<button class="op" type="button"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg></span><span data-en="Packing list" data-hi="पैकिंग लिस्ट">Packing list</span></button>
+<button class="op" type="button"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h9l7 7-9 9-7-7z"/><circle cx="8.5" cy="8.5" r="1"/></svg></span><span data-en="Box labels" data-hi="बॉक्स लेबल">Box labels</span></button>
+<button class="op" type="button"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V3h10v6M7 18H4v-8h16v8h-3"/><path d="M7 14h10v7H7z"/></svg></span><span data-en="Stickers" data-hi="स्टिकर">Stickers</span></button>
+<button class="op" type="button"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="18" height="12" rx="1.5"/><path d="M5 4h14l2 4H3zM10 12h4"/></svg></span><span data-en="Cartons" data-hi="कार्टन">Cartons</span></button>
+<button class="op" type="button"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9l1.5-5h13L20 9M5 9v11h14V9M4 9h16M10 20v-6h4v6"/></svg></span><span data-en="Shipments" data-hi="शिपमेंट">Shipments</span></button>
+</div></section>
+<section class="mod"><h2 data-en="Stock" data-hi="स्टॉक">Stock</h2><div class="grid">
+<button class="op" type="button"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.5-4.5"/></svg></span><span data-en="Find product" data-hi="प्रोडक्ट खोजें">Find product</span></button>
+<button class="op" type="button"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M7 12h10"/></svg></span><span data-en="Scan stock" data-hi="स्टॉक स्कैन">Scan stock</span></button>
+<button class="op" type="button"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5v14M8 5v14M11 5v14M15 5v14M17.5 5v14M20 5v14"/></svg></span><span data-en="Inward labels" data-hi="इनवर्ड लेबल">Inward labels</span></button>
+</div></section>
+<section class="mod"><h2 data-en="Trucks" data-hi="ट्रक">Trucks</h2><div class="grid">
+<button class="op" type="button"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span><span data-en="Appointments" data-hi="अपॉइंटमेंट">Appointments</span></button>
+<button class="op" type="button"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6h12v11H2zM14 10h4l4 4v3h-8"/><circle cx="7" cy="18.5" r="1.8"/><circle cx="17.5" cy="18.5" r="1.8"/></svg></span><span data-en="Pickups" data-hi="पिकअप">Pickups</span></button>
+<button class="op" type="button"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11M7.5 10l4.5 4.5L16.5 10M4 17v3h16v-3"/></svg></span><span data-en="Inbound" data-hi="इनबाउंड">Inbound</span></button>
+</div></section>
+</div>
+<p class="pv" data-en="Preview. The cards do not open anything yet." data-hi="प्रीव्यू। कार्ड अभी कुछ नहीं खोलते।">Preview. The cards do not open anything yet.</p>
 </main>
-
-<nav>
-  <button data-go="home" class="on"><span class="ic"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg></span><span data-t="home">Home</span></button>
-  <button data-go="cal"><span class="ic"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span><span data-t="calS">Trucks</span></button>
-  <button data-go="pack"><span class="ic"><svg viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg></span><span data-t="packS">Packing</span></button>
-  <button data-go="scan"><span class="ic"><svg viewBox="0 0 24 24"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M7 12h10"/></svg></span><span data-t="scanS">Scan</span></button>
-  <button data-go="stock"><span class="ic"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.5-4.5"/></svg></span><span data-t="stockS">Stock</span></button>
-</nav>
-<div class="toast" id="toast"></div>
-
+<div class="toast" id="toast" role="status"></div>
 <script>
-// PREVIEW ONLY: no fetch, no network, no storage of business data. Sample data below.
-const STOCK=[["Cordless drill kit",42],["Angle grinder 4 in",0],["Hedge trimmer",18],["Chainsaw 12 in",7],["Heat gun",25],["Laser level",3],["Leaf blower",11]];
-const T={en:{},hi:{pv:"प्रीव्यू · नमूना डेटा · कुछ सेव नहीं होता",hello:"सुप्रभात, रमेश",sub:"पैकिंग टीम · भिवंडी",today:"आज",t1:"पैक करने वाले शिपमेंट",t2:"आज के ट्रक",t3:"कार्टन गिनती बाकी",t4:"स्टिकर छपे",nextTruck:"अगला ट्रक",am:"आज",nt:"4 शिपमेंट · 38 कार्टन",ready:"4 में से 2 तैयार",startPack:"पैकिंग शुरू करें",needs:"आपका काम",n1:"कार्टन फोटो बाकी",n2:"कार्टन गिनें",n3:"अपॉइंटमेंट के कागज़",todo:"करना है",done:"हो गया",cal:"ट्रक और अपॉइंटमेंट",c1:"38 कार्टन · कागज़ तैयार",c2:"9 कार्टन · कागज़ बाकी",wait:"बाकी",allPapers:"आज के सारे कागज़ डाउनलोड करें",pack:"पैकिंग",s1:"प्रोडक्ट चुनें",p1:"BOM7 शिपमेंट · 24 पीस",p2:"BOM7 शिपमेंट · 40 पीस",p3:"BOM5 शिपमेंट · 10 पीस",photo:"फोटो नहीं",count:"गिनती नहीं",s2:"एक कार्टन में पीस",s3:"कार्टन की फोटो",takePhoto:"📷 फोटो लें",save:"सेव करें",scan:"स्कैन और स्टिकर",aim:"कैमरा बारकोड पर रखें",typeCode:"या कोड लिखें",sc1:"नमूना नतीजा · 1 स्टिकर",found:"मिला",print:"स्टिकर प्रिंटर पर भेजें",stock:"स्टॉक खोजें",search:"प्रोडक्ट खोजें",home:"होम",calS:"ट्रक",packS:"पैकिंग",scanS:"स्कैन",stockS:"स्टॉक",inS:"स्टॉक में",outS:"खत्म",nosave:"प्रीव्यू: कुछ सेव नहीं हुआ"}};
-let L='en';
-document.querySelectorAll('[data-t]').forEach(e=>T.en[e.dataset.t]=e.innerHTML);
-document.querySelectorAll('[data-tp]').forEach(e=>T.en[e.dataset.tp]=e.placeholder);
-Object.assign(T.en,{inS:"in stock",outS:"Out of stock",nosave:"Preview: nothing was saved"});
-const t=k=>(T[L][k]||T.en[k]);
-function lang(){document.documentElement.lang=L;document.querySelectorAll('[data-t]').forEach(e=>e.innerHTML=t(e.dataset.t));document.querySelectorAll('[data-tp]').forEach(e=>e.placeholder=t(e.dataset.tp));document.getElementById('lang').textContent=L==='en'?'हि':'EN';stock()}
-document.getElementById('lang').onclick=()=>{L=L==='en'?'hi':'en';lang()};
-document.getElementById('theme').onclick=()=>{const d=document.documentElement;d.dataset.theme=d.dataset.theme==='dark'?'light':'dark'};
-function go(v){document.querySelectorAll('main>section').forEach(s=>s.classList.toggle('hide',s.id!=='v-'+v));document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.go===v));scrollTo(0,0)}
-document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
-let tm;function toast(){const e=document.getElementById('toast');e.textContent=t('nosave');e.classList.add('show');clearTimeout(tm);tm=setTimeout(()=>e.classList.remove('show'),1800)}
-document.querySelectorAll('[data-x]').forEach(b=>b.onclick=toast);
-const q=document.getElementById('q');document.getElementById('m').onclick=()=>q.value=Math.max(1,(+q.value||1)-1);document.getElementById('p').onclick=()=>q.value=(+q.value||0)+1;
-function stock(){const f=(document.getElementById('s').value||'').toLowerCase();document.getElementById('list').innerHTML=STOCK.filter(r=>r[0].toLowerCase().includes(f)).map(r=>`<div class="row"><div class="t"><b>${r[0]}</b></div><span class="pill ${r[1]?'ok':'bad'}">${r[1]?r[1]+' '+t('inS'):t('outS')}</span></div>`).join('')}
-document.getElementById('s').oninput=stock;
-(function(){const n=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],d=new Date();let h='';for(let i=0;i<7;i++){const x=new Date(d);x.setDate(d.getDate()+i);h+=`<button class="day${i?'':' on'}"><small>${n[(x.getDay()+6)%7]}</small>${x.getDate()}${i<3?'<span class="dot"></span>':''}</button>`}document.getElementById('days').innerHTML=h})();
-lang();
+const $=i=>document.getElementById(i),root=document.documentElement;
+let L='en',name='',tm;
+try{name=((JSON.parse(localStorage.getItem('tm_session_v1'))||{}).display_name||'').trim()}catch(e){}
+function draw(){
+  const h=new Date().getHours(),p=h<12?0:h<17?1:2,hi=L==='hi';
+  root.lang=L;
+  $('hi').textContent=(hi?['सुप्रभात','नमस्ते','शुभ संध्या']:['Good morning','Good afternoon','Good evening'])[p]+(name?', '+name:'');
+  $('date').textContent=new Date().toLocaleDateString(hi?'hi-IN':'en-IN',{weekday:'long',day:'numeric',month:'long'});
+  document.querySelectorAll('[data-en]').forEach(e=>e.textContent=e.dataset[L]);
+  $('lang').textContent=hi?'EN':'हि';
+}
+$('lang').onclick=()=>{L=L==='en'?'hi':'en';draw()};
+$('theme').onclick=()=>{const d=root.dataset.theme==='dark'?'light':'dark';root.dataset.theme=d;try{localStorage.setItem('tm_theme',d)}catch(e){}};
+document.querySelectorAll('.op').forEach(b=>b.onclick=()=>{$('toast').textContent=b.lastElementChild.textContent+(L==='hi'?': यह स्क्रीन बाद में बनेगी':': this screen comes later');$('toast').classList.add('on');clearTimeout(tm);tm=setTimeout(()=>$('toast').classList.remove('on'),1800)});
+draw();
 </script>
 </body>
 </html>
