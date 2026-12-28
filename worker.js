@@ -10157,8 +10157,9 @@ async function scanOtherSource(env, awb) {
   const ship = await own('SELECT * FROM shopify_shipments WHERE awb = ?', awb);
   if (ship) return { state: scanShopState(ship), parcel: scanShopView(ship) };
   const named = source => ({ state: 'other', source, awb });
-  // Amazon gives customer returns a new number: 12 digits starting 630 (every one in the Return OTP lists)
-  if (/^630\d{9}$/.test(awb)) return named('Amazon');
+  // Amazon customer returns get a new number: 12 digits starting 630 (Return OTP lists), or 14 digits starting 14931 when
+  // Delhivery picks them up ("AMAZONCRETURNS" on the label; our own Delhivery numbers start with 4478). 17 digits = Amazon order ID.
+  if (/^(630\d{9}|14931\d{9}|(40|17)\d{15})$/.test(awb)) return named('Amazon');
   if (await own("SELECT key FROM sa_settings WHERE key IN ('rotp_returns_VLDD', 'rotp_returns_XDQP') AND instr(value, ?) > 0", '"' + awb + '"')) return named('Amazon');
   if (await own('SELECT tracking FROM fbr_boxes WHERE tracking = ?', awb)) return named('Amazon');
   if (!env.SUPABASE_URL || !env.SUPABASE_SECRET_KEY) return null;

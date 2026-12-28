@@ -325,6 +325,10 @@ html, body { overflow-x: hidden; }
 .ok { background: var(--c-green-dim); border-color: var(--c-green-border); } .ok h3 { color: var(--c-green); }
 .no { background: var(--c-red-dim); border-color: var(--c-red-border); } .no h3 { color: var(--c-red); }
 .dup { background: var(--c-orange-dim); border-color: var(--c-orange-border); } .dup h3 { color: var(--c-orange); }
+.warn { background: var(--c-red-dim); border: 2px solid #dc2626; padding-top: 0; overflow: hidden; animation: warn .45s; }
+.warn .wh { display: flex; align-items: center; gap: 14px; margin: 0 -16px 14px; padding: 14px 16px; background: #dc2626; color: #fff; } .warn .wh svg { width: 40px; height: 40px; flex: none; }
+.warn .wh h3 { margin: 0; font-size: 22px; line-height: 1.2; color: #fff; } .warn .wh p { margin-top: 3px; font-size: 16px; font-weight: 600; }
+@keyframes warn { 20%, 60% { transform: translateX(-7px); } 40%, 80% { transform: translateX(7px); } } @media (prefers-reduced-motion: reduce) { .warn { animation: none; } }
 .res .top { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; } .res .top h3 { margin: 0; } .res .top .m { margin: 2px 0 0; }
 .logo-t { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; background: #fff; border: 1px solid var(--border-subtle); }
 .logo-t svg { width: 30px; height: 30px; display: block; }
@@ -447,6 +451,13 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
   const logo = s => LOGO[s] ? `<span class="logo-t">${LOGO[s]}</span>` : '';
   const NAME = { 'Customer Care': 'Customer Care return', Shopify: 'Shopify return' };
   const card = (cls, title, html, source) => { $('res').innerHTML = `<div class="res ${cls}">` + (source ? `<div class="top">${logo(source)}<div><h3>${title}</h3>${NAME[source] && title !== source + ' Returns' ? tell(NAME[source]) : ''}</div></div>` : `<h3>${title}</h3>`) + html + '</div>'; };
+  // Red warning for a parcel that was scanned or received before
+  function warn(title, line, p) {
+    $('res').innerHTML = `<div class="res warn" role="alert"><div class="wh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5L2.5 20h19L12 3.5z"/><path d="M12 10v4.5M12 17.3v.1"/></svg><div><h3>${title}</h3><p>${line}</p></div></div>` +
+      `<div class="top">${logo(p.source)}<div><b>${NAME[p.source] || ''}</b></div></div>${info(p)}${tell('This parcel is already saved. Do not count it again.')}</div>`;
+    $('res').firstChild.scrollIntoView({ block: 'nearest' });
+    if (navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 200]);
+  }
   const info = p => `<dl><dt>${p.source === 'Shopify' ? 'Order' : 'Request'}</dt><dd>${esc(p.request)}</dd><dt>Customer</dt><dd>${esc(p.customer || 'Not known')}</dd><dt>Product</dt><dd>${esc(p.product || 'Not known')}</dd>` +
     `<dt>Type</dt><dd>${esc(p.type)}</dd><dt>Courier</dt><dd>${esc(p.courier)} ${esc(p.awb)}</dd></dl>`;
   const wait = t => { $('res').innerHTML = `<div class="res wait"><i></i><div><h3>Please wait, ${t}</h3><p class="m">Keep this page open.</p></div></div>`; $('res').scrollIntoView({ block: 'nearest' }); };
@@ -462,8 +473,8 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
     } else if (r.state === 'saved') {
       card('ok', 'Saved. Scan the next parcel.', tell(p.source === 'Shopify' ? 'Shopify order ' + esc(p.request) + ' is noted as arrived.' : 'Customer Care can now check ' + esc(p.request) + '.'), p.source);
       $('q').value = ''; loadToday();
-    } else if (r.state === 'arrived') card('dup', 'Already scanned: ' + esc(when(p.arrived_at)), info(p) + tell('Nothing more to do.'), p.source);
-    else if (r.state === 'received') card('dup', 'Already received: ' + esc(when(p.received_at)), info(p) + tell('Nothing more to do.'), p.source);
+    } else if (r.state === 'arrived') warn('Already scanned', 'Scanned before: ' + esc(when(p.arrived_at)), p);
+    else if (r.state === 'received') warn('Already received', 'Received: ' + esc(when(p.received_at)), p);
     else if (r.state === 'cancelled') card('no', 'This pickup was cancelled', info(p) + tell('Keep it aside and tell the Customer Care team.'), p.source);
     else if (r.state === 'outgoing') card('no', p.source === 'Shopify' ? 'This order has not gone out yet' : 'We sent this parcel to a customer', info(p) + tell(p.source === 'Shopify' ? 'It is a new Shopify order, not a return.' : 'It is not marked as coming back. Keep it aside and tell the Customer Care team.'), p.source);
     else if (r.state === 'other') card('dup', r.source + ' Returns', tell('This is not a customer care parcel. Keep it with the ' + esc(r.source) + ' returns.'), r.source);
@@ -475,7 +486,7 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
   const clean = t => String(t || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   function known(awb) {
     if (awb.length < 8 || !coming || Date.now() - comingAt > 5 * 60000) return null;   // "NA", or list too old: ask the server
-    return coming.get(awb) || (/^630\d{9}$/.test(awb) ? { state: 'other', source: 'Amazon', awb } : null);
+    return coming.get(awb) || (/^(630\d{9}|14931\d{9}|(40|17)\d{15})$/.test(awb) ? { state: 'other', source: 'Amazon', awb } : null);
   }
 
   let no = 0;
@@ -567,7 +578,7 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
   }
   // The tracking number among the codes found. Order IDs (with a dash) and pincodes on the label are left out.
   function pick(texts) {
-    const ok = texts.map(t => String(t).trim().toUpperCase()).filter(t => /^[A-Z0-9]{8,30}$/.test(t));
+    const ok = texts.map(t => String(t).trim().toUpperCase()).filter(t => /^([A-Z0-9]{8,30}|\d{3}-\d{7}-\d{7})$/.test(t));   // the last one is an Amazon order ID
     return ok.find(t => t.length === 14) || ok[0] || '';   // Delhivery and Ekart numbers have 14 characters
   }
   const pad = document.createElement('canvas'), ctx = pad.getContext('2d', { willReadFrequently: true });
