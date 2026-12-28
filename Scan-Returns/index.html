@@ -316,6 +316,9 @@ html, body { overflow-x: hidden; }
 .cam video { width: 100%; height: 100%; object-fit: cover; display: block; }
 .cam::after { content: ""; position: absolute; left: 10%; right: 10%; top: 50%; height: 2px; background: #f87171; }
 .res { border-radius: 12px; padding: 16px; margin-top: 14px; border: 1px solid; }
+.wait { display: flex; gap: 14px; align-items: center; background: var(--bg-raised); border-color: var(--border-default); } .wait h3 { margin-bottom: 2px !important; }
+.wait i { width: 34px; height: 34px; flex: none; border-radius: 50%; border: 4px solid var(--border-default); border-top-color: var(--hero, #F5A800); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
 .res h3 { font-size: 18px; margin-bottom: 10px; }
 .ok { background: var(--c-green-dim); border-color: var(--c-green-border); } .ok h3 { color: var(--c-green); }
 .no { background: var(--c-red-dim); border-color: var(--c-red-border); } .no h3 { color: var(--c-red); }
@@ -426,6 +429,7 @@ html, body { overflow-x: hidden; }
   const card = (cls, title, html) => { $('res').innerHTML = `<div class="res ${cls}"><h3>${title}</h3>${html}</div>`; };
   const info = p => `<dl><dt>Request</dt><dd>${esc(p.request)}</dd><dt>Customer</dt><dd>${esc(p.customer || 'Not known')}</dd><dt>Product</dt><dd>${esc(p.product || 'Not known')}</dd>` +
     `<dt>Type</dt><dd>${esc(p.type)}</dd><dt>Courier</dt><dd>${esc(p.courier)} ${esc(p.awb)}</dd></dl>`;
+  const wait = t => { $('res').innerHTML = `<div class="res wait"><i></i><div><h3>Please wait, ${t}</h3><p class="m">Keep this page open.</p></div></div>`; $('res').scrollIntoView({ block: 'nearest' }); };
   const tell = t => `<p class="m">${t}</p>`;
 
   function show(r) {
@@ -452,7 +456,7 @@ html, body { overflow-x: hidden; }
     if (camOn()) camStop();                       // typed while the camera was running
     const my = ++no;
     $('q').value = awb;
-    $('res').innerHTML = '<div class="sk"></div><div class="sk"></div>';
+    wait('searching…');
     const r = await api('ccScanParcel', { awb });
     if (my !== no) return;                         // a newer scan is already on screen
     if (r.ok) show(r); else card('no', 'Could not check', tell(esc(r.error || 'Try again.')));
@@ -606,7 +610,7 @@ html, body { overflow-x: hidden; }
   async function photo(file) {
     camStop();
     const my = ++no;
-    $('res').innerHTML = '<div class="sk"></div>' + tell('Reading the photo…');
+    wait('reading the photo…');
     let t = '', ai = null;
     try {
       const img = await createImageBitmap(file), det = await nativeReader();
