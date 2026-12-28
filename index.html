@@ -1710,6 +1710,11 @@ html .site-header { background: var(--tmh-bg); }
     var own = defaultAppFor(user);
     var field = user.role === 'picker_packer';
     if (field) document.querySelector('.section-meta').hidden = true;   // "8 tools" is not true for them
+    if (field && !document.getElementById('field-install')) {   // lets them install the Tomahawk Field app from here
+      var ins = document.createElement('script');
+      ins.id = 'field-install'; ins.src = '/Tomahawk/Team-App/install.js';
+      document.head.appendChild(ins);
+    }
     document.querySelectorAll('.app-card[data-app-slug]').forEach(function (card) {
       var slug = card.getAttribute('data-app-slug');
       if (field) { card.hidden = FIELD_APPS.indexOf(slug) === -1; return; }
