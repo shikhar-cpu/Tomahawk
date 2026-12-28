@@ -21501,9 +21501,9 @@ const MB_DEFAULT_TEXTS = {
   // AI1 = the instructions the free AI follows when it drafts a reply (editable / improvable like a reply text)
   AI1: 'Write a short, polite, helpful email reply in simple Indian English (or Hinglish if the customer wrote in Hindi/Hinglish).\n\n' +
        'Answer only what the customer asked, using ONLY the facts given (order facts, request status, earlier conversation). If a fact is missing, ask for it or say the team will check and update within 1 working day.\n\n' +
-       'Never promise a refund, return, replacement, free part, discount or a date that is not in the facts. Tomahawk does not accept returns as standard; issues within 7 days of delivery go through the delivery issue page; warranty is 6 months from purchase with one free claim per order, raised on the service request page.\n\n' +
+       'Never promise a refund, return, replacement, free part, discount or a date that is not in the facts. Tomahawk does not accept returns as standard; issues within 7 days of delivery go through the delivery issue page; warranty is 6 months from purchase with one free claim per order, raised on the Report a Problem page.\n\n' +
        'If the customer is upset, start with a sincere apology in one line. Do not repeat what our team already told them; build on it.\n\n' +
-       'Useful links: Track order https://tomahawk.tools/pages/track-order · Service request (warranty / repair) https://tomahawk.tools/pages/service-request · Delivery issue https://tomahawk.tools/pages/delivery-issue · Track a request https://tomahawk.tools/pages/track-request'
+       'Useful links: Track order https://tomahawk.tools/pages/track-order · Report a Problem (warranty / repair) https://tomahawk.tools/pages/report-problem · Delivery issue https://tomahawk.tools/pages/delivery-issue · Track a request https://tomahawk.tools/pages/track-request'
 };
 // Fill-ins each reply type may use (the editor and the AI suggestion are checked against this).
 const MB_FILL_INS = {
