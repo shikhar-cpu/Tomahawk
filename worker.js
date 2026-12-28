@@ -8164,16 +8164,21 @@ const portalWorker = {
           await ensureDelhiveryTable(env.DB);
           await ensureShopShipTable(env.DB);
           if (act === 'ccScanToday') {
-            const from = new Date(istDateParts(0).ymd + 'T00:00:00+05:30').toISOString().slice(0, 19).replace('T', ' ');
-            const rows = (await env.DB.prepare('SELECT * FROM delhivery_orders WHERE arrived_at >= ? ORDER BY arrived_at DESC LIMIT 200').bind(from).all()).results || [];
+            // { day: 'YYYY-MM-DD' } = an older day, Admin / Manager only. Field Operations always gets today (Naimuddin, 28-Dec-2026).
+            const today = istDateParts(0).ymd, su = (await resolveSession(request, env.DB)) || {};
+            const older = ['admin', 'manager'].includes(su.role) && /^\d{4}-\d{2}-\d{2}$/.test(body.day || '') && !isNaN(Date.parse(body.day)) && body.day < today;
+            const day = older ? body.day : today, start = Date.parse(day + 'T00:00:00+05:30');
+            const [from, to] = [start, start + 864e5].map(t => new Date(t).toISOString().slice(0, 19).replace('T', ' '));
+            const scanned = async table => (await env.DB.prepare(`SELECT * FROM ${table} WHERE arrived_at >= ? AND arrived_at < ? ORDER BY arrived_at DESC LIMIT 200`).bind(from, to).all()).results || [];
+            const parcels = (await scanned('delhivery_orders')).map(scanParcelView).concat((await scanned('shopify_shipments')).map(scanShopView))
+              .sort((a, b) => String(b.arrived_at).localeCompare(String(a.arrived_at)));
+            if (older) return json({ ok: true, day, parcels });
             // Coming parcels go along, so the page can show a scanned one at once (Naimuddin, 28-Dec-2026). ccScanArrive always checks again.
             const coming = (await env.DB.prepare(`SELECT * FROM delhivery_orders WHERE delhivery_ok = 1 AND waybill <> '' AND received_at IS NULL AND cancelled_at IS NULL
               AND (direction = 'reverse' OR track_stage IN ('RTO', 'RTO Delivered')) ORDER BY created_at DESC LIMIT 1000`).all()).results || [];
-            const shopIn = (await env.DB.prepare('SELECT * FROM shopify_shipments WHERE arrived_at >= ? ORDER BY arrived_at DESC LIMIT 200').bind(from).all()).results || [];
             const shop = (await env.DB.prepare(`SELECT * FROM shopify_shipments WHERE received_at IS NULL
               AND (track_stage IN ('RTO', 'RTO Delivered') OR uc_status = 'RETURN_EXPECTED') ORDER BY shipped_at DESC LIMIT 1000`).all()).results || [];
-            return json({ ok: true,
-              parcels: rows.map(scanParcelView).concat(shopIn.map(scanShopView)).sort((a, b) => String(b.arrived_at).localeCompare(String(a.arrived_at))),
+            return json({ ok: true, day, parcels,
               coming: coming.map(r => ({ state: scanParcelState(r), parcel: scanParcelView(r) })).filter(x => x.state === 'found' || x.state === 'arrived')
                 .concat(shop.map(r => ({ state: scanShopState(r), parcel: scanShopView(r) }))) });
           }

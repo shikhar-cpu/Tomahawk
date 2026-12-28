@@ -333,6 +333,7 @@ html, body { overflow-x: hidden; }
 .res dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 7px 16px; margin-bottom: 14px; }
 .res dt { color: var(--text-secondary); } .res dd { font-weight: 600; overflow-wrap: anywhere; }
 .it { display: flex; gap: 12px; justify-content: space-between; align-items: center; padding: 12px 0; border-top: 1px solid var(--border-subtle); }
+.hh { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; } .days { display: flex; gap: 8px; } .days button { width: 48px; padding: 0; font-size: 24px; line-height: 1; } #all { width: 100%; margin-top: 8px; }
 .it:first-child { border-top: 0; } .it b { display: block; overflow-wrap: anywhere; }
 .tag { font-size: 12px; font-weight: 700; padding: 5px 10px; border-radius: 99px; white-space: nowrap; background: var(--c-green-dim); color: var(--c-green); border: 1px solid var(--c-green-border); }
 .sk { height: 44px; border-radius: 10px; background: var(--bg-raised); margin: 10px 0; animation: hpulse 1.2s infinite; }
@@ -378,7 +379,9 @@ html, body { overflow-x: hidden; }
     <div class="cam" id="cam" hidden><video id="video" playsinline muted autoplay></video><button id="light" type="button" hidden>Light on</button><p id="cam-tip"></p></div>
     <div id="res" aria-live="polite"></div>
   </section>
-  <section class="box"><h2>Scanned today<span id="count"></span></h2><div id="list"><div class="sk"></div><div class="sk"></div></div></section>
+  <section class="box"><div class="hh"><h2><span id="list-t">Scanned today</span><span id="count"></span></h2>
+    <div class="days" id="days" hidden><button id="day-b" aria-label="Day before">&#8249;</button><button id="day-f" aria-label="Next day">&#8250;</button></div></div>
+    <div id="list"><div class="sk"></div><div class="sk"></div></div><button id="all" hidden></button></section>
 </main>
 <script>
 (function () {
@@ -506,11 +509,35 @@ html, body { overflow-x: hidden; }
       comingAt = Date.now();
     }
     if (!r.ok && quiet) return;
-    if (!r.ok) { $('list').innerHTML = tell(esc(r.error || 'Could not load the list.')); return; }
-    $('count').textContent = ' (' + r.parcels.length + ')';
-    $('list').innerHTML = r.parcels.map(p => `<div class="it">${logo(p.source)}<div><b>${esc(p.product || p.request)}</b><span class="m">${esc(p.request)} · ${p.customer ? esc(p.customer) + ' · ' : ''}${esc(p.courier)} · ${esc(when(p.arrived_at))}</span></div>` +
-      `<span class="tag">${p.received_at ? 'Received' : 'Arrived'}</span></div>`).join('') || tell('No parcel scanned today.');
+    if (r.ok) { today = r.parcels; todayYmd = r.day; }
+    if (day) return;                               // an older day is on screen
+    if (!r.ok) { $('list').innerHTML = tell(esc(r.error || 'Could not load the list.')); $('all').hidden = true; return; }
+    drawList(today);
   }
+
+  // The last 3 scans; the button opens the full day. Admin / Manager can also go back to older days (the server checks the role too).
+  let today = [], todayYmd = '', day = '', open = false, older = false, dayNo = 0;
+  function drawList(list) {
+    $('list-t').textContent = day ? new Date(day + 'T12:00:00Z').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : 'Scanned today';
+    $('count').textContent = ' (' + list.length + ')';
+    $('days').hidden = !(older && open); $('day-f').disabled = !day;
+    $('all').hidden = !open && !older && list.length <= 3;
+    $('all').textContent = open ? 'Show less' : older ? 'View history \u203a' : 'View all ' + list.length + ' scans of today \u203a';
+    $('list').innerHTML = (open ? list : list.slice(0, 3)).map(p => `<div class="it">${logo(p.source)}<div><b>${esc(p.product || p.request)}</b><span class="m">${esc(p.request)} · ${p.customer ? esc(p.customer) + ' · ' : ''}${esc(p.courier)} · ${esc(when(p.arrived_at))}</span></div>` +
+      `<span class="tag">${p.received_at ? 'Received' : 'Arrived'}</span></div>`).join('') || tell(day ? 'No parcel scanned on this day.' : 'No parcel scanned today.');
+  }
+
+  async function goDay(step) {
+    const my = ++dayNo, to = new Date(Date.parse((day || todayYmd) + 'T00:00:00Z') + step * 864e5).toISOString().slice(0, 10);
+    if (to >= todayYmd) { day = ''; drawList(today); return; }
+    day = to; drawList([]); $('count').textContent = ''; $('list').innerHTML = '<div class="sk"></div><div class="sk"></div>';
+    const r = await api('ccScanToday', { day });
+    if (my !== dayNo) return;
+    if (r.ok) drawList(r.parcels); else $('list').innerHTML = tell(esc(r.error || 'Could not load the list.'));
+  }
+  $('day-b').addEventListener('click', () => { if (todayYmd) goDay(-1); });
+  $('day-f').addEventListener('click', () => { if (day) goDay(1); });
+  $('all').addEventListener('click', () => { open = !open; dayNo++; day = ''; drawList(today); if (!open) $('all').scrollIntoView({ block: 'nearest' }); });
 
   // ── Reading the barcode ──
   // First the phone's own reader (BarcodeDetector: Chrome on Android). If the phone has none, or it finds nothing
@@ -699,6 +726,7 @@ html, body { overflow-x: hidden; }
     const u = (r.ok && r.user) || s;
     header(u);
     if (!ROLES[u.role]) { $('denied').hidden = false; return; }
+    older = u.role === 'admin' || u.role === 'manager';
     $('app').hidden = false; ready(); loadToday();
   })();
 })();
