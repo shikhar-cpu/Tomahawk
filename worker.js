@@ -4235,7 +4235,7 @@ const portalWorker = {
         const u = await env.DB.prepare(
           "SELECT * FROM tm_users WHERE username = ? AND role = 'picker_packer'"
         ).bind(String(username).toLowerCase().trim()).first();
-        if (!u || !u.active) return json({ ok: false, error: 'Not set up as a Picker & Packer — ask an admin to add you in Manage Users' });
+        if (!u || !u.active) return json({ ok: false, error: 'Not set up as Field Operations — ask an admin to add you in Manage Users' });
         const token = genToken();
         const expires = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
         await env.DB.prepare('INSERT INTO tm_sessions (token, user_id, role, expires_at) VALUES (?, ?, ?, ?)')
@@ -5304,7 +5304,7 @@ const portalWorker = {
         }
       }
 
-      // ── Phone Scanner App — list Picker & Packer accounts to tap-pick from ──
+      // ── Phone Scanner App — list Field Operations accounts to tap-pick from ──
       if (request.method === 'GET' && action === 'scannerListPickers') {
         const rows = await env.DB.prepare(
           "SELECT username, display_name FROM tm_users WHERE role = 'picker_packer' AND active = 1 ORDER BY username ASC"

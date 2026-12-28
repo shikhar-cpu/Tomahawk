@@ -1380,7 +1380,7 @@ async function showNamePicker() {
   const r = await api('scannerListPickers');
   if (!r.ok) { listEl.innerHTML = '<div class="namepicker-error">Could not load team members — check your connection and retry.</div>'; return; }
   const teamMembers = r.users || [];
-  if (!teamMembers.length) { listEl.innerHTML = '<div class="namepicker-error">No Picker &amp; Packer accounts set up yet — ask an admin to add one in Manage Users on the main portal.</div>'; return; }
+  if (!teamMembers.length) { listEl.innerHTML = '<div class="namepicker-error">No Field Operations accounts set up yet — ask an admin to add one in Manage Users on the main portal.</div>'; return; }
   listEl.innerHTML = teamMembers.map(u => `
     <button class="namepicker-item" onclick="pickName('${u.username.replace(/'/g,"\\'")}')">
       <div class="topbar-avatar">${initialsOf(u.display_name || u.username)}</div>

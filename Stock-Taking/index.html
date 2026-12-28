@@ -975,7 +975,7 @@ html .site-header { background: var(--tmh-bg); }
     var label = user.display_name || user.username;
     document.getElementById('topbar-user-avatar').textContent = label.slice(0, 2).toUpperCase();
     document.getElementById('topbar-user-name').textContent = label;
-    var roleLabels = { admin: 'Admin', manager: 'Manager', viewer: 'Viewer', picker_packer: 'Picker & Packer' };
+    var roleLabels = { admin: 'Admin', manager: 'Manager', viewer: 'Viewer', picker_packer: 'Field Operations' };
     document.getElementById('topbar-role-badge').textContent = roleLabels[user.role] || user.role;
     window.TM_ROLE = user.role;
   }
@@ -984,7 +984,7 @@ html .site-header { background: var(--tmh-bg); }
     document.body.innerHTML =
       '<div class="access-denied-screen">' +
       '<div style="font-size:15px;font-weight:700;">You don\'t have access to this app</div>' +
-      '<div style="font-size:13px;color:var(--text2);max-width:320px;">Picker &amp; Packer accounts only have access to the Scanner App.</div>' +
+      '<div style="font-size:13px;color:var(--text2);max-width:320px;">Field Operations accounts only have access to the Scanner App.</div>' +
       '<a href="../index.html" style="margin-top:8px;color:var(--accent);font-size:13px;text-decoration:none;">&#8592; Back to Tomahawk Operations</a>' +
       '</div>';
   }

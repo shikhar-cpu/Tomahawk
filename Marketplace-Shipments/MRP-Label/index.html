@@ -426,7 +426,7 @@ button { background: var(--hero) !important; color: #181818 !important; border-c
 /* Standard header: user pill + log out (same behaviour as every Tomahawk app) */
 (function () {
   var KEY = 'tm_session_v1', WORKER = 'https://tomahawk-returns.naimuddin.workers.dev';
-  var ROLE_LABELS = { admin: 'Admin', manager: 'Manager', viewer: 'Viewer', picker_packer: 'Picker & Packer', custom: 'Custom' };
+  var ROLE_LABELS = { admin: 'Admin', manager: 'Manager', viewer: 'Viewer', picker_packer: 'Field Operations', custom: 'Custom' };
   var s = null; try { s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
   if (!s || !s.token) { window.location.href = '/Tomahawk/'; return; }
   var label = s.display_name || s.username || '';
