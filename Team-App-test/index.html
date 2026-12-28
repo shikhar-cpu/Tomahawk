@@ -6,8 +6,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <title>Tomahawk Team · home page (PREVIEW)</title>
+<meta name="theme-color" content="#181818">
+<link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-title" content="Tomahawk Team">
 <link rel="preload" href="/Tomahawk/assets/fonts/Manrope-var.woff2" as="font" type="font/woff2" crossorigin>
-<!-- PREVIEW ONLY: home page for the warehouse staff app. Sends and saves nothing; the live app (/assets/staff/) is not touched. -->
+<!-- PREVIEW ONLY: warehouse staff app. Works without internet: sw.js keeps the page, the outbox (IndexedDB) keeps entries on the phone until they can be sent. Test entries reach no real record: send() only checks that our site answers. The live app (/assets/staff/) is not touched. -->
 <style>
 @font-face{font-family:Manrope;src:url('/Tomahawk/assets/fonts/Manrope-var.woff2') format('woff2');font-weight:200 800;font-display:swap}
 :root{--ground:#FAFAF7;--card:#FFF;--ink:#181818;--quiet:#6E6E68;--line:#E4E4DE;--hero:#F7A600;--soft:#FCEFCF;--icon:#8A5F00}
@@ -32,10 +36,26 @@ h2{font-size:16px;font-weight:700;margin-bottom:10px}
 .op:focus-visible,.hb:focus-visible{outline:2px solid var(--hero);outline-offset:2px}
 @media(hover:hover){.op:hover{border-color:var(--hero)}}
 .ic{width:42px;height:42px;border-radius:10px;background:var(--soft);color:var(--icon);display:grid;place-items:center}
+.net{display:inline-flex;align-items:center;gap:8px;margin-top:12px;padding:6px 12px;border:1px solid var(--line);border-radius:999px;background:var(--card);font-size:13px;font-weight:600}
+.net i{width:9px;height:9px;border-radius:9px;background:var(--ok);flex:none}
+.net.off i{background:var(--warn)}
+:root{--ok:#188A54;--warn:#B26A00}[data-theme=dark]{--ok:#57C58C;--warn:#E0A64B}
+#form{max-width:none}
+.back{border:1px solid var(--line);border-radius:10px;background:var(--card);min-height:44px;padding:0 16px;font-weight:600;margin-bottom:16px}
+.two{display:grid;gap:22px;margin-top:18px}
+label{display:block;font-weight:600;margin-bottom:14px}
+input{display:block;width:100%;min-height:48px;margin-top:6px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:400 16px Manrope,'Noto Sans Devanagari',sans-serif;padding:0 14px}
+input:focus{outline:2px solid var(--hero);border-color:transparent}
+.save{width:100%;min-height:48px;border:0;border-radius:10px;background:var(--hero);color:#181818;font-weight:700;font-size:16px}
+.row{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:8px}
+.row div{flex:1;min-width:0;overflow-wrap:anywhere}.row b{font-weight:600}.row small{display:block;color:var(--quiet);font-size:12px}
+.tag{font-size:12px;font-weight:700;color:var(--ok);white-space:nowrap}.tag.w{color:var(--warn)}
+.empty{color:var(--quiet)}
+[hidden]{display:none!important}
 .pv{color:var(--quiet);font-size:12px;margin-top:24px}
 .toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--ground);padding:12px 16px;border-radius:10px;font-weight:600;width:max-content;max-width:90vw;text-align:center;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.on{opacity:1}
-@media(min-width:700px){:root{--pad:24px}.lg{height:38px}.mods{grid-template-columns:1fr 1fr}.mod:first-child{grid-column:1/-1}.op{min-height:112px}}
+@media(min-width:700px){.two{grid-template-columns:1fr 1fr}:root{--pad:24px}.lg{height:38px}.mods{grid-template-columns:1fr 1fr}.mod:first-child{grid-column:1/-1}.op{min-height:112px}}
 @media(min-width:1100px){:root{--pad:32px}.mods{grid-template-columns:2fr 1fr 1fr;gap:28px;margin-top:28px}.mod:first-child{grid-column:auto}.grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.op{min-height:128px;font-size:14.5px}.mod:not(:first-child) .grid{grid-template-columns:minmax(0,1fr)}.mod:not(:first-child) .op{flex-direction:row;justify-content:flex-start;min-height:80px;padding:12px 16px;gap:14px;text-align:left}}
 </style>
 </head>
@@ -46,8 +66,8 @@ h2{font-size:16px;font-weight:700;margin-bottom:10px}
       </svg></a>
 <button class="hb" id="lang" type="button" aria-label="Hindi / English">हि</button>
 <button class="hb" id="theme" type="button" aria-label="Dark / light"><svg viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg></button></header>
-<main>
-<h1 id="hi"></h1><p class="date" id="date"></p>
+<main id="homeV">
+<h1 id="hi"></h1><p class="date" id="date"></p><p class="net" id="net" role="status"><i></i><span></span></p>
 <div class="mods">
 <section class="mod"><h2 data-en="Packing" data-hi="पैकिंग">Packing</h2><div class="grid">
 <button class="op" type="button"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6"/></svg></span><span data-en="Picklist" data-hi="पिकलिस्ट">Picklist</span></button>
@@ -68,7 +88,18 @@ h2{font-size:16px;font-weight:700;margin-bottom:10px}
 <button class="op" type="button"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11M7.5 10l4.5 4.5L16.5 10M4 17v3h16v-3"/></svg></span><span data-en="Inbound" data-hi="इनबाउंड">Inbound</span></button>
 </div></section>
 </div>
-<p class="pv" data-en="Preview. The cards do not open anything yet." data-hi="प्रीव्यू। कार्ड अभी कुछ नहीं खोलते।">Preview. The cards do not open anything yet.</p>
+<p class="pv" data-en="Preview. Only Cartons opens now, to test saving without internet." data-hi="प्रीव्यू। अभी सिर्फ़ कार्टन खुलता है, बिना इंटरनेट सेव टेस्ट करने के लिए।"></p>
+</main>
+<main id="formV" hidden>
+<button class="back" id="back" type="button" data-en="← Back" data-hi="← वापस"></button>
+<h1 data-en="Cartons" data-hi="कार्टन"></h1>
+<p class="date" data-en="Test only. Nothing goes into the real carton records." data-hi="सिर्फ़ टेस्ट। असली कार्टन रिकॉर्ड में कुछ नहीं जाता।"></p>
+<p class="net" id="net2"><i></i><span></span></p>
+<div class="two"><form id="form" autocomplete="off">
+<label><span data-en="Product" data-hi="प्रोडक्ट"></span><input id="prod" maxlength="80"></label>
+<label><span data-en="Pieces in one carton" data-hi="एक कार्टन में पीस"></span><input id="pcs" inputmode="numeric" maxlength="4"></label>
+<button class="save" data-en="Save" data-hi="सेव करें"></button></form>
+<section><h2 data-en="Last entries" data-hi="पिछली एंट्री"></h2><div id="list"></div></section></div>
 </main>
 <div class="toast" id="toast" role="status"></div>
 <script>
@@ -81,12 +112,70 @@ function draw(){
   $('hi').textContent=(hi?['सुप्रभात','नमस्ते','शुभ संध्या']:['Good morning','Good afternoon','Good evening'])[p]+(name?', '+name:'');
   $('date').textContent=new Date().toLocaleDateString(hi?'hi-IN':'en-IN',{weekday:'long',day:'numeric',month:'long'});
   document.querySelectorAll('[data-en]').forEach(e=>e.textContent=e.dataset[L]);
-  $('lang').textContent=hi?'EN':'हि';
+  $('lang').textContent=hi?'EN':'हि';paint();
 }
 $('lang').onclick=()=>{L=L==='en'?'hi':'en';draw()};
 $('theme').onclick=()=>{const d=root.dataset.theme==='dark'?'light':'dark';root.dataset.theme=d;try{localStorage.setItem('tm_theme',d)}catch(e){}};
-document.querySelectorAll('.op').forEach(b=>b.onclick=()=>{$('toast').textContent=b.lastElementChild.textContent+(L==='hi'?': यह स्क्रीन बाद में बनेगी':': this screen comes later');$('toast').classList.add('on');clearTimeout(tm);tm=setTimeout(()=>$('toast').classList.remove('on'),1800)});
-draw();
+const T=(e,h)=>L==='hi'?h:e;
+function toast(m){$('toast').textContent=m;$('toast').classList.add('on');clearTimeout(tm);tm=setTimeout(()=>$('toast').classList.remove('on'),2200)}
+function show(form){$('homeV').hidden=form;$('formV').hidden=!form;scrollTo(0,0)}
+document.querySelectorAll('.op').forEach(b=>b.onclick=()=>{
+  if(b.lastElementChild.dataset.en==='Cartons'){history.pushState({f:1},'');show(true)}
+  else toast(b.lastElementChild.textContent+T(': this screen comes later',': यह स्क्रीन बाद में बनेगी'))});
+$('back').onclick=()=>history.back();
+addEventListener('popstate',()=>show(false));
+
+// Outbox: every entry is written to the phone first, then sent. It leaves "waiting" only after the server says OK.
+const db=new Promise((ok,no)=>{const q=indexedDB.open('team_app_test',1);q.onupgradeneeded=()=>q.result.createObjectStore('outbox',{keyPath:'id'});q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
+const tx=async(mode,fn)=>{const d=await db;return new Promise((ok,no)=>{const t=d.transaction('outbox',mode),q=fn(t.objectStore('outbox'));t.oncomplete=()=>ok(q&&q.result);t.onerror=t.onabort=()=>no(t.error)})};
+const all=async()=>(await tx('readonly',s=>s.getAll())).sort((a,b)=>a.at-b.at);
+const uid=()=>Date.now().toString(36)+'-'+Array.from(crypto.getRandomValues(new Uint8Array(8)),x=>x.toString(16).padStart(2,'0')).join('');
+
+// PREVIEW: only asks our site for a small file to prove the connection. The real app posts the entry with its id here, so the server can ignore a repeat.
+async function send(){
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),10000);
+  try{const r=await fetch('ping.json?t='+Date.now(),{cache:'no-store',signal:c.signal});
+    if(r.status===401||r.status===403||r.redirected)return 'login';
+    return r.ok&&(await r.json()).ok===true?'ok':'off'}catch(e){return 'off'}finally{clearTimeout(t)}
+}
+let state='ok',busy=false,again=false;
+async function sync(){
+  if(busy){again=true;return}
+  busy=true;
+  try{do{again=false;
+    const wait=(await all()).filter(x=>!x.sent);
+    if(!wait.length)state=await send();
+    for(const x of wait){state=await send(x);if(state!=='ok')break;await tx('readwrite',s=>s.put({...x,sent:Date.now()}));await paint()}
+    const old=(await all()).filter(x=>x.sent).slice(0,-10);
+    if(old.length)await tx('readwrite',s=>{old.forEach(x=>s.delete(x.id))});
+  }while(again)}catch(e){console.error(e)}finally{busy=false}
+  await paint();
+}
+async function paint(){
+  let a;try{a=await all()}catch(e){return}
+  const n=a.filter(x=>!x.sent).length;
+  const m=state==='ok'?T('Online','ऑनलाइन'):state==='login'?T('Please log in again','फिर से लॉगिन करें'):T('No connection','कनेक्शन नहीं है');
+  const w=n?' · '+n+T(' waiting to send',' भेजना बाकी'):state==='ok'?T(' · all sent',' · सब भेज दिया'):'';
+  for(const i of ['net','net2']){$(i).className='net'+(state==='ok'&&!n?'':' off');$(i).lastElementChild.textContent=m+w}
+  $('list').textContent='';
+  if(!a.length){const p=document.createElement('p');p.className='empty';p.textContent=T('Nothing saved yet.','अभी कुछ सेव नहीं है।');$('list').append(p)}
+  a.reverse().forEach(x=>{const r=document.createElement('div');r.className='row';const d=document.createElement('div'),b=document.createElement('b'),s=document.createElement('small'),g=document.createElement('span');
+    b.textContent=x.product;s.textContent=x.pieces+T(' pieces · ',' पीस · ')+new Date(x.at).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'});
+    g.className='tag'+(x.sent?'':' w');g.textContent=x.sent?T('Sent','भेज दिया'):T('On this phone','इस फ़ोन पर');d.append(b,s);r.append(d,g);$('list').append(r)});
+}
+$('form').onsubmit=async e=>{e.preventDefault();
+  const product=$('prod').value.trim(),pieces=+$('pcs').value;
+  if(!product)return toast(T('Enter the product','प्रोडक्ट लिखें'));
+  if(!/^\d+$/.test($('pcs').value.trim())||pieces<1)return toast(T('Enter the pieces as a number','पीस की संख्या लिखें'));
+  try{await tx('readwrite',s=>s.put({id:uid(),op:'carton',product,pieces,by:name,at:Date.now(),sent:0}))}
+  catch(x){return toast(T('Not saved. The phone storage is full or blocked.','सेव नहीं हुआ। फ़ोन की स्टोरेज भरी या बंद है।'))}
+  $('form').reset();toast(T('Saved on this phone','इस फ़ोन पर सेव हो गया'));await paint();sync()};
+addEventListener('online',sync);addEventListener('offline',sync);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
+setInterval(()=>{if(!document.hidden)sync()},30000);
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
+draw();sync();
 </script>
 </body>
 </html>
