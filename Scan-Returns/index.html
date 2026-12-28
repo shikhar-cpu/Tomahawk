@@ -14,7 +14,7 @@ try { if (localStorage.getItem('tm_theme') !== 'dark') document.documentElement.
 <!--
   Scan Returns: Field Operations scans customer care parcels that come back to the warehouse. 28-Dec-2026.
   It only saves "Arrived". Admin / Faique still checks the parcel and marks it Received in the Customer Care Dashboard.
-  Worker actions: ccScanParcel / ccScanArrive / ccScanToday / ccScanRead (no customer name, phone or address is sent here).
+  Worker actions: ccScanParcel / ccScanArrive / ccScanToday / ccScanRead (only the customer's name is sent here, no phone or address).
   Login: the shared tm_session_v1, or the team site's single login (signIn below), same as the hub.
 -->
 <style>
@@ -424,7 +424,7 @@ html, body { overflow-x: hidden; }
   }
 
   const card = (cls, title, html) => { $('res').innerHTML = `<div class="res ${cls}"><h3>${title}</h3>${html}</div>`; };
-  const info = p => `<dl><dt>Request</dt><dd>${esc(p.request)}</dd><dt>Product</dt><dd>${esc(p.product || 'Not known')}</dd>` +
+  const info = p => `<dl><dt>Request</dt><dd>${esc(p.request)}</dd><dt>Customer</dt><dd>${esc(p.customer || 'Not known')}</dd><dt>Product</dt><dd>${esc(p.product || 'Not known')}</dd>` +
     `<dt>Type</dt><dd>${esc(p.type)}</dd><dt>Courier</dt><dd>${esc(p.courier)} ${esc(p.awb)}</dd></dl>`;
   const tell = t => `<p class="m">${t}</p>`;
 
@@ -470,7 +470,7 @@ html, body { overflow-x: hidden; }
     const r = await api('ccScanToday', {});
     if (!r.ok) { $('list').innerHTML = tell(esc(r.error || 'Could not load the list.')); return; }
     $('count').textContent = ' (' + r.parcels.length + ')';
-    $('list').innerHTML = r.parcels.map(p => `<div class="it"><div><b>${esc(p.product || p.request)}</b><span class="m">${esc(p.request)} · ${esc(p.courier)} · ${esc(when(p.arrived_at))}</span></div>` +
+    $('list').innerHTML = r.parcels.map(p => `<div class="it"><div><b>${esc(p.product || p.request)}</b><span class="m">${esc(p.request)} · ${p.customer ? esc(p.customer) + ' · ' : ''}${esc(p.courier)} · ${esc(when(p.arrived_at))}</span></div>` +
       `<span class="tag">${p.received_at ? 'Received' : 'Arrived'}</span></div>`).join('') || tell('No parcel scanned today.');
   }
 

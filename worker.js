@@ -8159,7 +8159,7 @@ const portalWorker = {
         // ── Scan Returns page (28-Dec-2026, Naimuddin): Field Operations scans the courier barcode.
         //   ccScanParcel { awb } → which request it belongs to · ccScanArrive { awb } → saves "Arrived"
         //   ccScanToday → parcels scanned in today (IST) · ccScanRead { image } → AI reads the printed numbers,
-        //   only a number that is really in our bookings counts. Never sends customer name, phone or address.
+        //   only a number that is really in our bookings counts. Sends the customer's name (Naimuddin, 28-Dec-2026), never phone or address.
         if (act === 'ccScanParcel' || act === 'ccScanArrive' || act === 'ccScanToday' || act === 'ccScanRead') {
           await ensureDelhiveryTable(env.DB);
           if (act === 'ccScanToday') {
@@ -10165,7 +10165,7 @@ async function scanAiRead(env, dataUrl) {
 }
 function scanParcelView(r) {
   return {
-    request: r.claim_id || r.order_id, awb: r.waybill,
+    request: r.claim_id || r.order_id, awb: r.waybill, customer: String(shipOf(r).name || '').trim().slice(0, 80),
     product: String(shipOf(r).products_desc || '').replace(/^(Repair|Repaired|Replacement|Refund|FOC)\s*-\s*/i, ''),
     type: r.direction === 'reverse' ? 'Customer return' : 'Came back undelivered',
     courier: r.courier === 'Self-ship' ? (r.self_courier || 'Sent by customer') : (r.courier || 'Delhivery'),
