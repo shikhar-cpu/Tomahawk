@@ -311,7 +311,7 @@ html, body { overflow-x: hidden; }
 .sr input:focus { outline: none; border-color: #F5A800; }
 .row { display: flex; gap: 10px; margin: 14px 0; }
 .cam { margin-top: 10px; border-radius: 12px; overflow: hidden; background: #15151d; position: relative; height: clamp(240px, 46vh, 420px); }
-.cams { display: grid; gap: 10px; } @media (min-width: 560px) { .cams { grid-template-columns: 1fr 1fr; } }
+.cams { display: grid; gap: 10px; }
 .cams button { min-height: 56px !important; display: flex; align-items: center; justify-content: center; gap: 10px; } .cams svg { flex: none; }
 .cam p { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 14px; text-align: center; font-size: 14px; font-weight: 600; color: #fff; background: rgba(0,0,0,.6); }
 .sr #light { position: absolute; top: 10px; right: 10px; z-index: 2; min-height: 44px; background: rgba(0,0,0,.6); color: #fff; border-color: rgba(255,255,255,.5); }
@@ -381,8 +381,7 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
     <h1>Scan a parcel</h1>
     <p class="m">Scan the courier barcode. If it is damaged, AI reads the number. You can also type it here any time.</p>
     <form class="row" id="form"><input id="q" placeholder="Tracking number" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search" aria-label="Tracking number"><button>Find</button></form>
-    <div class="cams"><button class="p" id="cam-btn"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8V5a2 2 0 012-2h3M16 3h3a2 2 0 012 2v3M21 16v3a2 2 0 01-2 2h-3M8 21H5a2 2 0 01-2-2v-3M7 8.5v7M10.5 8.5v7M13.5 8.5v7M17 8.5v7"/></svg><span id="cam-t">Scan with phone camera</span></button><button id="photo-btn"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l2-3h6l2 3h3a1 1 0 011 1v11a1 1 0 01-1 1H4a1 1 0 01-1-1V8a1 1 0 011-1z"/><circle cx="12" cy="13" r="3.8"/></svg><span>Take a photo of the label</span></button></div>
-    <input type="file" id="photo" accept="image/*" capture="environment" hidden>
+    <div class="cams"><button class="p" id="cam-btn"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8V5a2 2 0 012-2h3M16 3h3a2 2 0 012 2v3M21 16v3a2 2 0 01-2 2h-3M8 21H5a2 2 0 01-2-2v-3M7 8.5v7M10.5 8.5v7M13.5 8.5v7M17 8.5v7"/></svg><span id="cam-t">Scan with phone camera</span></button></div>
     <div class="cam" id="cam" hidden><video id="video" playsinline muted autoplay></video><button id="light" type="button" hidden>Light on</button><p id="cam-tip"></p></div>
     <div id="res" aria-live="polite"></div>
   </section>
@@ -615,7 +614,7 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
       if (my !== camNo) return;
       if (r && r.state !== 'unread') { if (navigator.vibrate) navigator.vibrate(80); camStop(); no++; show(r); return; }
     }
-    $('cam-tip').textContent = 'Not reading? Take a photo, or type the number above';
+    $('cam-tip').textContent = 'Not reading? Move closer, or type the number above';
   }
 
   // ── Live camera ──
@@ -643,7 +642,7 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
       if (my !== camNo) return;
       camStop();
       card('no', 'Camera did not open', tell((e.name === 'NotAllowedError' ? 'Allow the camera for this site in the browser, then tap again. ' : '') +
-        'You can also tap "Take a photo of the label".') + `<p class="m">Reason: ${esc(e.name || 'unknown')}</p>`);
+        'You can also type the number in the box above.') + `<p class="m">Reason: ${esc(e.name || 'unknown')}</p>`);
     }
   }
   // Sharp focus, a little zoom (small barcodes need the phone too close otherwise) and the light, where the phone has them.
@@ -681,36 +680,8 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
     }
   }
 
-  // ── Photo of the barcode: full sharpness, and works even where the live camera is not allowed ──
-  async function photo(file) {
-    camStop();
-    const my = ++no;
-    wait('reading the photo…');
-    let t = '', ai = null;
-    try {
-      const img = await createImageBitmap(file), det = await nativeReader();
-      ai = new Promise(ok => setTimeout(ok, 700)).then(() => t || my !== no ? null : aiRead(img, img.width, img.height));   // next to the barcode reader
-      if (det) { try { t = pick((await det.detect(img)).map(x => x.rawValue)); } catch (e) {} }
-      if (!t) {
-        await wasmReader();
-        for (const [share, max] of [[1, 2400], [0.5, 3200], [1, 1200]]) { draw(img, img.width, img.height, share, max); t = await wasmRead(); if (t) break; }
-      }
-    } catch (e) {}
-    if (my !== no) return;                         // something newer is on screen
-    if (t) { find(t); return; }
-    const r = await ai;
-    if (my !== no) return;
-    if (r && r.state !== 'unread') { show(r); return; }
-    if (r && r.numbers.length) {
-      $('q').value = r.numbers[0];
-      card('dup', 'AI read ' + esc(r.numbers[0]), tell('No customer care parcel has this number. Check it against the label, correct it in the box above, and tap Find.'));
-    } else card('no', 'Could not read the photo', tell('Fill the photo with the label, keep the phone steady, and try once more. Or type the number in the box above.'));
-  }
-
   $('form').addEventListener('submit', e => { e.preventDefault(); find($('q').value); });
   $('cam-btn').addEventListener('click', () => camOn() ? camStop() : camStart());
-  $('photo-btn').addEventListener('click', () => $('photo').click());
-  $('photo').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) photo(f); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && camOn()) camStop(); if (!document.hidden && coming) loadToday(true); });
   setInterval(() => { if (!document.hidden && coming) loadToday(true); }, 60000);
   $('header-logout-btn').addEventListener('click', async () => { await api('logout', {}); localStorage.removeItem(SESSION_KEY); goToHub(); });
