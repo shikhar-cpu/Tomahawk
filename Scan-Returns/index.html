@@ -15,7 +15,7 @@ try { if (localStorage.getItem('tm_theme') !== 'dark') document.documentElement.
   Scan Returns: Field Operations scans customer care parcels that come back to the warehouse. 28-Dec-2026.
   It only saves "Arrived". Admin / Faique still checks the parcel and marks it Received in the Customer Care Dashboard.
   Worker actions: ccScanParcel / ccScanArrive / ccScanToday (no customer name, phone or address is sent here).
-  No login of its own: reads the shared tm_session_v1 set by the hub.
+  Login: the shared tm_session_v1, or the team site's single login (signIn below), same as the hub.
 -->
 <style>
 :root {
@@ -376,6 +376,26 @@ html, body { overflow-x: hidden; }
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
   const getSession = () => { try { return JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch (e) { return null; } };
   const goToHub = () => { window.location.href = '../index.html'; };
+  const dropSession = async () => { await api('logout', {}); localStorage.removeItem(SESSION_KEY); };
+
+  // Same single login as the hub (trySso in /index.html), so this page can be opened straight from the Team app.
+  // The team login in use always wins: an old session of another person on a shared phone is signed out first.
+  async function signIn(s) {
+    if (location.hostname !== 'team.tomahawk.tools') return s;
+    let n = null;
+    try {
+      const r = await fetch('/Tomahawk/_sso', { credentials: 'same-origin', cache: 'no-store' });
+      if (r.ok) n = await r.json(); else if (r.status !== 401 && r.status !== 404) return s;
+    } catch (e) { return s; }
+    if (!n || !n.ok || !n.a) { if (s && s.sso) { await dropSession(); return null; } return s; }
+    if (s && s.token && s.username === n.u) return s;
+    if (s && s.token) await dropSession();
+    const r = await api('ssoLogin', { note: n.a });
+    if (!r.ok || !r.token) return null;
+    const fresh = { token: r.token, username: r.user.username, role: r.user.role, display_name: r.user.display_name, allowedApps: r.user.allowedApps || null, sso: true };
+    localStorage.setItem(SESSION_KEY, JSON.stringify(fresh));
+    return fresh;
+  }
   const touch = window.matchMedia('(pointer: coarse)').matches;
   const ready = () => { if (!touch) { $('q').focus(); $('q').select(); } };   // on a phone the keyboard would cover the page
 
@@ -385,7 +405,9 @@ html, body { overflow-x: hidden; }
     try {
       const r = await fetch(WORKER_URL + '?action=' + action, { method: method || 'POST', headers,
         body: method === 'GET' ? undefined : JSON.stringify(Object.assign({ action }, body)) });
-      if (r.status === 401) { localStorage.removeItem(SESSION_KEY); goToHub(); }
+      if (r.status === 401 && action.startsWith('ccScan')) {   // session ran out while the page was open: sign in again and load fresh
+        localStorage.removeItem(SESSION_KEY); window.location.reload();
+      }
       return await r.json();
     } catch (e) { return { ok: false, error: 'No connection. Try again.' }; }
   }
@@ -494,9 +516,15 @@ html, body { overflow-x: hidden; }
     $('header-user').hidden = false; $('header-logout-btn').hidden = false;
   }
   (async function init() {
-    const s = getSession();
-    if (!s || !s.token) { goToHub(); return; }   // the hub handles login
-    const r = await api('validateSession', null, 'GET');
+    let s = await signIn(getSession());
+    if (!s || !s.token) { goToHub(); return; }   // the hub shows the login or "no rights yet"
+    let r = await api('validateSession', null, 'GET');
+    if (!r.ok && !/connection/.test(r.error || '')) {   // old session: one new sign-in, then the hub
+      localStorage.removeItem(SESSION_KEY);
+      s = await signIn(null);
+      if (!s || !s.token) { goToHub(); return; }
+      r = await api('validateSession', null, 'GET');
+    }
     if (r.ok && r.user) { localStorage.setItem(SESSION_KEY, JSON.stringify(Object.assign({}, s, { username: r.user.username, role: r.user.role, display_name: r.user.display_name }))); }
     else if (!/connection/.test(r.error || '')) { localStorage.removeItem(SESSION_KEY); goToHub(); return; }
     const u = (r.ok && r.user) || s;
