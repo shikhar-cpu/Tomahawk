@@ -333,6 +333,16 @@ html, body { overflow-x: hidden; }
 .res dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 7px 16px; margin-bottom: 14px; }
 .res dt { color: var(--text-secondary); } .res dd { font-weight: 600; overflow-wrap: anywhere; }
 .it { display: flex; gap: 12px; justify-content: space-between; align-items: center; padding: 12px 0; border-top: 1px solid var(--border-subtle); }
+/* Header: one row, everything under one profile icon (Naimuddin, 28-Dec-2026) */
+html .site-header { flex-wrap: nowrap !important; overflow: visible !important; } html .site-header .header-logo { min-width: 0; }
+.pm { position: relative; flex: none; margin-left: auto; }
+.pm-b { width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--hero, #F5A800); color: #181818; font: 700 14px var(--font-body); cursor: pointer; }
+.pm-b:focus-visible, .pm-menu button:focus-visible { outline: 2px solid #F5A800; outline-offset: 2px; }
+.pm-menu { position: absolute; right: 0; top: 52px; z-index: 300; width: min(250px, calc(100vw - 32px)); padding: 8px; border-radius: 14px; background: var(--bg-surface); border: 1px solid var(--border-default); box-shadow: 0 12px 32px rgba(0,0,0,.35); font: 500 15px var(--font-body); color: var(--text-primary); }
+.pm-who { padding: 8px 12px 12px; border-bottom: 1px solid var(--border-subtle); margin-bottom: 6px; } .pm-who b { display: block; font-size: 16px; overflow-wrap: anywhere; } .pm-who span { color: var(--text-secondary); font-size: 13px; }
+.pm-menu button, .pm-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 46px; padding: 0 12px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; text-align: left; }
+.pm-menu button { cursor: pointer; } .pm-menu button:hover { background: var(--bg-hover); } .pm-menu .out { color: #ef4444; }
+.pm-row i { width: 10px; height: 10px; margin: 0 4px; border-radius: 50%; background: #22c55e; }
 .hh { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; } .days { display: flex; gap: 8px; } .days button { width: 48px; padding: 0; font-size: 24px; line-height: 1; } #all { width: 100%; margin-top: 8px; }
 .it:first-child { border-top: 0; } .it b { display: block; overflow-wrap: anywhere; }
 .tag { font-size: 12px; font-weight: 700; padding: 5px 10px; border-radius: 99px; white-space: nowrap; background: var(--c-green-dim); color: var(--c-green); border: 1px solid var(--c-green-border); }
@@ -351,21 +361,14 @@ html, body { overflow-x: hidden; }
     <div class="logo-divider"></div>
     <span class="logo-tagline">Scan Returns</span>
   </div>
-  <div class="header-right">
-    <div class="sys-status">
-      <div class="status-dot"></div>
-      <span>All systems live</span>
+  <div class="pm" id="pm" hidden>
+    <button class="pm-b" id="pm-btn" aria-label="Profile menu" aria-haspopup="true" aria-expanded="false" aria-controls="pm-menu"><span id="user-avatar">--</span></button>
+    <div class="pm-menu" id="pm-menu" hidden>
+      <div class="pm-who"><b id="user-name-display">&#8212;</b><span id="user-role-badge">&#8212;</span></div>
+      <button id="theme-btn"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="6.5" stroke="currentColor" stroke-width="1.4"/><path d="M9 2.5a6.5 6.5 0 010 13z" fill="currentColor"/></svg><span id="theme-t"></span></button>
+      <div class="pm-row"><i></i>All systems live</div>
+      <button id="header-logout-btn" class="out"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M8 17H4.5a1.5 1.5 0 01-1.5-1.5v-11A1.5 1.5 0 014.5 3H8M13.5 14l3.5-4-3.5-4M17 10H8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>Log out</button>
     </div>
-    <button class="header-theme-toggle" id="theme-btn" aria-label="Toggle theme">
-      <svg class="icon-moon" width="18" height="18" viewBox="0 0 18 18" fill="none"> <path d="M15.5 10.5A7 7 0 017.5 2.5a7 7 0 000 13 7 7 0 008-5z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/> </svg>
-      <svg class="icon-sun" width="18" height="18" viewBox="0 0 18 18" fill="none"> <circle cx="9" cy="9" r="3.5" stroke="currentColor" stroke-width="1.4"/> <path d="M9 1v2M9 15v2M1 9h2M15 9h2M3.22 3.22l1.42 1.42M13.36 13.36l1.42 1.42M3.22 14.78l1.42-1.42M13.36 4.64l1.42-1.42" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/> </svg>
-    </button>
-    <div class="header-user" id="header-user" hidden>
-      <div class="user-avatar" id="user-avatar">--</div>
-      <span class="user-name" id="user-name-display">&#8212;</span>
-      <span class="role-badge" id="user-role-badge">&#8212;</span>
-    </div>
-    <button class="header-logout-btn" id="header-logout-btn" hidden title="Log out"><svg width="15" height="15" viewBox="0 0 20 20" fill="none"><path d="M8 17H4.5a1.5 1.5 0 01-1.5-1.5v-11A1.5 1.5 0 014.5 3H8M13.5 14l3.5-4-3.5-4M17 10H8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   </div>
 </header>
 <div class="denied" id="denied" hidden><b>You don't have access to this app</b><br><a href="../">&larr; Back to home</a></div>
@@ -702,14 +705,19 @@ html, body { overflow-x: hidden; }
   $('header-logout-btn').addEventListener('click', async () => { await api('logout', {}); localStorage.removeItem(SESSION_KEY); goToHub(); });
   $('theme-btn').addEventListener('click', () => {
     const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
-    document.documentElement.setAttribute('data-theme', next); localStorage.setItem(THEME_KEY, next);
+    document.documentElement.setAttribute('data-theme', next); localStorage.setItem(THEME_KEY, next); themeText();
   });
+  const themeText = () => { $('theme-t').textContent = document.documentElement.getAttribute('data-theme') === 'light' ? 'Dark mode' : 'Light mode'; };
+  const menu = on => { $('pm-menu').hidden = !on; $('pm-btn').setAttribute('aria-expanded', String(on)); if (on) themeText(); };
+  $('pm-btn').addEventListener('click', () => menu($('pm-menu').hidden));
+  document.addEventListener('click', e => { if (!$('pm').contains(e.target)) menu(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('pm-menu').hidden) { menu(false); $('pm-btn').focus(); } });
 
   function header(u) {
     const name = u.display_name || u.username || '';
     $('user-avatar').textContent = name.slice(0, 2).toUpperCase(); $('user-name-display').textContent = name;
     $('user-role-badge').textContent = ROLES[u.role] || u.role;
-    $('header-user').hidden = false; $('header-logout-btn').hidden = false;
+    $('pm').hidden = false;
   }
   (async function init() {
     let s = await signIn(getSession());
