@@ -12532,7 +12532,7 @@ async function srVerify(env, user, b) {
     const ask = { part: row.foc_part, sku: row.foc_sku || '' }, test = isTestId(newId);
     const its = w.found ? w.items || [] : [{ sku: confSku, name: confOther || row.product || '' }];
     const d = earlier ? { why: 'this order already had a warranty claim (' + earlier.ref + ')' }
-      : await autoFocDecide(env, ask, { orderId, items: its, picked: its.some(x => x.sku === confSku) ? confSku : '', covered: under });
+      : focGate(await autoFocDecide(env, ask, { orderId, items: its, picked: its.some(x => x.sku === confSku) ? confSku : '', covered: under }), test);
     await focSave(env, newId, ask, d, test);
     if (d.sku) await env.DB.prepare('UPDATE warranty_claims SET description = description || ? WHERE claim_id = ?').bind(' ' + focTag(d.sku, confSku, test), newId).run();
   }
@@ -16215,6 +16215,12 @@ async function autoFocDecide(env, ask, o) {
     return { sku };
   } catch (e) { console.warn('auto FOC check', e.message); return { why: 'our check failed, please book it by hand' }; }
 }
+// Automatic booking for REAL requests of the new form. Off = the team sees the exact part and books it (28-Dec-2026,
+// Naimuddin decides when it starts). TEST- requests still show what would be booked.
+const FOC_AUTO_REAL = false;
+function focGate(d, test) {
+  return d && d.sku && !test && !FOC_AUTO_REAL ? { why: 'automatic booking is off, please check and book: ' + d.sku, part_sku: d.sku } : d;
+}
 function focTag(sku, claimSku, test) {
   const p = FOC_PARTS[sku];
   // TEST- requests carry another tag, so the robot can never book them
@@ -16225,7 +16231,7 @@ async function focSave(env, claimId, ask, d, test) {
   try {
     const state = d.sku ? 'ready' : d.later ? 'verify' : 'team';
     await env.DB.prepare('UPDATE warranty_claims SET foc_part = ?, foc_sku = ?, foc_state = ?, foc_why = ? WHERE claim_id = ?')
-      .bind(ask.part, d.sku || ask.sku || null, state, d.why || null, claimId).run();
+      .bind(ask.part, d.sku || d.part_sku || ask.sku || null, state, d.why || null, claimId).run();
     await srAddEvent(env.DB, claimId, { by: 'system', kind: 'note', note: d.sku ? (test ? 'TEST: this free ' + ask.part + ' would be booked by itself: ' : 'Free ' + ask.part + ' will be booked by itself: ') + d.sku
       : d.later ? 'Free ' + ask.part + ': waits until the order is verified' : 'Free ' + ask.part + ' not booked by itself: ' + d.why }, {});
   } catch (e) { console.error('auto FOC save failed:', e.message); }
@@ -16276,8 +16282,8 @@ async function submitWarrantyClaim(env, b, ip, opts) {
   if (!photos.length && !test) throw claimErr('Please add at least one photo of the product / issue.');
   // One form: the invoice photo (order not found) comes on top of the 3 photos (27-Dec-2026)
   if (photos.length > (b.one_form === true ? 4 : 3) || files.length - photos.length > 1) throw claimErr('Up to 3 photos and 1 video, please.');
-  // Product video is required (30-Oct-2026, matches the live website form) — except for missing parts.
-  if (files.length === photos.length && !test && f.issue_type !== 'Missing part / accessory') throw claimErr('Please add a short video showing the problem.');
+  // Product video is required (30-Oct-2026, matches the live website form) — except for missing parts, and a wrong product in the one form (28-Dec-2026).
+  if (files.length === photos.length && !test && f.issue_type !== 'Missing part / accessory' && !(b.one_form === true && b.wrong_item === true)) throw claimErr('Please add a short video showing the problem.');
   if (files.reduce((n, x) => n + x.base64.length, 0) > CLAIM_MAX_BYTES) throw claimErr('Files are too large — please use a shorter video or fewer photos.');
 
   await ensureServiceRequestCols(env.DB);
@@ -16338,7 +16344,7 @@ async function submitWarrantyClaim(env, b, ip, opts) {
   const prefix = (test ? 'TEST-' : '') + srIdPrefix(warrantyStatus);
   const ask = focAsked(b);
   const foc = !ask || (w.found && !w.under_warranty) ? null : !w.found ? { later: true }
-    : await autoFocDecide(env, ask, { orderId: f.order_id, items: w.items, picked: pickedSku, covered: warrantyStatus === 'Under warranty' });
+    : focGate(await autoFocDecide(env, ask, { orderId: f.order_id, items: w.items, picked: pickedSku, covered: warrantyStatus === 'Under warranty' }), test);
   if (foc && foc.sku) f.description += ' ' + focTag(foc.sku, pickedSku, test);
   const claimId = await insertWithSerialId(env.DB, prefix, 'warranty_claims', 'claim_id', id => env.DB.prepare(
     `INSERT INTO warranty_claims (claim_id, order_id, order_key, platform, product, name, phone, email,
@@ -16997,7 +17003,7 @@ async function submitDeliveryIssue(env, b, ip, opts) {
   const email = f.email || p.email || '';
   const sku = it.sku ? it.sku + (it.qty > 1 ? ' x' + it.qty : '') : '';
   const ask = oneForm ? focAsked(b) : null;   // the order was found by us, so it counts as verified
-  const foc = ask ? await autoFocDecide(env, ask, { orderId: ord.order_id, items: ord.items.filter(x => x.line_id !== 'mp:other').map(x => ({ sku: x.sku, name: x.title })), picked: it.sku, covered: true }) : null;
+  const foc = ask ? focGate(await autoFocDecide(env, ask, { orderId: ord.order_id, items: ord.items.filter(x => x.line_id !== 'mp:other').map(x => ({ sku: x.sku, name: x.title })), picked: it.sku, covered: true }), test) : null;
   if (foc && foc.sku) f.description += ' ' + focTag(foc.sku, it.sku, test);
   const claimId = await insertWithSerialId(env.DB, test ? 'TEST-DRN' : 'DRN', 'warranty_claims', 'claim_id', id => env.DB.prepare(
     `INSERT INTO warranty_claims (claim_id, order_id, order_key, platform, product, name, phone, email,
