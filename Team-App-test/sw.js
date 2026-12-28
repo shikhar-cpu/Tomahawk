@@ -1,6 +1,6 @@
 // Staff app preview: opens the page without internet. Scope is this folder only, no other app is affected.
 // Internet first, so the newest page always wins; the kept copy is used only when our site does not answer.
-const C='team-app-test-2',PAGE='/Tomahawk/Team-App-test/',FONT='/Tomahawk/assets/fonts/Manrope-var.woff2';
+const C='team-app-test-3',PAGE='/Tomahawk/Team-App-test/',FONT='/Tomahawk/assets/fonts/Manrope-var.woff2';
 const KEEP=[PAGE,FONT,PAGE+'manifest.json',PAGE+'icon-192.png'];
 // Never keep a login page or an error in place of the app.
 const good=r=>r.ok&&!r.redirected&&r.type==='basic';
