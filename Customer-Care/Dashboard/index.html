@@ -1054,6 +1054,10 @@ body .req-head .req-chips { flex: 1; min-width: 0; display: flex; flex-wrap: now
 .grv-due { margin-top: 12px; padding: 9px 14px; border-radius: 10px; font-size: 13.5px; font-weight: 700; background: var(--warn-soft); color: var(--warn); }
 .grv-due.late { background: var(--bad-soft); color: var(--red); }
 .grv-due.ok { background: var(--ok-soft); color: var(--green); }
+#grv-panel .badge.grv-esc, #grv-modal .badge.grv-esc { background: #C62F12; color: #fff; }
+.grv-req { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 10px; margin-top: 10px; align-items: end; }
+.grv-req label { display: grid; gap: 4px; font-size: 12px; color: var(--text2); min-width: 0; }
+.grv-req .sb-input { width: 100%; min-width: 0; }
 .grv-talk { display: grid; gap: 10px; }
 .grv-mail { width: min(100%, 860px); }
 .grv-mail.ours { margin-left: auto; }
@@ -1424,6 +1428,7 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
     if (/Track$/.test(action)) return 'Fetching tracking…';
     if (action === 'ccClaimAction') return body && body.kind === 'approve' ? 'Marking the request approved…' : 'Updating the request…';
     var M = {
+      ccGrievanceReply: 'Sending the reply…', ccGrievanceConnect: 'Connecting the request…', ccGrievanceMakeRequest: 'Making the request…',
       qryReply: 'Sending the reply…', qryClose: 'Closing the query…', qryReopen: 'Reopening the query…', qryFiles: 'Loading photos…',
       ccClaimsList: 'Loading requests…', delhiveryListOrders: 'Loading cases…', ccClaimFiles: 'Loading attachments…',
       ccPaymentGet: 'Loading payments…', ccPaymentInfo: 'Loading payments…', delhiveryNextOrderId: 'Getting the order ID…',
@@ -1553,7 +1558,7 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
   <div class="panel" id="grv-panel" style="display:none">
     <div class="panel-head-row req-head">
       <div class="panel-title">Grievances</div>
-      <div class="req-chips"><span class="muted" id="grv-note">Reply within 48 hours · resolve within 1 month (e-commerce law). Click a row to read the mail and reply.</span></div>
+      <div class="req-chips"><span class="muted" id="grv-note">Every grievance is tied to a request and closes with it. ESCALATION = the customer wrote after the request was closed.</span></div>
     </div>
     <div class="grv-due late" id="grv-stop" role="alert" style="margin:0 0 10px" hidden></div>
     <div class="table-wrap">
@@ -3430,6 +3435,8 @@ window.TMSku = (function () {
           return g[i] ? '<span><b style="color:' + x[1] + '">' + g[i] + '</b> ' + x[0] + '</span>' : '';
         }).join('') + '</div>';
       }
+      var ge = t.key === 'grievance' ? grievances.filter(function (y) { return grvState(y).k === 'esc'; }).length : 0;
+      if (ge) split = '<div class="tile-split"><span><b style="color:var(--red)">' + ge + '</b> escalation</span></div>';
       return '<button class="tile' + (t.urgent ? ' urgent' : '') + (tileFilter === t.key ? ' active' : '') + '" data-f="' + t.key + '" style="--tile-c:' + t.c + '">' +
         '<div class="tile-n">' + n + '</div><div class="tile-l">' + esc(t.label) + '</div>' + split + '</button>';
     }).join('');
@@ -8714,8 +8721,15 @@ window.TMSku = (function () {
   function grvState(g) {
     var lin = grvTs(g.last_in_at), lout = grvTs(g.last_out_at), closed = /closed/i.test(g.desk_status || '');
     if (closed && !g.first_out_at && !g.close_note) return { k: 'noreply', label: 'Closed without a reply', cls: 'b-red', us: true };
-    if (closed && lin && lout && lin > lout) return { k: 'closed', label: "Closed, customer's last mail not answered", cls: 'b-amber', us: false };
-    if (closed) return { k: 'closed', label: 'Closed', cls: 'b-gray', us: false };
+    if (closed && !g.close_note && lin && lout && lin > lout) return { k: 'closed', label: "Closed, customer's last mail not answered", cls: 'b-amber', us: false };
+    if (closed) return { k: 'closed', label: g.closed_by === 'auto' ? 'Closed with the request' : 'Closed', cls: 'b-gray', us: false };
+    // Every grievance belongs to a request (29-Dec-2026). Customer wrote after the request was closed = ESCALATION
+    if (g.esc_at) return { k: 'esc', label: 'ESCALATION', cls: 'b-red grv-esc', us: true };
+    if (g.thread_id && !g.request_id && !(lout && lin && lout >= lin)) {
+      var asked = grvTs(g.asked_at);
+      if (asked && lin && asked >= lin && Date.now() - asked < 24 * 3600 * 1000) return { k: 'asked', label: 'Asked for Order ID', cls: 'b-blue', us: false };
+      return { k: 'owe', label: 'No request yet', cls: 'b-red', us: true };
+    }
     if (lin && (!lout || lout < lin)) {
       var late = Date.now() - lin > 48 * 3600 * 1000;
       return { k: 'owe', label: late ? 'Reply overdue' : 'Waiting for our reply', cls: late ? 'b-red' : 'b-amber', us: true };
@@ -8726,7 +8740,8 @@ window.TMSku = (function () {
   function grvDeadline(g) {
     var st = grvState(g), rec = grvTs(g.received_at), lin = grvTs(g.last_in_at);
     if (st.k === 'closed') return '<span class="sub">closed ' + esc(fmtWhen(g.closed_at)) + '</span>';
-    if (st.k === 'owe' && lin) {
+    if (st.k === 'asked') return 'Customer has 24 h to answer';
+    if ((st.k === 'owe' || st.k === 'esc') && lin && !(grvTs(g.last_out_at) >= lin)) {
       var h = Math.round((lin + 48 * 3600 * 1000 - Date.now()) / 3600000);
       return h >= 0 ? 'Reply in ' + h + ' h' : '<b style="color:var(--red)">' + (-h > 48 ? Math.round(-h / 24) + ' days' : -h + ' h') + ' late</b>';
     }
@@ -8745,14 +8760,14 @@ window.TMSku = (function () {
     if (grvErr) { body.innerHTML = '<tr><td colspan="6" class="muted">' + esc(grvErr) + '</td></tr>'; return; }
     if (!grievances.length) { body.innerHTML = '<tr><td colspan="6" class="muted">No grievance mails yet.</td></tr>'; return; }
     // need us first, then still open, closed last (quieter); newest first inside each
-    var rank = function (g) { var st = grvState(g); return st.us ? 0 : st.k === 'closed' ? 2 : 1; };
+    var rank = function (g) { var st = grvState(g); return st.k === 'esc' ? -1 : st.us ? 0 : st.k === 'closed' ? 2 : 1; };
     var rows = grievances.slice().sort(function (a, b) {
       return rank(a) - rank(b) || String(b.received_at || '').localeCompare(String(a.received_at || ''));
     });
     body.innerHTML = rows.map(function (g) {
       var st = grvState(g);
       return '<tr class="case-row' + (st.us ? ' urg' : st.k === 'closed' ? ' grv-quiet' : '') + '" data-g="' + esc(g.ticket_no) + '">' +
-        '<td class="mono">' + (g.thread_id ? '' : '#') + esc(g.ticket_no) + (g.claim_ids ? '<div class="sub mono">' + esc(g.claim_ids) + '</div>' : '') + '</td>' +
+        '<td class="mono">' + (g.thread_id ? '' : '#') + esc(g.ticket_no) + (g.request_id || g.claim_ids ? '<div class="sub mono">' + esc(g.request_id || g.claim_ids) + '</div>' : '') + '</td>' +
         '<td class="name-cell" title="' + esc(g.customer || '') + '">' + esc(g.customer || '\u2014') + '</td>' +
         '<td class="prod-cell" title="' + esc(g.subject || '') + '">' + esc(g.subject || '\u2014') + '</td>' +
         '<td>' + esc(fmtWhen(g.received_at)) + '</td>' +
@@ -8765,11 +8780,11 @@ window.TMSku = (function () {
   }
 
   // Popup (29-Dec-2026): every mail in and out, reply goes from grievance@ and moves the row to Replied
-  var openGrvId = null, grvDraft = {}, grvMailsOf = {};
+  var openGrvId = null, grvDraft = {}, grvFound = {}, grvMailsOf = {};
   function grvMailsHtml(id, g) {
     var list = grvMailsOf[id];
     return list ? list.map(function (m) {
-      return '<div class="grv-mail' + (m.dir === 'out' ? ' ours' : '') + '"><div class="who"><b>' + esc(m.dir === 'out' ? 'Our reply' : m.name || g.customer) + '</b> \u00b7 ' + (m.dir === 'out' && m.by ? esc(m.by) + ' \u00b7 ' : '') + esc(fmtWhen(m.at)) + '</div>' +
+      return '<div class="grv-mail' + (m.dir === 'out' ? ' ours' : '') + '"><div class="who"><b>' + esc(m.dir === 'out' ? 'Our reply' : m.name || g.customer) + '</b> \u00b7 ' + (m.dir === 'out' && m.by ? esc(m.by === 'auto' ? 'sent by itself' : m.by) + ' \u00b7 ' : '') + esc(fmtWhen(m.at)) + '</div>' +
         '<div class="qry-text' + (m.dir === 'out' ? ' ours' : '') + '">' + esc(m.text || '(no text)') + '</div>' +
         ((m.files || []).length ? '<div class="grv-files">' + m.files.map(function (f, i) { return '<button type="button" data-mail="' + esc(m.id) + '" data-n="' + i + '">\uD83D\uDCCE ' + esc(f.name) + '</button>'; }).join('') + '</div>' : '') + '</div>';
     }).join('') : '';
@@ -8795,23 +8810,34 @@ window.TMSku = (function () {
     if (!g) return;
     if (openGrvId !== id) perfOpened(id);
     openGrvId = id;
-    var st = grvState(g), can = canEditOrder(), old = !g.thread_id, claim = String(g.claim_ids || '').split(/[ ,]+/)[0];
+    var st = grvState(g), can = canEditOrder(), old = !g.thread_id, claim = g.request_id || (old ? String(g.claim_ids || '').split(/[ ,]+/)[0] : ''), isQry = /^QRY-/.test(claim);
     function cell(k, v) { return '<div><div class="cm-k">' + k + '</div>' + (v || '\u2014') + '</div>'; }
     document.getElementById('grv-title').innerHTML = esc(g.subject || 'No subject') + ' <span class="badge ' + st.cls + '">' + esc(st.label) + '</span>';
     document.getElementById('grv-sub').textContent = (old ? '#' : '') + g.ticket_no + ' \u00b7 received ' + fmtWhen(g.received_at);
     var late = /late|past/.test(grvDeadline(g));
+    var link = '<div class="grv-req"><label>Request ID, if the customer has one<input class="sb-input" id="grv-rid" maxlength="20" autocomplete="off" placeholder="WRN-261229-01"></label><div><button type="button" class="case-act" id="grv-connect">Connect</button></div></div>';
+    var make = '<div class="grv-req"><label>Mobile number<input class="sb-input" id="grv-mob" inputmode="numeric" maxlength="14" autocomplete="off" value="' + esc(g.phone || '') + '"></label>' +
+      '<label>Order ID (if known)<input class="sb-input" id="grv-ord" maxlength="40" autocomplete="off" value="' + esc(g.order_ref || '') + '"></label>' +
+      '<label>Topic<select class="sb-input" id="grv-topic">' + ['Complaint', 'Refund or payment', 'GST invoice', 'Product question', 'Bulk order', 'Other'].map(function (t) { return '<option>' + t + '</option>'; }).join('') + '</select></label>' +
+      '<div><button type="button" class="case-act primary" id="grv-make">Make request</button></div></div>';
     document.getElementById('grv-view').innerHTML =
       '<div class="cm-grid">' + cell('Customer', esc(g.customer)) + cell('Mobile', esc(g.phone)) + cell('Email', esc(g.email)) +
-        cell('Request', claim ? '<button type="button" class="case-act" id="grv-claim">' + esc(claim) + '</button>' : '') + '</div>' +
-      (st.k === 'closed' ? '' : '<div class="grv-due ' + (late ? 'late' : st.us ? '' : 'ok') + '">' + grvDeadline(g).replace(/<[^>]+>/g, '') + (st.us ? ' \u00b7 customer is waiting for our reply' : ' \u00b7 we have replied') + '</div>') +
+        cell('Request', claim ? '<button type="button" class="case-act" id="grv-claim">' + esc(claim) + '</button>' + (g.request_state ? '<div class="sub">' + esc(g.request_state) + '</div>' : '') : '') + '</div>' +
+      (st.k === 'esc' ? '<div class="grv-due late">ESCALATION: the customer wrote after request ' + esc(claim) + ' was closed. Check what happened. Then reopen the request, or write below what you found.</div>' : '') +
+      (st.k === 'closed' ? '' : st.k === 'asked' ? '<div class="grv-due ok">We asked for the Order ID and Request ID ' + esc(fmtWhen(g.asked_at)) + '. No answer in 24 hours: it comes back to you.</div>' : '<div class="grv-due ' + (late ? 'late' : st.us ? '' : 'ok') + '">' + grvDeadline(g).replace(/<[^>]+>/g, '') + (grvTs(g.last_out_at) >= grvTs(g.last_in_at) ? ' \u00b7 we have replied' : ' \u00b7 customer is waiting for our reply') + '</div>') +
       (old ? '<div class="cm-sec"><span class="cm-sec-title">Mails</span></div><div class="qry-text">This one came through Zoho Desk. ' + (st.k === 'closed' ? 'Its mails are there.' : 'Read it and reply there.') + '</div>' +
           (/^https:\/\/desk\.zoho\.in\//.test(g.desk_url || '') ? '<div class="cm-acts"><a class="case-act" href="' + esc(g.desk_url) + '" target="_blank" rel="noopener">Open in Zoho Desk</a></div>' : '')
-        : '<div class="cm-sec"><span class="cm-sec-title">Mails</span></div><div class="grv-talk" id="grv-talk">' + (grvMailsHtml(id, g) || '<span class="sk-block" style="width:100%;height:90px"></span>') + '</div>' +
+        : (!can || st.k === 'closed' ? '' : claim ? '<div class="cm-acts"><button type="button" class="case-act" id="grv-change">Connect another request</button></div><div id="grv-link" hidden>' + link + '</div>'
+            : '<div class="cm-sec"><span class="cm-sec-title">Request</span><span class="cm-muted">' + (g.order_ref ? 'Order ' + esc(g.order_ref) + ' is in the mail, but it has no request yet.' : 'No request found for this customer.') + ' When the request is closed, this grievance closes too</span></div>' + make + link) +
+          '<div class="cm-sec"><span class="cm-sec-title">Mails</span></div><div class="grv-talk" id="grv-talk">' + (grvMailsHtml(id, g) || '<span class="sk-block" style="width:100%;height:90px"></span>') + '</div>' +
           (g.close_note ? '<div class="cm-sec"><span class="cm-sec-title">Closed</span><span class="cm-muted">' + esc(g.closed_by) + ' \u00b7 ' + esc(fmtWhen(g.closed_at)) + '</span></div><div class="qry-text">' + esc(g.close_note) + '</div>' : '') +
           (!can ? '' : st.k === 'closed' ? '<div class="cm-acts"><button type="button" class="case-act" id="grv-reopen">Reopen</button></div>'
             : '<div class="cm-sec"><label class="cm-sec-title" for="grv-reply">Your reply</label><span class="cm-muted">Goes from grievance@tomahawk.tools. Greeting and signature are added by themselves</span></div>' +
               '<textarea class="sb-input" id="grv-reply" rows="6" maxlength="5000" placeholder="Type the reply for the customer"></textarea>' +
-              '<div class="cm-acts"><button type="button" class="case-act primary" id="grv-send">Send reply</button><button type="button" class="case-act" id="grv-shut">Mark as solved</button></div>')) +
+              '<div class="cm-acts"><button type="button" class="case-act primary" id="grv-send">Send reply</button>' + (st.k === 'esc' ? '' : '<button type="button" class="case-act" id="grv-shut">Not a grievance</button>') + '</div>' +
+              (st.k !== 'esc' ? '' : '<div class="cm-sec"><label class="cm-sec-title" for="grv-found">What was found</label><span class="cm-muted">For our team only. The customer gets no email</span></div>' +
+                '<textarea class="sb-input" id="grv-found" rows="3" maxlength="300" placeholder="What went wrong and how it was solved"></textarea>' +
+                '<div class="cm-acts"><button type="button" class="case-act" id="grv-shut">Mark as solved</button>' + (/^Closed/.test(g.request_state || '') || isQry ? '<button type="button" class="case-act primary" id="grv-rereq">Reopen request</button>' : '<button type="button" class="case-act primary" id="grv-goreq">Open request</button>') + '</div>'))) +
       '<div class="qry-err" id="grv-err" role="alert"></div>';
     document.getElementById('grv-modal').hidden = false;
 
@@ -8821,6 +8847,8 @@ window.TMSku = (function () {
       try {
         var r = await post(action, Object.assign({ id: id }, data));
         if (!r || !r.ok) throw new Error((r && r.error) || 'Something went wrong. Please try again.');
+        if (action === 'ccGrievanceMakeRequest') await loadQueries();
+        if (action === 'ccGrievanceClose') delete grvFound[id];
         if (action === 'ccGrievanceReply') { delete grvDraft[id]; delete grvMailsOf[id]; }
         await loadGrievances(); renderTiles(); if (tileFilter === 'grievance') renderGrievances();
         if (openGrvId === id) openGrievance(id);
@@ -8836,10 +8864,38 @@ window.TMSku = (function () {
     });
     if (shut) shut.addEventListener('click', function () {
       if (box && box.value.trim()) { err('You typed a reply but did not send it. Send it or clear it first.'); return; }
-      var n = prompt('How was it solved? (The customer gets no email)');
+      if (found) {
+        if (found.value.trim().length < 10) { err('Write what was found and how it was solved.'); found.focus(); return; }
+        act(shut, 'ccGrievanceClose', { note: found.value.trim() }); return;
+      }
+      var n = prompt('Why is it not a grievance? (The customer gets no email)');
       if (n === null) return;
-      if (n.trim().length < 3) { err('Write how it was solved.'); return; }
-      act(shut, 'ccGrievanceClose', { note: n.trim() });
+      if (n.trim().length < 3) { err('Write why it is not a grievance.'); return; }
+      act(shut, 'ccGrievanceClose', { note: 'Not a grievance: ' + n.trim(), not_grievance: true });
+    });
+    var found = document.getElementById('grv-found'), chg = document.getElementById('grv-change'), con = document.getElementById('grv-connect'),
+      mk = document.getElementById('grv-make'), rr = document.getElementById('grv-rereq'), go = document.getElementById('grv-goreq');
+    if (found) { found.value = grvFound[id] || ''; found.addEventListener('input', function () { grvFound[id] = found.value; err(''); }); }
+    if (chg) chg.addEventListener('click', function () { var l = document.getElementById('grv-link'); l.hidden = !l.hidden; if (!l.hidden) document.getElementById('grv-rid').focus(); });
+    if (con) con.addEventListener('click', function () {
+      var v = document.getElementById('grv-rid').value.trim().toUpperCase();
+      if (!v) { err('Type the request ID first.'); return; }
+      act(con, 'ccGrievanceConnect', { request_id: v });
+    });
+    if (mk) mk.addEventListener('click', function () {
+      var ph = document.getElementById('grv-mob').value.replace(/\D/g, '').slice(-10);
+      if (!/^[6-9]\d{9}$/.test(ph)) { err('Type the customer\u2019s 10-digit mobile number.'); document.getElementById('grv-mob').focus(); return; }
+      act(mk, 'ccGrievanceMakeRequest', { phone: ph, order_id: document.getElementById('grv-ord').value.trim(), topic: document.getElementById('grv-topic').value });
+    });
+    if (rr) rr.addEventListener('click', async function () {
+      if (!confirm('Reopen request ' + claim + '? This grievance will close together with it.')) return;
+      err(''); rr.disabled = true;
+      try {
+        var res = isQry ? await post('qryReopen', { query_id: claim }) : await post('ccClaimAction', { claim_id: claim, kind: 'reopen', message: 'Reopened for grievance ' + id });
+        if (!res || !res.ok) throw new Error((res && res.error) || 'The request could not be reopened.');
+        await (isQry ? loadQueries() : loadRequests());
+        await act(rr, 'ccGrievanceConnect', { request_id: claim });   // reads the request again: no longer an escalation
+      } catch (e) { rr.disabled = false; err(e.message); }
     });
     if (re) re.addEventListener('click', function () { act(re, 'ccGrievanceReopen', {}); });
     function wireFiles() {
@@ -8853,7 +8909,12 @@ window.TMSku = (function () {
         if (openGrvId === id) { document.getElementById('grv-talk').innerHTML = grvMailsHtml(id, g); wireFiles(); }
       }).catch(function (e) { if (openGrvId === id) { if (!grvMailsOf[id]) document.getElementById('grv-talk').innerHTML = ''; err(e.message || 'The mails could not be loaded.'); } });
     }
+    if (go) go.addEventListener('click', function () { cl.click(); });
     if (cl) cl.addEventListener('click', function () {
+      if (isQry) {
+        if (!queries.some(function (x) { return x.query_id === claim; })) { err('Request ' + claim + ' is not in the list. Refresh the page.'); return; }
+        closeGrievance(); openQuery(claim); return;
+      }
       if (!requests.some(function (x) { return x.claim_id === claim; })) { err('Request ' + claim + ' is not in the last 90 days. Use the search box on top.'); return; }
       closeGrievance(); openRequest(claim);
     });
