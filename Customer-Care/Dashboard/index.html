@@ -770,27 +770,11 @@ html:not([data-theme="light"]) .age-amber { color: var(--accent); }
 .tile-split span { white-space: nowrap; }
 @container (max-width: 1350px) { .tile { padding: 11px 11px; } .tile-n { font-size: 23px; } .tile-split { gap: 2px 8px; font-size: 10px; } }
 @container (max-width: 1000px) { .tile { padding: 9px 8px; } .tile-n { font-size: 20px; } .tile-l { font-size: 10.5px; line-height: 1.25; } }
-/* Grievances tile + panel (SK 23 Dec 2026: "the formatting should also be so that it looks important") */
-.tile.urgent { background: var(--bad-soft); border-color: color-mix(in srgb, var(--red) 45%, var(--border)); box-shadow: inset 4px 0 0 var(--red); }
-.tile.urgent .tile-n { color: var(--red); font-weight: 800; }
-.tile.urgent .tile-l { color: var(--red); font-weight: 800; }
-.tile.urgent:hover, .tile.urgent.active { border-color: var(--red); box-shadow: inset 4px 0 0 var(--red), inset 0 0 0 1px var(--red); }
-#grv-panel { border-color: color-mix(in srgb, var(--red) 45%, var(--border)); box-shadow: inset 4px 0 0 var(--red); }
-#grv-panel .panel-title { color: var(--red); }
-#grv-panel .req-head .req-chips .req-card { flex: 0 1 190px; }
-@media (max-width: 700px) { body #grv-panel .req-head .req-chips .req-card { flex: 1 1 0; min-width: 0; } }
 /* Title, search and page buttons fit on a phone and tablet */
 @media (max-width: 1100px) { .page > .page-head { flex-wrap: wrap; } .page > .page-head > div:first-child { flex: 1 1 100%; } .page > .page-head .gs { flex: 1 1 100%; max-width: none; margin: 0; } .page > .page-head > .case-act { flex: 1 1 calc(25% - 12px); min-height: 44px; display: inline-flex; align-items: center; justify-content: center; } }
 @media (max-width: 700px) { .page > .page-head > .case-act { flex-basis: calc(50% - 12px); padding-left: 8px; padding-right: 8px; } }
 #grv-top-n { display: inline-block; margin-left: 7px; padding: 1px 8px; border-radius: 999px; background: #C62F12; color: #fff; font-size: 12px; line-height: 1.5; }
 #grv-top-n[hidden] { display: none; }
-#grv-panel .req-card.red b { color: var(--red); }
-@media (max-width: 1100px) { #grv-panel .req-head .req-chips { flex: 1 1 100%; } }
-.case-table tr.urg td { background: var(--bad-soft); }
-.case-table tr.urg td:first-child { box-shadow: inset 3px 0 0 var(--red); }
-.case-table tr.urg .badge.b-red { font-weight: 800; text-transform: uppercase; letter-spacing: .03em; }
-.case-table tr.grv-quiet td { opacity: .6; }
-.case-table tr.grv-quiet:hover td { opacity: 1; }
 .esc-issue { font-weight: 700; color: var(--red); background: color-mix(in srgb, var(--red) 12%, transparent); border: 1px solid color-mix(in srgb, var(--red) 35%, transparent); border-radius: 8px; padding: 9px 12px; font-size: 13px; }
 .esc-issue-sub { font-weight: 500; font-size: 11.5px; color: var(--text2); margin-top: 2px; }
 .esc-note { font-size: 11.5px; color: var(--text2); margin-top: 8px; }
@@ -1053,39 +1037,9 @@ body .req-head .req-chips { flex: 1; min-width: 0; display: flex; flex-wrap: now
 .qry-msg { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .qry-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; line-height: 1.55; border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
 .qry-text.ours { background: var(--hero-soft); border-color: transparent; }
-@media (min-width: 701px) { #qry-modal .cm-grid, #grv-modal .cm-grid { grid-template-columns: 1fr .8fr 1.6fr .8fr; } }
-/* Grievance popup: the full mail talk + reply (29-Dec-2026) */
-#grv-title { overflow-wrap: anywhere; }
-.grv-due { margin-top: 12px; padding: 9px 14px; border-radius: 10px; font-size: 13.5px; font-weight: 700; background: var(--warn-soft); color: var(--warn); }
-.grv-due.late { background: var(--bad-soft); color: var(--red); }
-.grv-due.ok { background: var(--ok-soft); color: var(--green); }
-#grv-panel .badge.grv-esc, #grv-modal .badge.grv-esc { background: #C62F12; color: #fff; }
-#grv-link-box[hidden] { display: none; }
-.grv-req { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 10px; margin-top: 10px; align-items: end; }
-.grv-req label { display: grid; gap: 4px; font-size: 12px; color: var(--text2); min-width: 0; }
-.grv-req .sb-input { width: 100%; min-width: 0; }
-.grv-talk { display: grid; gap: 10px; }
-.grv-mail { width: min(100%, 860px); }
-.grv-mail.ours { margin-left: auto; }
-.grv-mail .who { font-size: 12px; color: var(--text2); margin-bottom: 4px; }
-.grv-mail .who b { color: var(--text); }
-.grv-files { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-.grv-files button { cursor: pointer; background: none; font: inherit; border: 1px solid var(--border); border-radius: 999px; padding: 5px 12px; font-size: 12.5px; color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
-#grv-modal .modal-close { flex: 0 0 auto; width: 40px; height: 40px; }
-@media (max-width: 900px) {   /* list as cards on a phone or small tablet */
-  #grv-panel table, #grv-panel tbody { display: block; width: 100%; min-width: 0 !important; }
-  #grv-panel thead, #grv-panel colgroup { display: none; }
-  #grv-panel tr.case-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
-  #grv-panel tr.case-row td { display: block; width: auto; max-width: none; padding: 0 !important; border: 0 !important; background: none !important; box-shadow: none !important; }
-  #grv-panel tr.case-row.urg { background: color-mix(in srgb, var(--red) 10%, transparent); box-shadow: inset 3px 0 0 var(--red); }
-  #grv-panel tr.case-row td:nth-child(3) { grid-column: 1 / -1; order: 1; white-space: normal; }
-  #grv-panel tr.case-row td:nth-child(4) { display: none; }
-  #grv-panel tr.case-row td:nth-child(5) { order: 2; }
-  #grv-panel tr.case-row td:nth-child(6) { order: 3; text-align: right; }
-}
-@media (max-width: 700px) { #grv-modal { padding: 0; } #grv-modal .modal { min-height: 100dvh; border: 0; border-radius: 0; padding: 16px; } #grv-modal .cm-acts .case-act { flex: 1 1 100%; min-height: 44px; } }
-#qry-modal .cm-grid > div, #grv-modal .cm-grid > div { min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
-#qry-modal textarea.sb-input, #grv-modal textarea.sb-input { font-size: 13.5px; line-height: 1.5; padding: 10px 12px; resize: vertical; }
+@media (min-width: 701px) { #qry-modal .cm-grid { grid-template-columns: 1fr .8fr 1.6fr .8fr; } }
+#qry-modal .cm-grid > div { min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
+#qry-modal textarea.sb-input { font-size: 13.5px; line-height: 1.5; padding: 10px 12px; resize: vertical; }
 .qry-err { color: var(--red); font-size: 12.5px; margin-top: 8px; }
 </style>
 <style id="control-room">
@@ -1434,7 +1388,6 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
     if (/Track$/.test(action)) return 'Fetching tracking…';
     if (action === 'ccClaimAction') return body && body.kind === 'approve' ? 'Marking the request approved…' : 'Updating the request…';
     var M = {
-      ccGrievanceReply: 'Sending the reply…', ccGrievanceConnect: 'Connecting the request…', ccGrievanceMakeRequest: 'Making the request…',
       qryReply: 'Sending the reply…', qryClose: 'Closing the query…', qryReopen: 'Reopening the query…', qryFiles: 'Loading photos…',
       ccClaimsList: 'Loading requests…', delhiveryListOrders: 'Loading cases…', ccClaimFiles: 'Loading attachments…',
       ccPaymentGet: 'Loading payments…', ccPaymentInfo: 'Loading payments…', delhiveryNextOrderId: 'Getting the order ID…',
@@ -1527,7 +1480,7 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
     <a class="case-act" href="../Analysis/" style="text-decoration:none;white-space:nowrap">&#128202; Analysis</a>
     <a class="case-act" href="../Performance/" style="text-decoration:none;white-space:nowrap">&#9201; Performance</a>
     <a class="case-act" href="../Approvals/" style="text-decoration:none;white-space:nowrap">&#9989; Approvals</a>
-    <button type="button" class="case-act" id="grv-top" style="white-space:nowrap">&#128227; Grievances<b id="grv-top-n" hidden></b></button>
+    <a class="case-act" href="../Grievances/" id="grv-top" style="text-decoration:none;white-space:nowrap">&#128227; Grievances<b id="grv-top-n" hidden></b></a>
   </div>
 
   <!-- Stage tiles — click one to filter the list -->
@@ -1555,26 +1508,6 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
       <button class="pager-btn" id="req-pager-prev">&#8592; Prev</button>
       <span class="pager-ind" id="req-pager-ind"></span>
       <button class="pager-btn" id="req-pager-next">Next &#8594;</button>
-    </div>
-  </div>
-
-  <!-- Grievances (23-Dec-2026, SK): mail to grievance@tomahawk.tools — the real escalations.
-       Synced from Zoho Desk every 10 minutes. Law: reply within 48 hours, resolve within 1 month. -->
-  <!-- 23-Dec-2026 (SK): Grievances is the first tile, styled as important. Escalations stay in
-       Needs attention (SK: "Keep only the grievances on the first tile"). -->
-  <div class="panel" id="grv-panel" style="display:none">
-    <div class="panel-head-row req-head">
-      <div class="panel-title">Grievances</div>
-      <div class="req-chips" id="grv-chips"></div>
-    </div>
-    <div class="grv-due late" id="grv-stop" role="alert" style="margin:0 0 10px" hidden></div>
-    <div class="cm-acts" id="grv-link-box" style="margin:0 0 10px" hidden><button type="button" class="case-act primary" id="grv-mailbox">Connect grievance@ mailbox</button><span class="muted" id="grv-link-err">Opens the Google sign-in. Choose support@bullet.co.in and allow both permissions.</span></div>
-    <div class="table-wrap">
-      <table class="case-table grouped">
-        <colgroup><col style="width:9%"><col style="width:14%"><col style="width:33%"><col style="width:11%"><col style="width:17%"><col style="width:16%"></colgroup>
-        <thead><tr><th>Grievance</th><th>Customer</th><th>Subject</th><th>Received</th><th>Status</th><th>Deadline</th></tr></thead>
-        <tbody id="grv-body"></tbody>
-      </table>
     </div>
   </div>
 
@@ -1626,15 +1559,6 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
 </div>
 
 <!-- General query: read + reply by email (17-Dec-2026) -->
-<div class="modal-backdrop" id="grv-modal" hidden>
-  <div class="modal" style="max-width:1100px">
-    <div class="modal-head">
-      <div style="min-width:0"><div class="modal-title" id="grv-title"></div><div class="modal-sub" id="grv-sub"></div></div>
-      <button class="modal-close" id="grv-close" title="Close">&#10005;</button>
-    </div>
-    <div id="grv-view"></div>
-  </div>
-</div>
 
 <div class="modal-backdrop" id="qry-modal" hidden>
   <div class="modal" style="max-width:720px">
@@ -2865,8 +2789,7 @@ window.TMSku = (function () {
   //                (repair/replacement in progress, refund pending)
   //   Going out — green: forward booked until delivered (+ delivery problems)
   var TILES = [
-    // SK 23 Dec 2026: Grievances first, top-left, styled as important; escalations stay in Needs attention.
-    { key: 'grievance', label: 'Grievances', c: 'var(--red)', urgent: true, test: function () { return false; } },
+    // Grievances have their own page and top button (Naimuddin, 29-Dec-2026)
     { key: 'requests', label: 'New requests', c: 'var(--text)', test: function () { return false; } },
     { key: 'verify', label: 'Needs attention', c: 'var(--accent)', test: needsAttention },
     { key: 'upcoming', label: 'Upcoming', c: 'var(--accent)', test: function (c) { return c.st.tone === 'in' || c.st.tone === 'bad-in'; } },
@@ -3434,10 +3357,11 @@ window.TMSku = (function () {
   function renderTiles() {
     var el = document.getElementById('tiles');
     // Grievances button beside Approvals: how many wait for us
-    var gn = grievances.filter(grvNeedsUs).length, gb = document.getElementById('grv-top-n');
+    var gn = grievances.filter(grvNeedsUs).length, ge = grievances.filter(function (y) { return grvState(y).k === 'esc'; }).length, gb = document.getElementById('grv-top-n');
     gb.textContent = gn; gb.hidden = !gn;
+    document.getElementById('grv-top').title = gn + ' waiting for us' + (ge ? ', ' + ge + ' of them escalation' : '');
     el.innerHTML = TILES.map(function (t) {
-      var n = t.key === 'requests' ? reqToReview().length : t.key === 'queries' ? queries.filter(qryOpen).length : t.key === 'grievance' ? grievances.filter(grvNeedsUs).length : cases.filter(t.test).length;
+      var n = t.key === 'requests' ? reqToReview().length : t.key === 'queries' ? queries.filter(qryOpen).length : cases.filter(t.test).length;
       var split = '';
       if (t.key === 'verify' && n) {   // "3 verify · 2 arriving · 1 call · 1 RTO · 7 escalate" — one label per group (fixed 23 Dec)
         var g = ATTN_GROUPS.map(function () { return 0; }); cases.filter(t.test).forEach(function (c) { g[attnGroup(c)]++; });
@@ -3445,15 +3369,12 @@ window.TMSku = (function () {
           return g[i] ? '<span><b style="color:' + x[1] + '">' + g[i] + '</b> ' + x[0] + '</span>' : '';
         }).join('') + '</div>';
       }
-      var ge = t.key === 'grievance' ? grievances.filter(function (y) { return grvState(y).k === 'esc'; }).length : 0;
-      if (ge) split = '<div class="tile-split"><span><b style="color:var(--red)">' + ge + '</b> escalation</span></div>';
-      return '<button class="tile' + (t.urgent ? ' urgent' : '') + (tileFilter === t.key ? ' active' : '') + '" data-f="' + t.key + '" style="--tile-c:' + t.c + '">' +
+      return '<button class="tile' + (tileFilter === t.key ? ' active' : '') + '" data-f="' + t.key + '" style="--tile-c:' + t.c + '">' +
         '<div class="tile-n">' + n + '</div><div class="tile-l">' + esc(t.label) + '</div>' + split + '</button>';
     }).join('');
     el.querySelectorAll('.tile').forEach(function (t) {
       t.addEventListener('click', function () {
         tileFilter = t.dataset.f; page = 1; renderTiles();
-        if (tileFilter === 'grievance') { showView('grievance'); renderGrievances(); return; }
         if (tileFilter === 'requests') { reqFilter = pickDefaultReqTab(); reqPage = 1; showView('requests'); renderRequests(); } else if (tileFilter === 'queries') { qryFilter = 'open'; qryPage = 1; showView('queries'); renderQueries(); } else { showView('cases'); renderTable(); }
       });
     });
@@ -3521,7 +3442,6 @@ window.TMSku = (function () {
   document.querySelectorAll('.table-wrap').forEach(function (w) { w.addEventListener('scroll', closeThPop); });
 
   function renderTable() {
-    if (tileFilter === 'grievance') { renderGrievances(); return; }   // grievances live in #grv-panel
     var q = document.getElementById('q').value.trim().toLowerCase();
     var tile = TILES.filter(function (t) { return t.key === tileFilter; })[0];
     document.getElementById('panel-title').textContent = tile ? tile.label : 'All cases';
@@ -7098,7 +7018,6 @@ window.TMSku = (function () {
     document.getElementById('case-panel').style.display = which === 'cases' ? '' : 'none';
     document.getElementById('req-panel').style.display = which === 'requests' ? '' : 'none';
     document.getElementById('qry-panel').style.display = which === 'queries' ? '' : 'none';
-    document.getElementById('grv-panel').style.display = which === 'grievance' ? '' : 'none';
   }
 
   function warrantyBadge(w) {
@@ -8718,13 +8637,11 @@ window.TMSku = (function () {
   // here is emailed to the customer from no-reply@ and the query moves to Replied.
   // Order: Complaint / Refund first, then the oldest. Age = working days
   // (Mon–Sat): amber from 5, red from 7 — replies may take up to 7 working days.
-  // ── Grievances (23-Dec-2026, SK: "we need it on the portal ... they are the real escalations") ──
-  var grievances = [], grvErr = '', grvWatch = {};
+  // ── Grievances: own page since 29-Dec-2026 (../Grievances/). Here only the count on the top button.
+  // grvState has the same rules as on that page: change both together.
+  var grievances = [];
   async function loadGrievances() {
-    try {
-      var r = await api('ccGrievanceList');
-      if (r && r.ok) { grievances = r.rows || []; grvWatch = r.watch || {}; grvErr = ''; } else grvErr = (r && r.error) || 'Could not load grievances.';
-    } catch (e) { grvErr = 'Could not load grievances. Check the internet and refresh.'; }
+    try { var r = await api('ccGrievanceList'); if (r && r.ok) grievances = r.rows || []; } catch (e) { /* keep last count */ }
   }
   function grvTs(v) { if (!v) return null; var t = Date.parse(String(v).replace(' ', 'T') + 'Z'); return isNaN(t) ? null : t; }   // Desk times are UTC
   // Where it stands: we owe a reply / closed without any reply = needs us
@@ -8747,220 +8664,6 @@ window.TMSku = (function () {
     return { k: 'replied', label: 'Replied, still open', cls: 'b-blue', us: false };
   }
   function grvNeedsUs(g) { return grvState(g).us; }
-  function grvDeadline(g) {
-    var st = grvState(g), rec = grvTs(g.received_at), lin = grvTs(g.last_in_at);
-    if (st.k === 'closed') return '<span class="sub">closed ' + esc(fmtWhen(g.closed_at)) + '</span>';
-    if (st.k === 'asked') return 'Customer has 24 h to answer';
-    if ((st.k === 'owe' || st.k === 'esc') && lin && !(grvTs(g.last_out_at) >= lin)) {
-      var h = Math.round((lin + 48 * 3600 * 1000 - Date.now()) / 3600000);
-      return h >= 0 ? 'Reply in ' + h + ' h' : '<b style="color:var(--red)">' + (-h > 48 ? Math.round(-h / 24) + ' days' : -h + ' h') + ' late</b>';
-    }
-    if (rec) {
-      var d = Math.round((rec + 30 * 86400000 - Date.now()) / 86400000);
-      return d >= 0 ? 'Solve in ' + d + ' days' : '<b style="color:var(--red)">' + (-d) + ' days past 1 month</b>';
-    }
-    return '\u2014';
-  }
-  // Small cards on top (29-Dec-2026): click one to filter the list
-  var grvFilter = 'all', GRV_CARDS = [
-    ['new', 'New grievance', 'Waiting for us. Reply within 48 hours', 1],
-    ['esc', 'Escalation', 'Customer wrote after the request was closed. Check what happened', 1],
-    ['all', 'All', 'Every grievance']];
-  function grvGroup(g) {
-    var st = grvState(g);
-    return st.k === 'esc' ? 'esc' : st.us ? 'new' : '';
-  }
-  function renderGrievances() {
-    var body = document.getElementById('grv-body');
-    var chips = document.getElementById('grv-chips');
-    chips.innerHTML = GRV_CARDS.map(function (c) {
-      var n = grievances.filter(function (g) { return c[0] === 'all' || grvGroup(g) === c[0]; }).length;
-      return '<button type="button" class="req-card' + (grvFilter === c[0] ? ' on' : '') + (c[3] && n ? ' red' : '') + '" data-k="' + c[0] + '" aria-pressed="' + (grvFilter === c[0]) + '" title="' + esc(c[2]) + '"><b>' + n + '</b><span>' + c[1] + '</span></button>';
-    }).join('');
-    chips.querySelectorAll('.req-card').forEach(function (b) { b.addEventListener('click', function () { grvFilter = b.dataset.k; renderGrievances(); }); });
-    var stop = document.getElementById('grv-stop');
-    stop.hidden = !grvWatch.stopped;
-    stop.textContent = grvWatch.stopped ? 'New mails are not being read' + (grvWatch.ok_at ? ' since ' + fmtWhen(grvWatch.ok_at) : '') + '. Please check the support@bullet.co.in mailbox directly and tell the admin.' : '';
-    // One Google sign-in by an admin starts (or restarts) the mailbox
-    document.getElementById('grv-link-box').hidden = !!grvErr || !((window.TM_getSession() || {}).role === 'admin') || (grvWatch.on && !grvWatch.stopped);
-    if (grvErr) { body.innerHTML = '<tr><td colspan="6" class="muted">' + esc(grvErr) + '</td></tr>'; return; }
-    if (!grievances.length) { body.innerHTML = '<tr><td colspan="6" class="muted">No grievance mails yet.</td></tr>'; return; }
-    if (grvFilter !== 'all' && !grievances.some(function (g) { return grvGroup(g) === grvFilter; })) { body.innerHTML = '<tr><td colspan="6" class="muted">Nothing here now.</td></tr>'; return; }
-    // need us first, then still open, closed last (quieter); newest first inside each
-    var rank = function (g) { var st = grvState(g); return st.k === 'esc' ? -1 : st.us ? 0 : st.k === 'closed' ? 2 : 1; };
-    var rows = grievances.filter(function (g) { return grvFilter === 'all' || grvGroup(g) === grvFilter; }).sort(function (a, b) {
-      return rank(a) - rank(b) || String(b.received_at || '').localeCompare(String(a.received_at || ''));
-    });
-    body.innerHTML = rows.map(function (g) {
-      var st = grvState(g);
-      return '<tr class="case-row' + (st.us ? ' urg' : st.k === 'closed' ? ' grv-quiet' : '') + '" data-g="' + esc(g.ticket_no) + '">' +
-        '<td class="mono">' + (g.thread_id ? '' : '#') + esc(g.ticket_no) + (g.request_id || g.claim_ids ? '<div class="sub mono">' + esc(g.request_id || g.claim_ids) + '</div>' : '') + '</td>' +
-        '<td class="name-cell" title="' + esc(g.customer || '') + '">' + esc(g.customer || '\u2014') + '</td>' +
-        '<td class="prod-cell" title="' + esc(g.subject || '') + '">' + esc(g.subject || '\u2014') + '</td>' +
-        '<td>' + esc(fmtWhen(g.received_at)) + '</td>' +
-        '<td><span class="badge ' + st.cls + '">' + esc(st.label) + '</span></td>' +
-        '<td>' + grvDeadline(g) + '</td></tr>';
-    }).join('');
-    body.querySelectorAll('tr[data-g]').forEach(function (tr) {
-      tr.addEventListener('click', function () { openGrievance(tr.dataset.g); });
-    });
-  }
-
-  // Popup (29-Dec-2026): every mail in and out, reply goes from grievance@ and moves the row to Replied
-  var openGrvId = null, grvDraft = {}, grvFound = {}, grvMailsOf = {};
-  function grvMailsHtml(id, g) {
-    var list = grvMailsOf[id];
-    return list ? list.map(function (m) {
-      return '<div class="grv-mail' + (m.dir === 'out' ? ' ours' : '') + '"><div class="who"><b>' + esc(m.dir === 'out' ? 'Our reply' : m.name || g.customer) + '</b> \u00b7 ' + (m.dir === 'out' && m.by ? esc(m.by === 'auto' ? 'sent by itself' : m.by) + ' \u00b7 ' : '') + esc(fmtWhen(m.at)) + '</div>' +
-        '<div class="qry-text' + (m.dir === 'out' ? ' ours' : '') + '">' + esc(m.text || '(no text)') + '</div>' +
-        ((m.files || []).length ? '<div class="grv-files">' + m.files.map(function (f, i) { return '<button type="button" data-mail="' + esc(m.id) + '" data-n="' + i + '">\uD83D\uDCCE ' + esc(f.name) + '</button>'; }).join('') + '</div>' : '') + '</div>';
-    }).join('') : '';
-  }
-  // Attachments need the login, so they are fetched and then opened (photo, video, PDF) or downloaded (the rest)
-  async function grvOpenFile(btn, name, err) {
-    var w = null, s = window.TM_getSession(), safe = /\.(jpe?g|png|webp|gif|heic|mp4|mov|webm|3gp|pdf)$/i.test(name);
-    if (safe) w = window.open('', '_blank');
-    err(''); btn.disabled = true;
-    try {
-      var r = await fetch(window.TM_WORKER + '?action=ccGrievanceFile&mail=' + encodeURIComponent(btn.dataset.mail) + '&n=' + btn.dataset.n, { headers: s && s.token ? { 'X-Tomahawk-Session': s.token } : {} });
-      if (!r.ok) throw new Error('The file could not be loaded.');
-      var blob = await r.blob(), url = URL.createObjectURL(blob);
-      if (w && !/octet-stream/.test(blob.type)) w.location = url;
-      else { if (w) w.close(); var a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
-      setTimeout(function () { URL.revokeObjectURL(url); }, 600000);
-    } catch (e) { if (w) w.close(); err(e.message); }
-    btn.disabled = false;
-  }
-  function closeGrievance() { document.getElementById('grv-modal').hidden = true; openGrvId = null; }
-  function openGrievance(id) {
-    var g = grievances.filter(function (y) { return String(y.ticket_no) === String(id); })[0];
-    if (!g) return;
-    if (openGrvId !== id) perfOpened(id);
-    openGrvId = id;
-    var st = grvState(g), can = canEditOrder(), old = !g.thread_id, claim = g.request_id || (old ? String(g.claim_ids || '').split(/[ ,]+/)[0] : ''), isQry = /^QRY-/.test(claim);
-    function cell(k, v) { return '<div><div class="cm-k">' + k + '</div>' + (v || '\u2014') + '</div>'; }
-    document.getElementById('grv-title').innerHTML = esc(g.subject || 'No subject') + ' <span class="badge ' + st.cls + '">' + esc(st.label) + '</span>';
-    document.getElementById('grv-sub').textContent = (old ? '#' : '') + g.ticket_no + ' \u00b7 received ' + fmtWhen(g.received_at);
-    var late = /late|past/.test(grvDeadline(g));
-    var link = '<div class="grv-req"><label>Request ID, if the customer has one<input class="sb-input" id="grv-rid" maxlength="20" autocomplete="off" placeholder="WRN-261229-01"></label><div><button type="button" class="case-act" id="grv-connect">Connect</button></div></div>';
-    var make = '<div class="grv-req"><label>Mobile number<input class="sb-input" id="grv-mob" inputmode="numeric" maxlength="14" autocomplete="off" value="' + esc(g.phone || '') + '"></label>' +
-      '<label>Order ID (if known)<input class="sb-input" id="grv-ord" maxlength="40" autocomplete="off" value="' + esc(g.order_ref || '') + '"></label>' +
-      '<label>Topic<select class="sb-input" id="grv-topic">' + ['Complaint', 'Refund or payment', 'GST invoice', 'Product question', 'Bulk order', 'Other'].map(function (t) { return '<option>' + t + '</option>'; }).join('') + '</select></label>' +
-      '<div><button type="button" class="case-act primary" id="grv-make">Make request</button></div></div>';
-    document.getElementById('grv-view').innerHTML =
-      '<div class="cm-grid">' + cell('Customer', esc(g.customer)) + cell('Mobile', esc(g.phone)) + cell('Email', esc(g.email)) +
-        cell('Request', claim ? '<button type="button" class="case-act" id="grv-claim">' + esc(claim) + '</button>' + (g.request_state ? '<div class="sub">' + esc(g.request_state) + '</div>' : '') : '') + '</div>' +
-      (st.k === 'esc' ? '<div class="grv-due late">ESCALATION: the customer wrote after request ' + esc(claim) + ' was closed. Check what happened. Then reopen the request, or write below what you found.</div>' : '') +
-      (st.k === 'closed' ? '' : st.k === 'asked' ? '<div class="grv-due ok">We asked for the Order ID and Request ID ' + esc(fmtWhen(g.asked_at)) + '. No answer in 24 hours: it comes back to you.</div>' : '<div class="grv-due ' + (late ? 'late' : st.us ? '' : 'ok') + '">' + grvDeadline(g).replace(/<[^>]+>/g, '') + (grvTs(g.last_out_at) >= grvTs(g.last_in_at) ? ' \u00b7 we have replied' : ' \u00b7 customer is waiting for our reply') + '</div>') +
-      (old ? '<div class="cm-sec"><span class="cm-sec-title">Mails</span></div><div class="qry-text">This one came through Zoho Desk. ' + (st.k === 'closed' ? 'Its mails are there.' : 'Read it and reply there.') + '</div>' +
-          (/^https:\/\/desk\.zoho\.in\//.test(g.desk_url || '') ? '<div class="cm-acts"><a class="case-act" href="' + esc(g.desk_url) + '" target="_blank" rel="noopener">Open in Zoho Desk</a></div>' : '')
-        : (!can || st.k === 'closed' ? '' : claim ? '<div class="cm-acts"><button type="button" class="case-act" id="grv-change">Connect another request</button></div><div id="grv-link" hidden>' + link + '</div>'
-            : '<div class="cm-sec"><span class="cm-sec-title">Request</span><span class="cm-muted">' + (g.order_ref ? 'Order ' + esc(g.order_ref) + ' is in the mail, but it has no request yet.' : 'No request found for this customer.') + ' When the request is closed, this grievance closes too</span></div>' + make + link) +
-          '<div class="cm-sec"><span class="cm-sec-title">Mails</span></div><div class="grv-talk" id="grv-talk">' + (grvMailsHtml(id, g) || '<span class="sk-block" style="width:100%;height:90px"></span>') + '</div>' +
-          (/^https:\/\/desk\.zoho\.in\//.test(g.desk_url || '') ? '<div class="cm-acts"><a class="case-act" href="' + esc(g.desk_url) + '" target="_blank" rel="noopener">See our older replies in Zoho Desk</a></div>' : '') +
-          (g.close_note ? '<div class="cm-sec"><span class="cm-sec-title">Closed</span><span class="cm-muted">' + esc(g.closed_by) + ' \u00b7 ' + esc(fmtWhen(g.closed_at)) + '</span></div><div class="qry-text">' + esc(g.close_note) + '</div>' : '') +
-          (!can ? '' : st.k === 'closed' ? '<div class="cm-acts"><button type="button" class="case-act" id="grv-reopen">Reopen</button></div>'
-            : '<div class="cm-sec"><label class="cm-sec-title" for="grv-reply">Your reply</label><span class="cm-muted">Goes from grievance@tomahawk.tools. Greeting and signature are added by themselves</span></div>' +
-              '<textarea class="sb-input" id="grv-reply" rows="6" maxlength="5000" placeholder="Type the reply for the customer"></textarea>' +
-              '<div class="cm-acts"><button type="button" class="case-act primary" id="grv-send">Send reply</button>' + (st.k === 'esc' ? '' : '<button type="button" class="case-act" id="grv-shut">Not a grievance</button>') + '</div>' +
-              (st.k !== 'esc' ? '' : '<div class="cm-sec"><label class="cm-sec-title" for="grv-found">What was found</label><span class="cm-muted">For our team only. The customer gets no email</span></div>' +
-                '<textarea class="sb-input" id="grv-found" rows="3" maxlength="300" placeholder="What went wrong and how it was solved"></textarea>' +
-                '<div class="cm-acts"><button type="button" class="case-act" id="grv-shut">Mark as solved</button>' + (/^Closed/.test(g.request_state || '') || isQry ? '<button type="button" class="case-act primary" id="grv-rereq">Reopen request</button>' : '<button type="button" class="case-act primary" id="grv-goreq">Open request</button>') + '</div>'))) +
-      '<div class="qry-err" id="grv-err" role="alert"></div>';
-    document.getElementById('grv-modal').hidden = false;
-
-    function err(m) { var e = document.getElementById('grv-err'); if (e && openGrvId === id) e.textContent = m || ''; }
-    async function act(btn, action, data) {
-      err(''); btn.disabled = true;
-      try {
-        var r = await post(action, Object.assign({ id: id }, data));
-        if (!r || !r.ok) throw new Error((r && r.error) || 'Something went wrong. Please try again.');
-        if (action === 'ccGrievanceMakeRequest') await loadQueries();
-        if (action === 'ccGrievanceClose') delete grvFound[id];
-        if (action === 'ccGrievanceReply') { delete grvDraft[id]; delete grvMailsOf[id]; }
-        await loadGrievances(); renderTiles(); if (tileFilter === 'grievance') renderGrievances();
-        if (openGrvId === id) openGrievance(id);
-      } catch (e) { btn.disabled = false; err(e.message); }
-    }
-    var box = document.getElementById('grv-reply'), send = document.getElementById('grv-send'), shut = document.getElementById('grv-shut'),
-      re = document.getElementById('grv-reopen'), cl = document.getElementById('grv-claim');
-    if (box) { box.value = grvDraft[id] || ''; box.addEventListener('input', function () { grvDraft[id] = box.value; err(''); }); }
-    if (send) send.addEventListener('click', function () {
-      var t = box.value.trim();
-      if (t.length < 5) { err('Type the reply first.'); box.focus(); return; }
-      if (confirm('Send this reply to ' + g.email + '?')) act(send, 'ccGrievanceReply', { text: t });
-    });
-    if (shut) shut.addEventListener('click', function () {
-      if (box && box.value.trim()) { err('You typed a reply but did not send it. Send it or clear it first.'); return; }
-      if (found) {
-        if (found.value.trim().length < 10) { err('Write what was found and how it was solved.'); found.focus(); return; }
-        act(shut, 'ccGrievanceClose', { note: found.value.trim() }); return;
-      }
-      var n = prompt('Why is it not a grievance? (The customer gets no email)');
-      if (n === null) return;
-      if (n.trim().length < 3) { err('Write why it is not a grievance.'); return; }
-      act(shut, 'ccGrievanceClose', { note: 'Not a grievance: ' + n.trim(), not_grievance: true });
-    });
-    var found = document.getElementById('grv-found'), chg = document.getElementById('grv-change'), con = document.getElementById('grv-connect'),
-      mk = document.getElementById('grv-make'), rr = document.getElementById('grv-rereq'), go = document.getElementById('grv-goreq');
-    if (found) { found.value = grvFound[id] || ''; found.addEventListener('input', function () { grvFound[id] = found.value; err(''); }); }
-    if (chg) chg.addEventListener('click', function () { var l = document.getElementById('grv-link'); l.hidden = !l.hidden; if (!l.hidden) document.getElementById('grv-rid').focus(); });
-    if (con) con.addEventListener('click', function () {
-      var v = document.getElementById('grv-rid').value.trim().toUpperCase();
-      if (!v) { err('Type the request ID first.'); return; }
-      act(con, 'ccGrievanceConnect', { request_id: v });
-    });
-    if (mk) mk.addEventListener('click', function () {
-      var ph = document.getElementById('grv-mob').value.replace(/\D/g, '').slice(-10);
-      if (!/^[6-9]\d{9}$/.test(ph)) { err('Type the customer\u2019s 10-digit mobile number.'); document.getElementById('grv-mob').focus(); return; }
-      act(mk, 'ccGrievanceMakeRequest', { phone: ph, order_id: document.getElementById('grv-ord').value.trim(), topic: document.getElementById('grv-topic').value });
-    });
-    if (rr) rr.addEventListener('click', async function () {
-      if (!confirm('Reopen request ' + claim + '? This grievance will close together with it.')) return;
-      err(''); rr.disabled = true;
-      try {
-        var res = isQry ? await post('qryReopen', { query_id: claim }) : await post('ccClaimAction', { claim_id: claim, kind: 'reopen', message: 'Reopened for grievance ' + id });
-        if (!res || !res.ok) throw new Error((res && res.error) || 'The request could not be reopened.');
-        await (isQry ? loadQueries() : loadRequests());
-        await act(rr, 'ccGrievanceConnect', { request_id: claim });   // reads the request again: no longer an escalation
-      } catch (e) { rr.disabled = false; err(e.message); }
-    });
-    if (re) re.addEventListener('click', function () { act(re, 'ccGrievanceReopen', {}); });
-    function wireFiles() {
-      document.querySelectorAll('#grv-talk button[data-mail]').forEach(function (b) { b.addEventListener('click', function () { grvOpenFile(b, b.textContent.replace(/^\S+\s/, ''), err); }); });
-    }
-    if (!old) {
-      wireFiles();
-      api('ccGrievanceMails&id=' + encodeURIComponent(id)).then(function (r) {
-        if (!r || !r.ok) throw new Error((r && r.error) || 'The mails could not be loaded.');
-        grvMailsOf[id] = r.mails;
-        if (openGrvId === id) { document.getElementById('grv-talk').innerHTML = grvMailsHtml(id, g); wireFiles(); }
-      }).catch(function (e) { if (openGrvId === id) { if (!grvMailsOf[id]) document.getElementById('grv-talk').innerHTML = ''; err(e.message || 'The mails could not be loaded.'); } });
-    }
-    if (go) go.addEventListener('click', function () { cl.click(); });
-    if (cl) cl.addEventListener('click', function () {
-      if (isQry) {
-        if (!queries.some(function (x) { return x.query_id === claim; })) { err('Request ' + claim + ' is not in the list. Refresh the page.'); return; }
-        closeGrievance(); openQuery(claim); return;
-      }
-      if (!requests.some(function (x) { return x.claim_id === claim; })) { err('Request ' + claim + ' is not in the last 90 days. Use the search box on top.'); return; }
-      closeGrievance(); openRequest(claim);
-    });
-  }
-  document.getElementById('grv-close').addEventListener('click', closeGrievance);
-  document.getElementById('grv-top').addEventListener('click', function () {
-    tileFilter = 'grievance'; page = 1; renderTiles(); showView('grievance'); renderGrievances();
-    document.getElementById('grv-panel').scrollIntoView({ block: 'nearest' });
-  });
-  document.getElementById('grv-mailbox').addEventListener('click', async function () {
-    var btn = this, note = document.getElementById('grv-link-err');
-    btn.disabled = true;
-    try {
-      var r = await post('ccGrievanceMailbox', {});
-      if (!r || !r.ok || !/^https:\/\/accounts\.google\.com\//.test(r.url || '')) throw new Error((r && r.error) || 'Could not start. Please try again.');
-      window.location.href = r.url;
-    } catch (e) { btn.disabled = false; note.textContent = e.message; }
-  });
 
   var queries = [], qryFilter = 'open', qryPage = 1, openQryId = null, qryDraft = {}, qryLoadErr = '';
   var QRY_STATUS = { open: ['Open', 'b-amber'], replied: ['Replied', 'b-green'], closed: ['Closed', 'b-gray'] };
@@ -9194,7 +8897,6 @@ window.TMSku = (function () {
     cases = buildCases(ordersRaw);
     if (!tileChosen) { tileFilter = 'verify'; tileChosen = true; }
     renderTiles();
-    if (tileFilter === 'grievance') { showView('grievance'); renderGrievances(); } else
     if (tileFilter === 'requests') { showView('requests'); renderRequests(); } else if (tileFilter === 'queries') { showView('queries'); renderQueries(); } else { showView('cases'); renderTable(); }
   }
   async function load(force) {
@@ -9226,8 +8928,7 @@ window.TMSku = (function () {
         tileChosen = true;
       }
       renderTiles();
-      if (tileFilter === 'grievance') { showView('grievance'); renderGrievances(); } else
-      if (tileFilter === 'requests') { showView('requests'); renderRequests(); } else if (tileFilter === 'queries') { showView('queries'); renderQueries(); } else { showView('cases'); renderTable(); }
+        if (tileFilter === 'requests') { showView('requests'); renderRequests(); } else if (tileFilter === 'queries') { showView('queries'); renderQueries(); } else { showView('cases'); renderTable(); }
       // Link from the team WhatsApp post (SK 23 Dec): ?req=<Request ID> opens that request once
       if (!window.ccReqLinkDone) {
         window.ccReqLinkDone = true;
@@ -9236,6 +8937,10 @@ window.TMSku = (function () {
           var wr = requests.filter(function (x) { return x.claim_id === want || x.prev_claim_id === want; })[0];
           var wc = isBooked(wr) && reqCase(wr);
           if (wc) openCase(wc); else openRequest(wr.claim_id);
+        } else if (want && queries.some(function (x) { return x.query_id === want; })) {   // from the Grievances page
+          tileFilter = 'queries'; renderTiles(); showView('queries'); renderQueries(); openQuery(want);
+        } else if (want) {
+          var gs = document.getElementById('gs-q'); gs.value = want; gs.focus(); gs.dispatchEvent(new Event('input', { bubbles: true }));
         }
       }
     } catch (e) {
@@ -9264,7 +8969,7 @@ window.TMSku = (function () {
     document.querySelectorAll('.cc-upd').forEach(function (el) { el.textContent = txt; });
   }
   function ccUserBusy() {
-    if (['case-modal', 'esc-modal', 'rs-modal', 'qry-modal', 'grv-modal'].some(function (id) { var m = document.getElementById(id); return m && !m.hidden; })) return true;
+    if (['case-modal', 'esc-modal', 'rs-modal', 'qry-modal'].some(function (id) { var m = document.getElementById(id); return m && !m.hidden; })) return true;
     if (document.querySelector('.rq-lb:not([hidden])')) return true;          // photo viewer
     var a = document.activeElement;                                          // typing in a form (search boxes are fine)
     return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && ['q', 'req-q', 'qry-q', 'gs-q'].indexOf(a.id) === -1);
@@ -9284,7 +8989,7 @@ window.TMSku = (function () {
   }
   setInterval(ccTick, CC_CHECK_MS);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) ccTick(); });   // back on the tab → check now
-  ['case-modal', 'esc-modal', 'rs-modal', 'qry-modal', 'grv-modal'].forEach(function (id) {   // popup just closed → catch up now
+  ['case-modal', 'esc-modal', 'rs-modal', 'qry-modal'].forEach(function (id) {   // popup just closed → catch up now
     var m = document.getElementById(id); if (!m) return;
     new MutationObserver(function () { if (m.hidden) setTimeout(ccTick, 300); }).observe(m, { attributes: true, attributeFilter: ['hidden'] });
   });
