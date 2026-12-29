@@ -1250,6 +1250,7 @@ body.cc-fit .an-tbl.case-table td { padding-top: 4px; padding-bottom: 4px; verti
 .ap-card span { font-size: 12.5px; color: var(--text2); }
 .ap-card:hover { border-color: var(--hero); }
 .ap-card.on { border-color: var(--hero); background: var(--hero-soft); }
+.ap-card:focus { outline: none; } .ap-card:focus-visible { outline: 2px solid var(--hero); outline-offset: 2px; }
 /* Pagination footer — same as the Dashboard */
 .pager { display: none; align-items: center; justify-content: center; gap: 1rem; padding: 12px 0 0; border-top: 1px solid var(--border); margin-top: 4px; }
 .pager-btn { padding: 5px 10px; font-size: 11px; font-weight: 700; border-radius: 10px; background: transparent; color: var(--text); border: 1px solid var(--border); cursor: pointer; font-family: inherit; }
@@ -1469,11 +1470,14 @@ body.cc-fit #grv-panel .case-table td { padding-top: 9px; padding-bottom: 9px; v
       if (r && r.ok) { grievances = r.rows || []; grvWatch = r.watch || {}; grvErr = ''; loaded = true; firstView(); } else grvErr = (r && r.error) || 'Could not load grievances.';
     } catch (e) { grvErr = 'Could not load grievances. Check the internet and refresh.'; }
   }
-  // Opens on New; when New is empty, on Escalation. A card the person pressed stays
-  var picked = false;
+  // Opens on the first card that is not empty, in the order of the cards; all four empty = New.
+  // A card the person pressed stays, until its last grievance is gone
+  var picked = false, had = false;
   function firstView() {
-    if (picked) return;
-    var has = function (v) { return grievances.some(function (g) { return inView(g, v); }); }, v = !has('new') && has('esc') ? 'esc' : 'new';
+    var has = function (v) { return grievances.some(function (g) { return inView(g, v); }); };
+    if (picked && (has(view) || !had)) { had = has(view); return; }
+    var v = ['new', 'esc', 'auto', 'process'].filter(has)[0] || 'new';
+    picked = false;
     if (v !== view) { view = v; page = 1; }
   }
   function grvTs(v) { if (!v) return null; var t = Date.parse(String(v).replace(' ', 'T') + 'Z'); return isNaN(t) ? null : t; }   // Desk times are UTC
@@ -1821,7 +1825,7 @@ body.cc-fit #grv-panel .case-table td { padding-top: 9px; padding-bottom: 9px; v
   });
 
   // Cards, search, pages
-  document.querySelectorAll('.ap-card').forEach(function (c) { c.addEventListener('click', function () { picked = true; view = c.dataset.v; page = 1; document.getElementById('gr-q').value = ''; renderGrievances(); }); });
+  document.querySelectorAll('.ap-card').forEach(function (c) { c.addEventListener('click', function () { picked = true; view = c.dataset.v; page = 1; had = grievances.some(function (g) { return inView(g, view); }); document.getElementById('gr-q').value = ''; renderGrievances(); }); });
   document.getElementById('gr-q').addEventListener('input', function () { page = 1; renderGrievances(); });
   document.getElementById('pager-prev').addEventListener('click', function () { page--; renderGrievances(); });
   document.getElementById('pager-next').addEventListener('click', function () { page++; renderGrievances(); });
