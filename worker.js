@@ -2013,6 +2013,7 @@ const ACTION_TIERS = {
   ccCaseSummary: 'viewer_read',   // case popup: AI summary (status, who handled it, resolution) — same data the viewer can already open; AI runs capped like AI READ
   ccCaseInterpret: 'viewer_read', // Customer Care popups: AI READ of the customer's words (23-Dec-2026) — same data the viewer can already open; AI runs are capped (cache + 2-min ↻ gap + daily cap)
   ccClaimAction: 'manager_up',
+  ccFixChoice: 'manager_up',   // Customer Care: approve with choices (spare part / must come back) + approval mail (30-Dec-2026)
   ccPaymentInfo: 'manager_up', ccPaymentCreate: 'manager_up', ccPaymentVoid: 'manager_up', ccPaymentGet: 'viewer_read', ccPaymentFinal: 'manager_up', ccPaymentSkipRepair: 'manager_up', ccPaymentWaive: 'manager_up', ccCouponGet: 'viewer_read', ccCouponSend: 'manager_up', ccCouponCancel: 'manager_up',
   ccVersion: 'viewer_read', // Customer Care Dashboard: tiny "anything changed?" check (every 15 s) // Repair payments (Zoho Books)
   ccLogisticsQuote: 'manager_up', // Out-of-warranty pickup + delivery quote (Delhivery + Ekart rates, Amazon dimensions)
@@ -2341,7 +2342,7 @@ const ACTION_TIERS = {
 
 // Actions that need a valid session + role even when enforce_auth = '0'.
 // Only add actions whose frontend already sends X-Tomahawk-Session.
-const ALWAYS_GATED = new Set(['fbrLoad', 'fbrGet', 'fbrArrive', 'fbrReceive', 'fbrClose', 'fbrReopen', 'fbrTask', 'fbrPutaway', 'fbrPoPlan', 'fbrPoCreate', 'fbrPoCancel', 'fbrSkuSet', 'fbrExtraOk', 'fbrApprove', 'fbrPhotoAdd', 'fbrPhotoDel', 'ccDeliveredDate', 'mailBotList', 'mailBotZohoOpen', 'mailBotThread', 'mailBotRefine', 'mailBotRedraft', 'mailBotLearn', 'mailBotLessons', 'mailBotLessonDelete', 'mailBotRate', 'mailBotTest', 'mailBotSend', 'mailBotTemplates', 'ccNotesList', 'ccNoteAdd', 'ccCallTry', 'ccCallStart', 'ccCallList', 'ccApprovalPending', 'ccApprovalCreate', 'ccApprovalList', 'ccApprovalGet', 'ccApprovalDraftGet', 'ccApprovalDraftSave', 'ccApprovalDraftDelete', 'ccResolutionGet', 'ccResolutionSave', 'ccRemarkDraft', 'ccSlipPrints', 'ccSlipPrinted', 'otherCourierCreate', 'otherCourierUpdate', 'ccDrnToWrn', 'ccClaimsList', 'ccClaimGet', 'ccClaimFiles', 'ccCaseInterpret', 'ccCaseSummary', 'ccInvoiceRead', 'ccClaimAction', 'ccInvoiceRequest', 'ccMediaRequest', 'ccCloseRequest', 'ccAnalyticsData',
+const ALWAYS_GATED = new Set(['fbrLoad', 'fbrGet', 'fbrArrive', 'fbrReceive', 'fbrClose', 'fbrReopen', 'fbrTask', 'fbrPutaway', 'fbrPoPlan', 'fbrPoCreate', 'fbrPoCancel', 'fbrSkuSet', 'fbrExtraOk', 'fbrApprove', 'fbrPhotoAdd', 'fbrPhotoDel', 'ccDeliveredDate', 'mailBotList', 'mailBotZohoOpen', 'mailBotThread', 'mailBotRefine', 'mailBotRedraft', 'mailBotLearn', 'mailBotLessons', 'mailBotLessonDelete', 'mailBotRate', 'mailBotTest', 'mailBotSend', 'mailBotTemplates', 'ccNotesList', 'ccNoteAdd', 'ccCallTry', 'ccCallStart', 'ccCallList', 'ccApprovalPending', 'ccApprovalCreate', 'ccApprovalList', 'ccApprovalGet', 'ccApprovalDraftGet', 'ccApprovalDraftSave', 'ccApprovalDraftDelete', 'ccResolutionGet', 'ccResolutionSave', 'ccRemarkDraft', 'ccSlipPrints', 'ccSlipPrinted', 'otherCourierCreate', 'otherCourierUpdate', 'ccDrnToWrn', 'ccClaimsList', 'ccClaimGet', 'ccClaimFiles', 'ccCaseInterpret', 'ccCaseSummary', 'ccInvoiceRead', 'ccClaimAction', 'ccFixChoice', 'ccInvoiceRequest', 'ccMediaRequest', 'ccCloseRequest', 'ccAnalyticsData',
   'ccPaymentInfo', 'ccPaymentCreate', 'ccPaymentGet', 'ccPaymentVoid', 'ccPaymentFinal', 'ccPaymentSkipRepair', 'ccPaymentWaive', 'ccCouponGet', 'ccCouponSend', 'ccCouponCancel', 'ccLogisticsQuote', 'ccVersion',
   'shopShipList', 'shopShipRefresh', 'shopShipReceived', 'amzClaimList', 'amzClaimSet',
   'dsProducts', 'dsList', 'dsCreate', 'dsCancel', 'dsHandover',
@@ -5028,6 +5029,13 @@ const portalWorker = {
         const user = authResult.user || (await resolveSession(request, env.DB));
         if (!user) return json({ ok: false, error: 'Please log in again' }, 401);
         const r = await srAction(env, user, body || {});
+        return json(r, r.ok ? 200 : 400);
+      }
+      // ── Approve with choices (30-Dec-2026) — see srFixChoice ──
+      if (request.method === 'POST' && act === 'ccFixChoice') {
+        const user = authResult.user || (await resolveSession(request, env.DB));
+        if (!user) return json({ ok: false, error: 'Please log in again' }, 401);
+        const r = await srFixChoice(env, user, body || {});
         return json(r, r.ok ? 200 : 400);
       }
       // ── Invoice re-upload (29-Oct-2026) — see srInvoiceRequest / srInvoiceUpload ──
@@ -11876,6 +11884,127 @@ async function srAction(env, user, b) {
   return { ok: true, emailed };
 }
 
+// ══ APPROVE WITH CHOICES (30-Dec-2026, SK approved the design) ════════════
+// Two staff buttons on an under-warranty request:
+//   mode 'part'   → "Approve: spare part can fix it" (part name + "sits inside the machine" tick)
+//   mode 'return' → "Approve: product must come back"
+// The customer gets ONE approval mail, in the same thread as "We've received your request"
+// (In-Reply-To / References = that mail's fixed Message-ID), with tap-to-choose boxes that open
+// WhatsApp with "<CLAIM>: <choice>". BCC shikhar@ (SK's rule for free-replacement mails).
+// Once per request per mode: a tm_settings row is the lock (taken before the send, freed if the
+// send fails) and Resend's Idempotency-Key catches a retry of the same send. Saved as a
+// 'fix_choice' event; the request's status is not changed.
+const SR_FIX_WA = '918928949415';
+const SR_FIX_BCC = 'shikhar@bullet.co.in';
+async function srFixChoice(env, user, b) {
+  await ensureServiceRequestCols(env.DB);
+  const claimId = String(b.claim_id || '').trim();
+  const mode = String(b.mode || '');
+  if (!claimId || !['part', 'return'].includes(mode)) return { ok: false, error: 'claim_id and mode (part / return) are required' };
+  const part = String(b.part || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  const inside = mode === 'part' && b.inside === true;
+  if (mode === 'part' && !part) return { ok: false, error: 'Write which spare part first' };
+  const row = await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ? OR prev_claim_id = ?').bind(claimId, claimId).first();
+  if (!row) return { ok: false, error: 'No such request' };
+  if (/^(TEST-)?NV-/.test(row.claim_id)) return { ok: false, error: 'Verify the order first (Verify order tab)' };
+  if (SR_FINAL.includes(row.status)) return { ok: false, error: 'This request is closed' };
+  if (row.warranty_status !== 'Under warranty') return { ok: false, error: 'Only for requests under warranty' };
+  if (row.case_id) return { ok: false, error: 'This request already has a case (' + row.case_id + ')' };
+  if (!row.email || !validEmail(String(row.email).trim())) return { ok: false, error: 'The request has no valid customer email' };
+  const by = (user && user.username) || 'unknown';
+  const lockKey = 'fixmail:' + row.claim_id + ':' + mode;
+  const lock = await env.DB.prepare('INSERT OR IGNORE INTO tm_settings (key, value) VALUES (?, ?)')
+    .bind(lockKey, JSON.stringify({ at: new Date().toISOString(), by })).run();
+  if (!lock.meta || !lock.meta.changes) {
+    const was = await env.DB.prepare('SELECT value FROM tm_settings WHERE key = ?').bind(lockKey).first();
+    let w = {}; try { w = JSON.parse((was && was.value) || '{}'); } catch (e) { /* old row */ }
+    return { ok: false, error: 'This approval mail was already sent' + (w.at ? ' (' + fmtDateIN(w.at) + (w.by ? ', by ' + w.by : '') + ')' : '') + '. It goes only once.' };
+  }
+  const mail = srFixChoiceEmail(row, { mode, part, inside });
+  const ref = srThreadMsgId(row.prev_claim_id || row.claim_id);   // the id the "received" mail went out with
+  try {
+    await sendNoReplyEmail(env, { to: String(row.email).trim(), subject: mail.subject, text: mail.text, html: mail.html,
+      bcc: SR_FIX_BCC, headers: { 'In-Reply-To': ref, References: ref }, idempotencyKey: lockKey });
+  } catch (e) {
+    await env.DB.prepare('DELETE FROM tm_settings WHERE key = ?').bind(lockKey).run().catch(() => {});
+    console.error('approval mail failed', row.claim_id, e.message);
+    return { ok: false, error: 'The approval mail was not sent: ' + e.message };
+  }
+  const what = mode === 'part' ? 'Approved: spare part can fix it (' + part + (inside ? ', sits inside the machine' : '') + ')' : 'Approved: product must come back';
+  const msg = String(b.message || '').trim().slice(0, 500);
+  try {
+    await srAddEvent(env.DB, row.claim_id, { by, kind: 'fix_choice', mode, part: part || null, inside, emailed: true,
+      note: what + ' · approval mail sent with the choices' + (msg ? ' — ' + msg : '') }, {});
+  } catch (e) {   // the mail is out and the lock stays, so it can't go twice; only the history line is missing
+    console.error('approval mail sent but history not saved', row.claim_id, e.message);
+    return { ok: true, emailed: true, warning: 'Mail sent, but the history line was not saved: ' + e.message };
+  }
+  return { ok: true, emailed: true };
+}
+function srFixChoiceEmail(row, ch) {
+  const e = x => String(x == null ? '' : x).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const claim = row.claim_id, first = srFirstName(row), part = ch.part || '';
+  const wa = t => 'https://wa.me/' + SR_FIX_WA + '?text=' + encodeURIComponent(claim + ': ' + t);
+  const track = SR_TRACK_URL + '?id=' + encodeURIComponent(claim);
+  const info = [['Approval number', 'रिक्वेस्ट नंबर', claim], ['Product', 'प्रोडक्ट', row.product || '-'],
+    ['Warranty', 'वारंटी', row.warranty_until ? 'Under warranty until ' + fmtDateIN(row.warranty_until) : 'Under warranty']];
+  const kv = (k, v) => "<tr><td style='padding:8px 0;color:#6E6E68;font-size:14px;width:45%'>" + k +
+    "</td><td style='padding:8px 0;font-weight:bold;font-size:15px'>" + e(v) + '</td></tr>';
+  const box = hi => "<table role='presentation' width='100%' style='border-collapse:collapse;background:#F7F6F2;border-radius:10px;margin:18px 0'>" +
+    "<tr><td style='padding:6px 18px'><table width='100%' style='border-collapse:collapse'>" +
+    info.map(x => kv(hi ? x[1] : x[0], x[2])).join('') + '</table></td></tr></table>';
+  const choice = (href, title, sub, primary) => "<table role='presentation' width='100%' style='border-collapse:collapse;margin:0 0 10px'><tr>" +
+    "<td style='background:" + (primary ? '#F7A600' : '#FFFFFF') + ";border:1.5px solid #F7A600;border-radius:10px;padding:14px 18px'>" +
+    "<a href='" + e(href) + "' style='text-decoration:none;color:#111;display:block'>" +
+    "<span style='font-size:16px;font-weight:bold'>" + title + '</span><br>' +
+    "<span style='font-size:14px;color:#3D3D3A'>" + sub + '</span></a></td></tr></table>';
+  const trackBtn = t => "<table role='presentation' width='100%' style='border-collapse:collapse;margin:18px 0 0'><tr><td align='center' style='background:#F7A600;border-radius:10px'>" +
+    "<a href='" + e(track) + "' style='display:block;padding:16px 18px;color:#111;font-size:17px;font-weight:bold;text-decoration:none'>" + t + '</a></td></tr></table>';
+  const H1 = t => "<p style='margin:0 0 6px;font-size:19px;font-weight:bold'>" + t + '</p>';
+  const P = (t, m) => "<p style='margin:" + (m || '0 0 14px') + "'>" + t + '</p>';
+  const isPart = ch.mode === 'part';
+  const T = {   // choice → [WhatsApp text, EN title, EN line, HI title, HI line]
+    part: ['Send me the free spare part', '🔧 Send me the free spare part',
+      ch.inside ? '⚡ Fastest: 2–5 days. The ' + e(part) + " sits inside the machine, so any local electrician or tool-repair shop can fit it. If it doesn't fix it, we take the machine in free."
+        : "⚡ Fastest: 2–5 days. If it doesn't fix it, we take the machine in free.",
+      '🔧 मुफ़्त स्पेयर पार्ट भेजें',
+      ch.inside ? '⚡ सबसे तेज़: 2–5 दिन। ' + e(part) + ' मशीन के अंदर लगता है, इसलिए कोई भी लोकल इलेक्ट्रीशियन या टूल रिपेयर की दुकान इसे लगा सकती है। अगर इससे ठीक न हो, तो हम मशीन फ़्री में रिपेयर करेंगे।'
+        : '⚡ सबसे तेज़: 2–5 दिन। अगर इससे ठीक न हो, तो हम मशीन फ़्री में रिपेयर करेंगे।'],
+    courier: ['I will courier it to you', "📮 I'll courier it to you",
+      'About 1 week to reach us. Any post office (Speed Post) or courier. We refund postage up to ₹180 and repair it first in line.',
+      '📮 मैं खुद कूरियर करूँगा', 'लगभग 1 हफ़्ते में हम तक पहुँचता है। स्पीड पोस्ट या कोई भी कूरियर। ₹180 तक डाक खर्च वापस, रिपेयर सबसे पहले।'],
+    pickup: ['Please pick it up from my home', '🏠 Pick it up from my home', 'Slowest: about 2 weeks to reach us, 3–4 weeks in total.',
+      '🏠 घर से पिकअप करें', 'सबसे धीमा: हम तक लगभग 2 हफ़्ते, कुल 3–4 हफ़्ते।']
+  };
+  const keys = isPart ? ['part', 'courier', 'pickup'] : ['courier', 'pickup'];
+  const choices = hi => keys.map((k, i) => choice(wa(T[k][0]), T[k][hi ? 3 : 1], T[k][hi ? 4 : 2], isPart && i === 0)).join('');
+  const en = P('Hi ' + e(first) + ',') + H1('✅ Your warranty request is approved') +
+    P(isPart ? "Your product is under warranty. Choose how you'd like it fixed:" : 'Your product needs to come to us for repair. Choose how to send it:', '0') +
+    box(false) + choices(false) + trackBtn('📍 Track my request →');
+  const hiHtml = P('नमस्ते ' + e(first) + ',') + H1('✅ आपकी वारंटी रिक्वेस्ट मंज़ूर हो गई है') +
+    P(isPart ? 'आपका प्रोडक्ट वारंटी में है। चुनें कि इसे कैसे ठीक करवाना है:' : 'आपके प्रोडक्ट को रिपेयर के लिए हमारे पास आना होगा। चुनें कि इसे कैसे भेजना है:', '0') +
+    box(true) + choices(true) + trackBtn('📍 मेरी रिक्वेस्ट ट्रैक करें →');
+  const html = "<div style='background:#F2F1EC;padding:20px 0'><table role='presentation' width='100%' " +
+    "style='max-width:600px;margin:0 auto;border-collapse:collapse;font-family:Arial,Helvetica,sans-serif;color:#181818'>" +
+    "<tr><td style='background:#111;padding:26px 28px;border-radius:12px 12px 0 0;border-bottom:4px solid #F7A600'>" +
+    "<table width='100%' style='border-collapse:collapse'><tr><td style='color:#fff;font-size:26px;font-weight:bold;" +
+    "line-height:1.15'>TOMAHAWK&reg;<br>Tools</td><td align='right'><a href='#hi' style='display:inline-block;" +
+    "border:1.5px solid #F7A600;color:#F7A600;padding:8px 14px;border-radius:8px;text-decoration:none;" +
+    "font-weight:bold;font-size:15px'>हिंदी में पढ़ें</a></td></tr></table></td></tr>" +
+    "<tr><td style='background:#fff;padding:28px;border-radius:0 0 12px 12px;font-size:16px;line-height:1.55'>" +
+    en + "<hr style='border:none;border-top:1px solid #E5E3DC;margin:28px 0' id='hi'><a name='hi'></a>" + hiHtml +
+    "<p style='margin:26px 0 0;color:#888;font-size:12px;border-top:1px solid #eee;padding-top:14px'>This is an automated email, " +
+    "please don't reply. Need help? WhatsApp us at " + e(SR_HELP_WHATSAPP) + '.<br>Team TOMAHAWK® Tools · ' +
+    "<a href='" + e(track) + "' style='color:#888'>Track your request</a></p></td></tr></table></div>";
+  const text = ['Hi ' + first + ', your warranty request ' + claim + ' is approved.',
+    isPart ? 'Choose how you would like it fixed:' : 'Your product needs to come to us for repair. Choose how to send it:', '',
+    ...keys.map((k, i) => (i + 1) + ') ' + T[k][1].replace(/^\S+\s/, '') + ': ' + T[k][2].replace(/&amp;/g, '&').replace(/&#39;/g, "'") + '\n   ' + wa(T[k][0])), '',
+    'Track your request: ' + track, '',
+    "This is an automated email, please don't reply. Need help? WhatsApp us at " + SR_HELP_WHATSAPP + '.', 'Team TOMAHAWK® Tools'].join('\n');
+  // Same subject as the first mail (sent with the id the request had then), so mail apps keep one thread
+  return { subject: "Re: We've received your request · " + (row.prev_claim_id || row.claim_id), text, html };
+}
+
 // ══ INVOICE RE-UPLOAD (29-Oct-2026) ═══════════════════════════════
 // NV- requests bought outside Amazon / Flipkart / Website can only be
 // verified from the invoice. When it's wrong or unreadable, the team clicks
@@ -15321,14 +15450,21 @@ function validEmail(e) { return /^[^@\s]+@[^@\s.]+(\.[^@\s.]+)*\.[a-z]{2,}$/i.te
 // refuses (domain not verified, key missing) the send throws, the caller
 // logs it, and the request itself still goes through.
 const SR_NOREPLY_FROM = 'Tomahawk Tools <no-reply@tomahawk.tools>';
-async function sendNoReplyEmail(env, { to, subject, text, html }) {
+// Optional (30-Dec-2026): bcc, headers (Message-ID / In-Reply-To / References, so the approval
+// mail lands in the same thread as "We've received your request") and idempotencyKey (Resend
+// drops a repeat send with the same key for 24 h — a retry or double click never mails twice).
+async function sendNoReplyEmail(env, { to, subject, text, html, bcc, headers, idempotencyKey }) {
   if (/\bTEST-[A-Z]{2,3}-\d{6}-\d+/.test(subject + ' ' + text) && !/@(bullet\.co\.in|tomahawk\.tools)$/i.test(String(to).trim()))
     throw new Error('test request: email goes only to our own addresses');
   if (!env.RESEND_API_KEY) throw new Error('RESEND_API_KEY Worker secret missing — customer email not sent');
+  const msg = { from: env.SR_EMAIL_FROM || SR_NOREPLY_FROM, to: [to], subject, text, html };
+  if (bcc) msg.bcc = [].concat(bcc);
+  if (headers) msg.headers = headers;
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
-    headers: { Authorization: 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: env.SR_EMAIL_FROM || SR_NOREPLY_FROM, to: [to], subject, text, html })
+    headers: { Authorization: 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json',
+      ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}) },
+    body: JSON.stringify(msg)
   });
   if (!res.ok) throw new Error('Resend refused (' + res.status + '): ' + (await res.text().catch(() => '')).slice(0, 200));
   return 'no-reply';
@@ -15383,8 +15519,11 @@ async function srSendReceivedEmail(env, r) {
       "This is an automated email, please don't reply. Need help? WhatsApp us at " + SR_HELP_WHATSAPP + '.<br>Team TOMAHAWK® Tools · Industrial Tools &amp; Hardware</div>' +
     '</div></div>';
 
-  return sendNoReplyEmail(env, { to: r.email, subject, text, html });
+  // Fixed Message-ID (30-Dec-2026): the approval mail (srFixChoice) replies in this same thread.
+  return sendNoReplyEmail(env, { to: r.email, subject, text, html, headers: { 'Message-ID': srThreadMsgId(r.claimId) } });
 }
+// The "We've received your request" mail's Message-ID: <claim id in lower case>@tomahawk.tools
+function srThreadMsgId(claimId) { return '<' + String(claimId || '').toLowerCase() + '@tomahawk.tools>'; }
 
 // ══════════════════════════════════════════════════════════════════
 // WHATSAPP "REQUEST RECEIVED" via ZOHO DESK IM (29-Oct-2026)

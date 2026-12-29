@@ -4218,6 +4218,55 @@ window.TMSku = (function () {
     }
   }
 
+  // ── Approve with choices (30-Dec-2026) ─────────────────────────────
+  // "Approve: spare part can fix it" (part name + "sits inside the machine") or
+  // "Approve: product must come back". The worker (ccFixChoice) mails the customer
+  // once, in the same thread as "We've received your request", with the choices
+  // as WhatsApp buttons. Nothing is booked here: book the part / pickup once the
+  // customer answers on WhatsApp.
+  var FIX_PARTS = ['Motherboard / PCB', 'Switch', 'Carbon brush set', 'Battery', 'Charger', 'Chain', 'Guide bar', 'Blade', 'Motor', 'Trigger', 'Chuck'];
+  function fixSent(r) { return ((r && r.events) || []).filter(function (e) { return e.kind === 'fix_choice' && e.emailed; }); }
+  function fixSentHtml(r) {
+    var s = fixSent(r); if (!s.length) return '';
+    var e = s[s.length - 1];
+    return '<span class="cm-muted" style="font-size:12px">Approval mail sent ' + esc(dayLabel(Date.parse(e.at))) + ' (' + (e.mode === 'part' ? 'spare part' : 'must come back') + ')</span> ';
+  }
+  function fixChoicePanel(r, mode) {
+    var box = document.getElementById('req-fix-box'); if (!box) return;
+    var done = fixSent(r).filter(function (e) { return e.mode === mode; })[0];
+    if (done && !confirm('This approval mail already went on ' + fmtWhen(done.at) + '. It goes only once, the server will refuse a second one. Open anyway?')) return;
+    var part = mode === 'part';
+    box.innerHTML = '<div class="cm-sec-title" style="margin-bottom:8px">' + (part ? 'Approve: spare part can fix it' : 'Approve: product must come back') + '</div>' +
+      '<div class="cm-summary">' +
+        (part ? '<div class="span2"><div class="cm-k">Spare part</div><input class="sb-input" id="fx-part" list="fx-parts" maxlength="60" autocomplete="off" placeholder="e.g. Motherboard / PCB">' +
+          '<datalist id="fx-parts">' + FIX_PARTS.map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist></div>' +
+          '<div><div class="cm-k">Where it goes</div><label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" id="fx-inside"> Part sits inside the machine (local technician fits it)</label></div>' : '') +
+        '<div class="span3 cm-muted">The customer gets one email (same thread as "We\'ve received your request") with ' +
+          (part ? '3 choices: free spare part · courier it to us · home pickup.' : '2 choices: courier it to us · home pickup.') +
+          ' They answer on WhatsApp. Shikhar gets a BCC copy. Nothing is booked yet.</div>' +
+      '</div>' +
+      '<div class="cm-acts" style="border-top:none;padding-top:0;margin-top:12px">' +
+        '<button class="case-act primary" id="fx-go">Send approval mail</button><button class="case-act" id="fx-no">Cancel</button></div>';
+    box.hidden = false;
+    document.getElementById('fx-no').addEventListener('click', function () { box.hidden = true; box.innerHTML = ''; });
+    document.getElementById('fx-go').addEventListener('click', async function () {
+      var btn = this, body = { claim_id: r.claim_id, mode: mode };
+      if (part) {
+        body.part = document.getElementById('fx-part').value.trim(); body.inside = document.getElementById('fx-inside').checked;
+        if (!body.part) { alert('Write which spare part first.'); return; }
+      }
+      if (!confirm('Email ' + (r.email || 'the customer') + ' the approval with the choices?\n\nIt goes only once.')) return;
+      btn.disabled = true; btn.textContent = 'Sending…';
+      try {
+        var res = await post('ccFixChoice', body);
+        if (!res || !res.ok) throw new Error((res && res.error) || 'failed');
+        if (res.warning) alert(res.warning);
+        await load(false); openRequest(r.claim_id);
+      } catch (e) { alert("Couldn't send: " + e.message); btn.disabled = false; btn.textContent = 'Send approval mail'; }
+    });
+    box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+
   // ── Customer self-shipped (14-Nov-2026) ─────────────────────────────
   // The customer already sent the product with their own courier. The team
   // saves the courier + tracking no.; that becomes a Self-ship reverse case
@@ -6404,7 +6453,7 @@ window.TMSku = (function () {
     var box = document.getElementById('case-body-modal');
     box.innerHTML = '<div id="cc-steps"></div>' +
       // The form of the button just clicked opens here, on top
-      '<div class="one-task"><div id="cm-confirm" hidden></div><div id="req-close-box" hidden></div><div id="req-compose" hidden></div></div>' +
+      '<div class="one-task"><div id="cm-confirm" hidden></div><div id="req-close-box" hidden></div><div id="req-compose" hidden></div><div id="req-fix-box" hidden></div></div>' +
       '<div class="one-grid">' +
         // 4 main sections (26-Dec-2026): 1 who + what they bought, money + courier right below · 2 the problem + photos, remark (final verdict) right below · 3 our work
         '<div class="one-col one-a">' +
@@ -6564,6 +6613,10 @@ window.TMSku = (function () {
         (r.case_id ? ' title="Send the part instead of re-booking the cancelled pickup ' + esc(r.case_id) + '"' : '') + '>Send FOC part</button>';
       // Out of warranty: "Customer self-shipped" sits in Payments beside "Get quote & send link"
       if (open && !nv && !oow && !drn) q += '<button type="button" class="case-act" id="req-self">Customer self-shipped</button>';
+      // Approve with choices (30-Dec-2026): one approval mail with the customer's options (spare part / courier / pickup)
+      if (open && !nv && !oow && !drn && !r.spare_only) q += fixSentHtml(r) +
+        '<button type="button" class="case-act" id="req-fix-part" title="Mail the customer: free spare part, courier it, or pickup">Approve: spare part can fix it</button>' +
+        '<button type="button" class="case-act" id="req-fix-back" title="Mail the customer: courier it or pickup">Approve: product must come back</button>';
       q += fin ? '<button class="case-act" data-k="reopen">Reopen</button>' : '<button class="case-act danger" id="req-close">Close request</button>';
       h += '<span id="req-acts">' + q + '</span>';
     }
@@ -6583,6 +6636,8 @@ window.TMSku = (function () {
     on('req-drn-replace', function (b) { startPickup(r, b, 'replace'); });
     on('req-drn-refund', function (b) { startPickup(r, b, 'refund'); });
     on('req-self', function () { if (noteGate()) selfShipPanel(r); });
+    on('req-fix-part', function () { if (noteGate()) fixChoicePanel(r, 'part'); });
+    on('req-fix-back', function () { if (noteGate()) fixChoicePanel(r, 'return'); });
     // Re-book keeps the first booking's job (Refund / Replacement / Repair)
     on('req-rebook', function (b) {
       var old = reqPickupLeg(r), job = String((old && old.job_type) || '');
@@ -6959,7 +7014,7 @@ window.TMSku = (function () {
   };
   // Mirrors SR_CUSTOMER_EMAILS in worker.js — off for the first go-live.
   var REQ_CUSTOMER_EMAILS = false;
-  var REQ_ACT_LABEL = { ask_info: 'Ask for info / video', tip: 'Send a tip', quote: 'Repair quote', not_covered: 'Not covered', resolve: 'Resolved', note: 'Internal note',
+  var REQ_ACT_LABEL = { fix_choice: 'Approved with choices', ask_info: 'Ask for info / video', tip: 'Send a tip', quote: 'Repair quote', not_covered: 'Not covered', resolve: 'Resolved', note: 'Internal note',
     payment_link: 'Payment link sent', payment_received: 'Payment received', payment_void: 'Invoice voided', coupon: 'Coupon', verified: 'Order verified', consent: 'Customer agreed to charges',
     invoice_request: 'Asked for invoice again', invoice_uploaded: 'Customer uploaded invoice',
     media_request: 'Asked for photos / video again', media_uploaded: 'Customer uploaded photos / video', whatsapp: 'WhatsApp', closed: 'Closed', call_try: 'Call not connected', customer_again: 'Customer submitted again', merged: 'Merged from another request', feedback: 'Customer feedback',
