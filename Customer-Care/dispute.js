@@ -6,7 +6,8 @@ window.TMDispute = (function () {
   var list = [], files = {}, now = null, after = null, box = null;
   var STATUS = { to_file: 'To file', filed: 'Filed', accepted: 'Accepted', rejected: 'Rejected', not_needed: 'Not needed' };
   var COURIER = {
-    Delhivery: { url: 'https://one.delhivery.com/', where: 'On Delhivery One: Disputes > Lost & Damages Claims > New Claim', days: 3,
+    Delhivery: { url: 'https://one.delhivery.com/', back: 'https://one.delhivery.com/shipments/reverse/',   // back = the page of one pickup, address from Naimuddin. The one for RTO parcels is not known
+      where: 'On Delhivery One: Disputes > Lost & Damages Claims > New Claim', days: 3,
       proof: ['Photos: at least 2. Item and defect clear, one with AWB and barcode readable. Review in 3 to 5 days', 'Or one MP4 video up to 100 MB, no cuts, item and label in the same clip. Review in 2 days', 'GST invoice (PDF) is optional but helps'] },   // claim within 72 hours of delivery (help.delhivery.com)
     Ekart: { url: 'https://app.elite.ekartlogistics.in/escalations/ALL', where: 'On Ekart Elite: Create New Escalation > Reverse Shipment' }
   };
@@ -77,7 +78,7 @@ window.TMDispute = (function () {
         '<h4>Text for the courier</h4><textarea id="dsp-text" spellcheck="false" aria-label="Text for the courier"></textarea>' +
         '<div class="dsp-a" style="margin-top:8px;align-items:center"><button type="button" class="on" id="dsp-copy">Copy text</button>' + (may() ? '<button type="button" id="dsp-again">&#10024; Write again</button>' : '') + '<button type="button" id="dsp-undo" hidden>Undo</button><span class="dsp-m" id="dsp-ai" role="status" style="margin:0"></span></div></div>' +
       '<div><h4>Photos</h4><div class="dsp-p" id="dsp-p">Loading photos…</div><div class="dsp-a" style="margin-top:10px"><button type="button" id="dsp-dl" disabled>Download photos</button>' +
-        (c.url ? '<a class="on" target="_blank" rel="noopener" href="' + c.url + '">Open ' + esc(x.courier) + '</a>' : '') + '</div><p class="dsp-m">' + esc(c.where || 'Send the text and photos to ' + (x.courier || 'the courier') + '.') + '</p>' + (c.proof ? '<ul class="dsp-m" style="padding-left:18px">' + c.proof.map(function (p) { return '<li>' + esc(p) + '</li>'; }).join('') + '</ul>' : '') +
+        (c.url ? '<a class="on" target="_blank" rel="noopener" href="' + (c.back && x.source === 'Customer Care' && x.type === 'Customer return' ? c.back + encodeURIComponent(x.awb) : c.url) + '">Open ' + esc(x.courier) + '</a>' : '') + '</div><p class="dsp-m">' + esc(c.where || 'Send the text and photos to ' + (x.courier || 'the courier') + '.') + '</p>' + (c.proof ? '<ul class="dsp-m" style="padding-left:18px">' + c.proof.map(function (p) { return '<li>' + esc(p) + '</li>'; }).join('') + '</ul>' : '') +
         '<h4>Complaint number</h4>' + (may() ? '<div class="dsp-a"><input id="dsp-no" maxlength="60" aria-label="Complaint number" placeholder="Paste it here after filing" value="' + esc(x.complaint_no || '') + '"><button type="button" id="dsp-save">Save</button></div>' : '<div>' + esc(x.complaint_no || 'Not filed yet') + '</div>') +
         '<h4>Status</h4><div class="dsp-a">' + (may() ? Object.keys(STATUS).map(function (k) { return '<button type="button" data-st="' + k + '" aria-pressed="' + (x.status === k) + '"' + (x.status === k ? ' class="on"' : '') + '>' + STATUS[k] + '</button>'; }).join('') : esc(STATUS[x.status])) + '</div>' +
         '<p class="dsp-m" id="dsp-msg" role="status">' + (x.status_by ? 'Last change by ' + esc(x.status_by) + ', ' + esc(when(x.status_at)) : '') + '</p></div></div></div>';
