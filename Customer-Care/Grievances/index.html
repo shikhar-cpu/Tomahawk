@@ -1290,6 +1290,14 @@ body.cc-fit .an-tbl.case-table td { padding-top: 4px; padding-bottom: 4px; verti
 .grv-mail .who b { color: var(--text); }
 .grv-files { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .grv-files button { cursor: pointer; background: none; font: inherit; border: 1px solid var(--border); border-radius: 999px; padding: 5px 12px; font-size: 12.5px; color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
+.cl-top { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; margin-top: 4px; }
+.cl-top label { display: grid; gap: 4px; font-size: 12px; color: var(--text2); flex: 0 1 220px; }
+.cl-top .sb-input { width: 100%; min-width: 0; }
+.cl-top .case-act:disabled { cursor: not-allowed; opacity: .55; }
+.cl-info { font-size: 13px; color: var(--text2); flex: 1 1 200px; align-self: center; }
+.cl-list { margin-top: 10px; font-size: 13px; }
+.cl-list div { padding: 5px 0; border-top: 1px dashed var(--border); }
+@media (max-width: 700px) { .cl-top label, .cl-top .case-act { flex: 1 1 100%; } .cl-top .sb-input, .cl-top .case-act { min-height: 44px; } }
 #grv-modal .modal-close { flex: 0 0 auto; width: 40px; height: 40px; }
 @media (max-width: 1100px) {   /* list as cards on a phone or tablet */
   #grv-panel table, #grv-panel tbody { display: block; width: 100%; min-width: 0 !important; }
@@ -1408,9 +1416,9 @@ body.cc-fit #grv-panel .case-table td { padding-top: 9px; padding-bottom: 9px; v
 <script>
 (function () {
   var el = document.getElementById('cc-busy'), msgEl = document.getElementById('cc-busy-msg'), n = 0, timer = null, live = [];
-  var M = { ccGrievanceReply: 'Sending the reply…', ccGrievanceConnect: 'Connecting the request…', ccGrievanceMakeRequest: 'Making the request…', ccGrievanceClose: 'Saving…', ccGrievanceReopen: 'Reopening…', ccClaimAction: 'Reopening the request…', qryReopen: 'Reopening the request…', ccGrievanceMailbox: 'Opening the Google sign-in…' };
+  var M = { ccCallStart: 'Starting the call…', ccGrievancePhoneSave: 'Saving the number…', ccGrievanceReply: 'Sending the reply…', ccGrievanceConnect: 'Connecting the request…', ccGrievanceMakeRequest: 'Making the request…', ccGrievanceClose: 'Saving…', ccGrievanceReopen: 'Reopening…', ccClaimAction: 'Reopening the request…', qryReopen: 'Reopening the request…', ccGrievanceMailbox: 'Opening the Google sign-in…' };
   // Background reads never show the overlay
-  var SKIP = /[?&]action=(ccVersion|validateSession|ccGrievanceList|ccGrievanceMails|perfOpen)\b/;
+  var SKIP = /[?&]action=(ccVersion|validateSession|ccGrievanceList|ccGrievanceMails|ccGrievancePhone|ccCallList|perfOpen)\b/;
   function showMsg() { msgEl.textContent = live.length ? live[live.length - 1].t : ''; }
   function up() { if (++n === 1) timer = setTimeout(function () { el.classList.add('on'); }, 200); }
   function down() { if (--n <= 0) { n = 0; clearTimeout(timer); el.classList.remove('on'); } }
@@ -1558,31 +1566,112 @@ body.cc-fit #grv-panel .case-table td { padding-top: 9px; padding-bottom: 9px; v
     } catch (e) { if (w) w.close(); err(e.message); }
     btn.disabled = false;
   }
-  function closeGrievance() { document.getElementById('grv-modal').hidden = true; openGrvId = null; }
+  function closeGrievance() { document.getElementById('grv-modal').hidden = true; openGrvId = null; clearTimeout(callPoll); }
+  // Call customer (29-Dec-2026): same Exotel calling as the Dashboard. Rings the phone of whoever clicks, then the customer.
+  // The Worker calls only the number it has itself, so a number typed here is saved on the grievance first.
+  var CALL_RESULTS = { answered: 'Answered', not_received: 'Customer did not pick up', unreachable: 'Customer unreachable',
+    agent_missed: 'Our phone not picked up', ended: 'Ended before connecting', error: 'Call could not start' };
+  var callPoll = null, grvCall = {};
+  function callOf(id) { return grvCall[id] || (grvCall[id] = { num: '', from: '', calls: null, live: null, err: '' }); }
+  function callNum(v) { v = String(v || '').replace(/\D/g, ''); if (v.length === 12 && v.indexOf('91') === 0) v = v.slice(2); else if (v.length === 11 && v[0] === '0') v = v.slice(1); return /^[6-9]\d{9}$/.test(v) ? v : ''; }
+  function callInfo(c, id) {
+    var mine = c.live && c.calls && c.calls.some(function (x) { return x.id === c.live.id; });
+    return c.starting ? 'Starting the call\u2026' : mine ? 'Call in progress. Pick up your phone and stay on the line.' : c.live ? 'Phone busy: ' + c.live.by + ' is on a call'
+      : c.err ? c.err : c.looking ? 'Looking for the number\u2026'
+      : c.from && c.num === c.found ? 'Number from: ' + c.from + (c.name ? ' (' + c.name + ')' : '') + '. Rings your phone first, then the customer'
+      : c.num && !callNum(c.num) ? 'Type the full 10-digit mobile number'
+      : c.num ? 'Rings your phone first, then the customer' : c.failed ? 'The order could not be checked now. Type the number to call' : 'No number found. Type it to call';
+  }
+  function drawCall(g, can) {
+    var id = g.ticket_no, el = document.getElementById('grv-calls'), c = callOf(id);
+    if (!el || openGrvId !== id) return;
+    var list = c.calls || [];
+    if (!can && !list.length) { el.innerHTML = ''; return; }
+    if (can && !document.getElementById('grv-mob') || !can || !document.getElementById('grv-call-log')) {
+      el.innerHTML = '<div class="cm-sec"><span class="cm-sec-title">Call</span></div>' + (can ? '<div class="cl-top"><label>Mobile number<input class="sb-input" id="grv-mob" type="tel" inputmode="numeric" maxlength="16" autocomplete="off"></label>' +
+        '<button type="button" class="case-act primary" id="grv-call-go">&#128222; Call customer</button><span class="cl-info" id="grv-call-info" aria-live="polite"></span></div>' : '') + '<div class="cl-list" id="grv-call-log"></div>';
+      if (can) {
+        document.getElementById('grv-mob').value = c.num;
+        document.getElementById('grv-mob').addEventListener('input', function () { c.num = this.value; c.typed = true; c.err = ''; drawCall(g, can); });
+        document.getElementById('grv-call-go').addEventListener('click', function () { startCall(g, can); });
+      }
+    }
+    if (can) {
+      var box = document.getElementById('grv-mob'); if (box.value !== c.num) box.value = c.num;
+      document.getElementById('grv-call-go').disabled = !callNum(c.num) || !!c.live || !!c.starting || !c.calls;
+      document.getElementById('grv-call-info').textContent = callInfo(c, id);
+    }
+    document.getElementById('grv-call-log').innerHTML = list.map(function (x) {
+      var s = Number(x.talk_sec || 0);
+      return '<div>' + esc([fmtWhen(x.created_at), x.by, (x.state === 'active' ? 'In progress' : CALL_RESULTS[x.result] || 'Ended') + (s ? ' (' + Math.floor(s / 60) + 'm ' + (s % 60) + 's)' : '')].filter(Boolean).join(' \u00b7 ')) + '</div>';
+    }).join('');
+  }
+  async function loadCalls(g, can) {
+    var id = g.ticket_no, c = callOf(id);
+    clearTimeout(callPoll);
+    try {
+      var x = await api('ccCallList&keys=' + encodeURIComponent([id].concat(g.request_id || []).join(',')));
+      if (!x || !x.ok) throw new Error((x && x.error) || 'failed');
+      c.calls = x.calls || []; c.live = x.active; if (c.listErr) { c.err = ''; c.listErr = false; }
+    } catch (e) { c.calls = c.calls || []; c.err = "Couldn't load the calls"; c.listErr = true; }
+    if (openGrvId !== id) return;
+    drawCall(g, can);
+    clearTimeout(callPoll);
+    if (c.live) callPoll = setTimeout(function () { if (openGrvId === id) loadCalls(g, can); }, 5000);
+  }
+  async function findPhone(g, can) {
+    var id = g.ticket_no, c = callOf(id);
+    if (c.typed || c.found) return;
+    c.looking = true; drawCall(g, can);
+    try {
+      var x = await api('ccGrievancePhone&id=' + encodeURIComponent(id));
+      c.failed = !x || !x.ok || !!x.failed;
+      if (x && x.ok && x.phone) { c.found = x.phone; c.from = x.from; c.name = x.name; if (!c.typed) c.num = x.phone; }
+    } catch (e) { c.failed = true; }
+    c.looking = false; drawCall(g, can);
+  }
+  async function startCall(g, can) {
+    var id = g.ticket_no, c = callOf(id), n = callNum(c.num);
+    if (c.starting || !n) return;
+    c.starting = true; c.err = ''; drawCall(g, can);
+    try {
+      if (n !== c.found) {
+        var s = await post('ccGrievancePhoneSave', { id: id, phone: n });
+        if (!s || !s.ok) throw new Error((s && s.error) || 'The number was not saved.');
+        g.phone = n; c.found = n; c.from = 'saved on this grievance'; c.name = ''; c.num = n;
+      }
+      var x = await post('ccCallStart', { case_key: id });
+      if (!x || !x.ok) throw new Error((x && x.error) || 'failed');
+      c.calls = [x.call].concat(c.calls || []); c.live = x.call;
+    } catch (e) { c.err = "Couldn't start the call: " + e.message; }
+    c.starting = false;
+    if (openGrvId === id) { drawCall(g, can); loadCalls(g, can); }
+  }
   function openGrievance(id) {
     var g = grievances.filter(function (y) { return String(y.ticket_no) === String(id); })[0];
     if (!g) return;
     if (openGrvId !== id) perfOpened(id);
     openGrvId = id;
     var st = grvState(g), can = canEditOrder(), old = !g.thread_id, claim = g.request_id || (old ? String(g.claim_ids || '').split(/[ ,]+/)[0] : ''), isQry = /^QRY-/.test(claim);
+    var canCall = can && !old && st.k !== 'closed';   // the number is in the Call box then
     function cell(k, v) { return '<div><div class="cm-k">' + k + '</div>' + (v || '\u2014') + '</div>'; }
     document.getElementById('grv-title').innerHTML = esc(g.subject || 'No subject') + ' <span class="badge ' + st.cls + '">' + esc(st.label) + '</span>';
     document.getElementById('grv-sub').textContent = (old ? '#' : '') + g.ticket_no + ' \u00b7 received ' + fmtWhen(g.received_at);
     var late = /late|past/.test(grvDeadline(g));
     var link = '<div class="grv-req"><label>Request ID, if the customer has one<input class="sb-input" id="grv-rid" maxlength="20" autocomplete="off" placeholder="WRN-261229-01"></label><div><button type="button" class="case-act" id="grv-connect">Connect</button></div></div>';
-    var make = '<div class="grv-req"><label>Mobile number<input class="sb-input" id="grv-mob" inputmode="numeric" maxlength="14" autocomplete="off" value="' + esc(g.phone || '') + '"></label>' +
-      '<label>Order ID (if known)<input class="sb-input" id="grv-ord" maxlength="40" autocomplete="off" value="' + esc(g.order_ref || '') + '"></label>' +
+    var make = '<div class="grv-req"><label>Order ID (if known)<input class="sb-input" id="grv-ord" maxlength="40" autocomplete="off" value="' + esc(g.order_ref || '') + '"></label>' +
       '<label>Topic<select class="sb-input" id="grv-topic">' + ['Complaint', 'Refund or payment', 'GST invoice', 'Product question', 'Bulk order', 'Other'].map(function (t) { return '<option>' + t + '</option>'; }).join('') + '</select></label>' +
       '<div><button type="button" class="case-act primary" id="grv-make">Make request</button></div></div>';
     document.getElementById('grv-view').innerHTML =
-      '<div class="cm-grid">' + cell('Customer', esc(g.customer)) + cell('Mobile', esc(g.phone)) + cell('Email', esc(g.email)) +
+      '<div class="cm-grid">' + cell('Customer', esc(g.customer)) + (canCall ? '' : cell('Mobile', esc(g.phone))) + cell('Email', esc(g.email)) +
         cell('Request', claim ? '<button type="button" class="case-act" id="grv-claim">' + esc(claim) + '</button>' + (g.request_state ? '<div class="sub">' + esc(g.request_state) + '</div>' : '') : '') + '</div>' +
       (st.k === 'esc' ? '<div class="grv-due late">ESCALATION: the customer wrote after request ' + esc(claim) + ' was closed. Check what happened. Then reopen the request, or write below what you found.</div>' : '') +
       (st.k === 'closed' ? '' : st.k === 'asked' ? '<div class="grv-due ok">We asked for the Order ID and Request ID ' + esc(fmtWhen(g.asked_at)) + '. No answer in 24 hours: it comes back to you.</div>' : '<div class="grv-due ' + (late ? 'late' : st.us ? '' : 'ok') + '">' + grvDeadline(g).replace(/<[^>]+>/g, '') + (grvTs(g.last_out_at) >= grvTs(g.last_in_at) ? ' \u00b7 we have replied' : ' \u00b7 customer is waiting for our reply') + '</div>') +
+      (old ? '' : '<div id="grv-calls"></div>') +
       (old ? '<div class="cm-sec"><span class="cm-sec-title">Mails</span></div><div class="qry-text">This one came through Zoho Desk. ' + (st.k === 'closed' ? 'Its mails are there.' : 'Read it and reply there.') + '</div>' +
           (/^https:\/\/desk\.zoho\.in\//.test(g.desk_url || '') ? '<div class="cm-acts"><a class="case-act" href="' + esc(g.desk_url) + '" target="_blank" rel="noopener">Open in Zoho Desk</a></div>' : '')
         : (!can || st.k === 'closed' ? '' : claim ? '<div class="cm-acts"><button type="button" class="case-act" id="grv-change">Connect another request</button></div><div id="grv-link" hidden>' + link + '</div>'
-            : '<div class="cm-sec"><span class="cm-sec-title">Request</span><span class="cm-muted">' + (g.order_ref ? 'Order ' + esc(g.order_ref) + ' is in the mail, but it has no request yet.' : 'No request found for this customer.') + ' When the request is closed, this grievance closes too</span></div>' + make + link) +
+            : '<div class="cm-sec"><span class="cm-sec-title">Request</span><span class="cm-muted">' + (g.order_ref ? 'Order ' + esc(g.order_ref) + ' is in the mail, but it has no request yet.' : 'No request found for this customer.') + ' Make request uses the mobile number above</span></div>' + make + link) +
           '<div class="cm-sec"><span class="cm-sec-title">Mails</span></div><div class="grv-talk" id="grv-talk">' + (grvMailsHtml(id, g) || '<span class="sk-block" style="width:100%;height:90px"></span>') + '</div>' +
           (/^https:\/\/desk\.zoho\.in\//.test(g.desk_url || '') ? '<div class="cm-acts"><a class="case-act" href="' + esc(g.desk_url) + '" target="_blank" rel="noopener">See our older replies in Zoho Desk</a></div>' : '') +
           (g.close_note ? '<div class="cm-sec"><span class="cm-sec-title">Closed</span><span class="cm-muted">' + esc(g.closed_by) + ' \u00b7 ' + esc(fmtWhen(g.closed_at)) + '</span></div><div class="qry-text">' + esc(g.close_note) + '</div>' : '') +
@@ -1596,6 +1685,7 @@ body.cc-fit #grv-panel .case-table td { padding-top: 9px; padding-bottom: 9px; v
       '<div class="qry-err" id="grv-err" role="alert"></div>';
     document.getElementById('grv-modal').hidden = false;
 
+    if (!old) { drawCall(g, canCall); loadCalls(g, canCall); if (canCall) findPhone(g, canCall); }
     function err(m) { var e = document.getElementById('grv-err'); if (e && openGrvId === id) e.textContent = m || ''; }
     async function act(btn, action, data) {
       err(''); btn.disabled = true;

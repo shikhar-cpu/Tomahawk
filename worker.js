@@ -2261,7 +2261,7 @@ const ACTION_TIERS = {
   ccNotesList: 'viewer_read', ccNoteAdd: 'manager_up',
   ccShareAdd: 'manager_up', ccWaSharesList: 'viewer_read', ccClaimAddsList: 'viewer_read',
   ccGrievanceSync: 'manager_up', ccGrievanceList: 'viewer_read',
-  ccGrievanceMails: 'viewer_read', ccGrievanceFile: 'viewer_read', ccGrievanceReply: 'manager_up', ccGrievanceClose: 'manager_up', ccGrievanceReopen: 'manager_up', ccGrievanceConnect: 'manager_up', ccGrievanceMakeRequest: 'manager_up', ccGrievanceMailbox: 'admin_only', // grievance@ read directly (29-Dec-2026)
+  ccGrievanceMails: 'viewer_read', ccGrievanceFile: 'viewer_read', ccGrievancePhone: 'viewer_read', ccGrievancePhoneSave: 'manager_up', ccGrievanceReply: 'manager_up', ccGrievanceClose: 'manager_up', ccGrievanceReopen: 'manager_up', ccGrievanceConnect: 'manager_up', ccGrievanceMakeRequest: 'manager_up', ccGrievanceMailbox: 'admin_only', // grievance@ read directly (29-Dec-2026)
   perfLoad: 'viewer_read', perfOpen: 'viewer_read', perfWorkAdd: 'viewer_read', perfWorkDecide: 'viewer_read', perfSettingSave: 'admin_only', perfZohoSync: 'manager_up', // Customer Care Performance — each person sees only their own work, admins see all
   ccCaseAddSilent: 'manager_up', // Care adds an emailed case (SR/DRN/QRY) without messaging the customer (23-Dec-2026)
   ccClaimShare: 'viewer_read',   // factory share page data, no customer fields (23-Dec-2026)   // Grievance officer mails on the portal (23-Dec-2026)   // WhatsApp-to-team + Add to factory claims (23-Dec-2026)
@@ -2347,7 +2347,7 @@ const ALWAYS_GATED = new Set(['fbrLoad', 'fbrGet', 'fbrArrive', 'fbrReceive', 'f
   'shopShipList', 'shopShipRefresh', 'shopShipReceived', 'amzClaimList', 'amzClaimSet',
   'dsProducts', 'dsList', 'dsCreate', 'dsCancel', 'dsHandover',
   'qryList', 'qryFiles', 'qryReply', 'qryClose', 'qryReopen',
-  'ccShareAdd', 'ccWaSharesList', 'ccClaimAddsList', 'ccGrievanceSync', 'ccGrievanceList', 'ccGrievanceMails', 'ccGrievanceFile', 'ccGrievanceReply', 'ccGrievanceClose', 'ccGrievanceReopen', 'ccGrievanceConnect', 'ccGrievanceMakeRequest', 'ccGrievanceMailbox', 'ccClaimShare', 'ccCaseAddSilent',
+  'ccShareAdd', 'ccWaSharesList', 'ccClaimAddsList', 'ccGrievanceSync', 'ccGrievanceList', 'ccGrievanceMails', 'ccGrievanceFile', 'ccGrievancePhone', 'ccGrievancePhoneSave', 'ccGrievanceReply', 'ccGrievanceClose', 'ccGrievanceReopen', 'ccGrievanceConnect', 'ccGrievanceMakeRequest', 'ccGrievanceMailbox', 'ccClaimShare', 'ccCaseAddSilent',
   'perfLoad', 'perfOpen', 'perfWorkAdd', 'perfWorkDecide', 'perfSettingSave', 'perfZohoSync',
   'ccScanParcel', 'ccScanArrive', 'ccScanToday', 'ccScanRead']);  // 23-Dec-2026: Care actions need a login
 
@@ -4656,7 +4656,7 @@ const portalWorker = {
       }
       if (request.method === 'POST' && act === 'ccGrievanceMailbox') return json(await grvConnectStart(env, url.origin));
       // Mails of grievance@ read and answered here (29-Dec-2026) — see GRIEVANCE MAILBOX below
-      if ((request.method === 'GET' && ['ccGrievanceMails', 'ccGrievanceFile'].includes(action)) || (request.method === 'POST' && ['ccGrievanceReply', 'ccGrievanceClose', 'ccGrievanceReopen', 'ccGrievanceConnect', 'ccGrievanceMakeRequest'].includes(act))) {
+      if ((request.method === 'GET' && ['ccGrievanceMails', 'ccGrievanceFile', 'ccGrievancePhone'].includes(action)) || (request.method === 'POST' && ['ccGrievancePhoneSave', 'ccGrievanceReply', 'ccGrievanceClose', 'ccGrievanceReopen', 'ccGrievanceConnect', 'ccGrievanceMakeRequest'].includes(act))) {
         const user = authResult.user || (await resolveSession(request, env.DB));
         if (!user) return json({ ok: false, error: 'Please log in again' }, 401);
         try {
@@ -4664,6 +4664,7 @@ const portalWorker = {
           const q = url.searchParams, b = body || {};
           if (action === 'ccGrievanceFile') return await grvFile(env, q.get('mail'), q.get('n'));
           const r = action === 'ccGrievanceMails' ? await grvMails(env, q.get('id'))
+            : action === 'ccGrievancePhone' ? { ok: true, ...(await grvPhone(env, q.get('id'))) } : act === 'ccGrievancePhoneSave' ? await grvPhoneSave(env, b)
             : act === 'ccGrievanceReply' ? await grvReply(env, user, b) : act === 'ccGrievanceClose' ? await grvClose(env, user, b)
             : act === 'ccGrievanceConnect' ? await grvConnect(env, b) : act === 'ccGrievanceMakeRequest' ? await grvMakeRequest(env, user, b) : await grvReopen(env, b);
           return json(r, r.ok ? 200 : 400);
@@ -12531,6 +12532,37 @@ async function grvConnect(env, b) {
   return { ok: true, request_id: q.id };
 }
 // POST { id, phone, order_id, topic } → a customer with no request gets a QRY- request (no extra mail to them)
+// The customer's mobile for the Call button (29-Dec-2026): typed by the team or written in the mail > the request >
+// the website order in the mail > their latest website order. Our own numbers (quoted mails) never count.
+// from = where it was found, name = the name on that order, so the team can see whom they call.
+async function grvPhone(env, id) {
+  const g = await grvRow(env, id), ours = [EKART_SUPPORT_PHONE, String(env.EXOTEL_AGENT_NUMBER || '').replace(/\D/g, '').slice(-10)];
+  const ok = p => { const n = normPhone(p); return n && !ours.includes(n) ? n : ''; };
+  let p = ok(g.phone);
+  if (p) return { phone: p, from: 'saved on this grievance' };
+  if (g.request_id) {
+    if (/^QRY-/.test(g.request_id)) {
+      await ensureQueriesTable(env.DB);
+      const q = await env.DB.prepare('SELECT phone FROM general_queries WHERE query_id = ?').bind(g.request_id).first();
+      p = ok(q && q.phone);
+    } else p = ok(await exoCustomerPhone(env.DB, g.request_id));
+    if (p) return { phone: p, from: 'request ' + g.request_id };
+  }
+  if (!shopifyConfigured(env)) return { phone: '' };
+  const of = (o, from) => { const n = o && (ok(o.shippingAddress && o.shippingAddress.phone) || ok(o.phone)); return n ? { phone: n, from: from + ' ' + o.name, name: (o.shippingAddress && o.shippingAddress.name) || '' } : null; };
+  try {
+    const num = (String(g.order_ref || '').match(/^(?:TT-?)?(\d{4,6})$/i) || [])[1];
+    if (num) return of(await mbShopifyOrderByNumber(env, num), 'website order') || { phone: '' };
+    if (!g.order_ref && validEmail(g.email || '')) for (const o of await mbShopifyOrdersByEmail(env, String(g.email).toLowerCase())) { const x = of(o, 'their website order'); if (x) return x; }
+  } catch (e) { console.error('grievance phone:', e.message); return { phone: '', failed: true }; }
+  return { phone: '' };
+}
+async function grvPhoneSave(env, b) {
+  const g = await grvRow(env, b.id), p = normPhone(b.phone);
+  if (!p) return { ok: false, error: 'Type the customer\u2019s 10-digit mobile number.' };
+  await env.DB.prepare("UPDATE cc_grievances SET phone = ?, updated_at = datetime('now') WHERE ticket_no = ?").bind(p, g.ticket_no).run();
+  return { ok: true, phone: p };
+}
 async function grvMakeRequest(env, user, b) {
   const g = await grvRow(env, b.id);
   if (g.request_id) return { ok: false, error: 'It is already connected with ' + g.request_id + '.' };
@@ -12739,8 +12771,9 @@ async function exoStartCall(env, user, b, origin) {
   const key = String(b.case_key || '').trim().slice(0, 60);
   if (!key) return { ok: false, error: 'No request given' };
   let phone = '';
-  for (const k of [key].concat(Array.isArray(b.keys) ? b.keys.slice(0, 5) : [])) { phone = await exoCustomerPhone(env.DB, String(k).slice(0, 60)); if (phone) break; }
-  if (!phone) return { ok: false, error: 'No valid mobile number on this request' };
+  if (/^GRV-/.test(key)) phone = (await grvPhone(env, key)).phone;   // grievance (29-Dec-2026): a missed call is only listed, no try is counted and no WhatsApp goes
+  else for (const k of [key].concat(Array.isArray(b.keys) ? b.keys.slice(0, 5) : [])) { phone = await exoCustomerPhone(env.DB, String(k).slice(0, 60)); if (phone) break; }
+  if (!phone) return { ok: false, error: 'No valid mobile number on this ' + (/^GRV-/.test(key) ? 'grievance. Type it first.' : 'request') };
   // 21-Dec-2026: ring the phone of whoever clicked (Manage Users → Phone); no phone saved → the Tomahawk phone, as before
   const { agent, defaultAgent, own } = await exoAgentFor(env, user);
   if (!/^\d{10}$/.test(agent) || !env.EXOTEL_CALLER_ID) return { ok: false, error: 'Tomahawk phone / caller ID is not set' };
