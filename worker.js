@@ -11943,6 +11943,7 @@ async function srFixChoice(env, user, b) {
     return { ok: false, error: 'On hold by Shikhar' };
   if (row.warranty_status !== 'Under warranty') return { ok: false, error: 'Only for requests under warranty' };
   if (row.case_id) return { ok: false, error: 'This request already has a case (' + row.case_id + ')' };
+  if (row.foc_state === 'sent_mcf' && b.send_another !== true) return { ok: false, error: 'A free ' + (row.foc_part || 'part') + ' was already sent (' + (row.foc_why || 'outside the portal') + ').' };
   if (!row.email || !validEmail(String(row.email).trim())) return { ok: false, error: 'The request has no valid customer email' };
   const by = (user && user.username) || 'unknown';
   const lockKey = 'fixmail:' + row.claim_id + ':' + mode;
