@@ -12211,7 +12211,7 @@ async function grvSaveMail(env, msg, old) {   // old = a mail from before the ma
     // Newsletters, shop notices and other automatic mail: shown, but never answered by the portal itself
     const robot = /(^|[-_.+])(no-?reply|do-?not-?reply|notifications?|mailer|newsletter)([-_.+@])/.test(from.email) || !!grvHeader(msg, 'List-Unsubscribe') ||
       /^(bulk|list|junk)$/i.test(grvHeader(msg, 'Precedence')) || /^auto-/i.test(grvHeader(msg, 'Auto-Submitted'));
-    const phone = ((text + ' ' + subject).replace(/(\d)[ -](?=\d)/g, '$1').match(/(?:^|\D)(?:\+?91|0)?([6-9]\d{9})(?!\d)/) || [])[1] || null;
+    const phone = grvPhoneIn(text + ' ' + subject) || null;
     let desk = null;   // the same mail as a Zoho ticket: our answers of that time are known only there
     if (old) {
       const rows = ((await DB.prepare('SELECT * FROM cc_grievances WHERE thread_id IS NULL').all()) || {}).results || [];
@@ -12375,11 +12375,18 @@ async function grvReply(env, user, b) {
   return { ok: true };
 }
 // Sends one mail as grievance@ in the grievance's own mail talk and saves it. Throws when it did not go.
+// Signature of every mail from grievance@, typed or automatic (Naimuddin, 29-Dec-2026)
+const GRV_SIGN = ['Thanks & Regards,', 'Grievance Officer', 'TOMAHAWK\u00AE Tools', 'Website: https://tomahawk.tools', 'WhatsApp: ' + SR_HELP_WHATSAPP, 'Email: ' + GRV_ADDRESS];
+// The customer's mobile in a mail. Our own number is in the signature and comes back in quoted mails: never the customer's
+function grvPhoneIn(text) {
+  const all = [...String(text || '').replace(/(\d)[ -](?=\d)/g, '$1').matchAll(/(?:^|\D)(?:\+?91|0)?([6-9]\d{9})(?!\d)/g)].map(m => m[1]);
+  return all.find(p => p !== EKART_SUPPORT_PHONE) || '';
+}
 async function grvSend(env, token, g, text, by) {
   await grvCheckSender(token);
   const last = (await env.DB.prepare("SELECT msg_id, refs FROM cc_grv_mails WHERE ticket_no = ? AND dir <> 'skip' AND COALESCE(msg_id, '') <> '' ORDER BY at DESC, rowid DESC LIMIT 1").bind(g.ticket_no).first()) || {};
   const subject = /^re:/i.test(g.subject || '') ? g.subject : 'Re: ' + (g.subject || 'Your grievance');
-  const full = ['Hi ' + (String(g.customer || '').split(/\s+/)[0] || 'Customer') + ',', '', text, '', ...(text.includes(g.ticket_no) ? [] : ['Grievance no: ' + g.ticket_no, '']), 'Thanks & Regards,', 'Grievance Officer', 'TOMAHAWK\u00AE Tools'].join('\n');
+  const full = ['Hi ' + (String(g.customer || '').split(/\s+/)[0] || 'Customer') + ',', '', text, '', ...(text.includes(g.ticket_no) ? [] : ['Grievance no: ' + g.ticket_no, '']), ...GRV_SIGN].join('\n');
   const mime = ['From: TOMAHAWK Tools Grievance Officer <' + GRV_ADDRESS + '>', 'To: ' + g.email, 'Subject: =?UTF-8?B?' + utf8ToBase64(subject) + '?=',
     ...(last.msg_id ? ['In-Reply-To: ' + last.msg_id, 'References: ' + ((last.refs || '') + ' ' + last.msg_id).trim()] : []),
     ...(by === 'auto' ? ['Auto-Submitted: auto-generated'] : []),
@@ -12466,7 +12473,7 @@ async function grvFind(DB, g) {
     q = await grvPick(DB, (await ids(DB.prepare(`SELECT claim_id id FROM delhivery_orders WHERE waybill IN (${awbs.map(() => '?').join(',')}) AND claim_id IS NOT NULL LIMIT 5`).bind(...awbs))).filter(Boolean));
     if (q) return { q, how: 'courier number in the mail' };
   }
-  const phone = ((text.replace(/(\d)[ -](?=\d)/g, '$1').match(/(?:^|\D)(?:\+?91|0)?([6-9]\d{9})(?!\d)/) || [])[1]) || g.phone || '';
+  const phone = grvPhoneIn(text) || g.phone || '';
   q = await grvPick(DB, await ids(DB.prepare("SELECT claim_id id FROM warranty_claims WHERE ((?1 <> '' AND LOWER(email) = ?1) OR (?2 <> '' AND phone = ?2)) AND claim_id NOT LIKE 'TEST-%' AND created_at > datetime('now', '-180 days') ORDER BY created_at DESC LIMIT 8").bind(String(g.email || '').toLowerCase(), phone)), 30);
   return q ? { q, how: 'same customer' } : {};
 }
