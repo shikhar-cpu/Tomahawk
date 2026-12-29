@@ -9008,6 +9008,7 @@ const portalWorker = {
   // every 15 minutes). Runs checkNewRoEmails() automatically with no
   // page load, no manual trigger, no Claude involvement needed.
   async scheduled(event, env, ctx) {
+    ctx.waitUntil(mergePickupsWRN26122104(env).catch(err => console.error('merge pickups:', err.message)));   // one-time, 29-Dec-2026
     ctx.waitUntil(cleanupTestRequestWRN26122107(env).catch(err => console.error('test request clean-up:', err.message)));   // one-time, 24-Dec-2026
     // Daily Flipkart image refresh — the separate '0 13 * * *' cron
     // (13:00 UTC = 6:30pm IST, see wrangler.toml). That tick runs ONLY this
@@ -12011,6 +12012,17 @@ async function srLivePickup(DB, orderId) {
     .bind(m[1], 'R' + m[1], 'R' + m[1] + '-%').all()).results || [];
   const o = rows.find(x => !srPickupDead(x));
   return o ? 'Not booked: ' + m[1] + ' has a live pickup, ' + o.order_id + ' (' + (o.courier || 'Delhivery') + ' ' + (o.waybill || 'no tracking no.') + '). Refresh the page. Book again only after that pickup is cancelled.' : null;
+}
+// One-time, 29-Dec-2026 (Naimuddin): WRN-261221-04 had two live pickups. Today's (-2) is the real one; the
+// 24-Dec one is hidden here (its row stays, findable by tracking no.) and cancelled at Delhivery by hand.
+async function mergePickupsWRN26122104(env) {
+  const r = await env.DB.prepare(`UPDATE delhivery_orders SET cancelled_at = datetime('now'), track_stage = 'Cancelled', track_status = 'Replaced by RWRN-261221-04-2 in Tomahawk (cancel in Delhivery by hand)'
+    WHERE order_id = 'RWRN-261221-04' AND waybill = '44787410023531' AND cancelled_at IS NULL AND received_at IS NULL AND track_stage = 'Created'
+      AND EXISTS (SELECT 1 FROM warranty_claims w WHERE w.claim_id = 'WRN-261221-04' AND w.case_id = 'RWRN-261221-04')
+      AND EXISTS (SELECT 1 FROM delhivery_orders n WHERE n.order_id = 'RWRN-261221-04-2' AND n.waybill = '44787410025045' AND n.delhivery_ok = 1 AND n.cancelled_at IS NULL)`).run();
+  if (!r.meta || !r.meta.changes) return;
+  await srAddEvent(env.DB, 'WRN-261221-04', { by: 'system', kind: 'note', note: 'Two pickups merged (asked by naimuddin): RWRN-261221-04-2 (Delhivery 44787410025045) is the real one. Old pickup RWRN-261221-04 (Delhivery 44787410023531) is not used, cancel it in Delhivery.' });
+  await srJoinLostBookings(env);
 }
 async function srJoinLostBookings(env, orderId) {
   await ensureServiceRequestCols(env.DB);
