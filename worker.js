@@ -4649,7 +4649,7 @@ const portalWorker = {
         }
         if (request.method === 'GET') {
           // The old Desk tickets are off the list (Naimuddin, 29-Dec-2026); one comes back if reopened or the customer writes again
-          const rows = ((await env.DB.prepare("SELECT * FROM cc_grievances WHERE NOT (thread_id IS NULL AND COALESCE(desk_status, '') = 'Closed' AND COALESCE(last_in_at, received_at, '') < '2026-12-29 06:00:00') ORDER BY received_at DESC LIMIT 300").all()) || {}).results || [];
+          const rows = ((await env.DB.prepare("SELECT * FROM cc_grievances WHERE NOT (thread_id IS NULL AND COALESCE(desk_status, '') = 'Closed' AND COALESCE(last_in_at, received_at, '') < '2026-12-29 06:00:00') AND NOT (COALESCE(no_ask, '') = 'old' AND desk_status = 'Closed' AND closed_by = 'auto') ORDER BY received_at DESC LIMIT 300").all()) || {}).results || [];
           return json({ ok: true, rows: rows, watch: await grvWatchState(env) });
         }
       }
@@ -12132,7 +12132,7 @@ function grvText(payload) {
 }
 function grvClaims(...texts) { return [...new Set((texts.join(' ').toUpperCase().match(/\b(?:WRN|SRN|DRN|NV|QRY|WN|SN|WC)-\d{6}-\d{2,3}\b/g) || []))]; }
 
-async function grvSaveMail(env, msg) {
+async function grvSaveMail(env, msg, old) {   // old = a mail from before the mailbox was connected (grvOldMails)
   const DB = env.DB, at = grvSqlTime(Number(msg.internalDate) || Date.now());
   const labels = msg.labelIds || [], out = labels.includes('SENT');
   const from = grvAddress(grvHeader(msg, 'From')), subject = grvHeader(msg, 'Subject').slice(0, 200) || '(no subject)';
@@ -12153,9 +12153,18 @@ async function grvSaveMail(env, msg) {
     const robot = /(^|[-_.+])(no-?reply|do-?not-?reply|notifications?|mailer|newsletter)([-_.+@])/.test(from.email) || !!grvHeader(msg, 'List-Unsubscribe') ||
       /^(bulk|list|junk)$/i.test(grvHeader(msg, 'Precedence')) || /^auto-/i.test(grvHeader(msg, 'Auto-Submitted'));
     const phone = ((text + ' ' + subject).replace(/(\d)[ -](?=\d)/g, '$1').match(/(?:^|\D)(?:\+?91|0)?([6-9]\d{9})(?!\d)/) || [])[1] || null;
+    let desk = null;   // the same mail as a Zoho ticket: our answers of that time are known only there
+    if (old) {
+      const plain = v => String(v || '').replace(/^\s*((re|fwd?|fw)\s*:\s*)+/i, '').replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 150);
+      const rows = ((await DB.prepare('SELECT * FROM cc_grievances WHERE thread_id IS NULL').all()) || {}).results || [];
+      desk = rows.find(x => plain(x.subject) === plain(subject) && grvMs(x.received_at) <= grvMs(at) + 36e5) || null;
+      if (robot && !desk && !grvClaims(subject, text).length) { await save(null, 'skip').run(); return 'skip'; }
+    }
     const id = await insertWithSerialId(DB, 'GRV', 'cc_grievances', 'ticket_no', no => DB.prepare(
       "INSERT INTO cc_grievances (ticket_no, thread_id, customer, email, phone, subject, received_at, last_in_at, desk_status, claim_ids, no_ask, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Open', ?, ?, datetime('now'))")
-      .bind(no, msg.threadId, from.name, reply, phone, subject, at, at, grvClaims(subject, text).join(', '), robot ? '1' : null));
+      .bind(no, msg.threadId, from.name, reply, phone, subject, at, at, grvClaims(subject, text, (desk && desk.claim_ids) || '').join(', '), old ? 'old' : robot ? '1' : null));
+    if (desk) await DB.prepare("UPDATE cc_grievances SET received_at = MIN(received_at, COALESCE(?1, received_at)), last_in_at = MAX(last_in_at, COALESCE(?2, '')), last_out_at = ?3, first_out_at = ?4, desk_url = ?5 WHERE ticket_no = ?6")
+      .bind(desk.received_at || null, desk.last_in_at || null, desk.last_out_at || null, desk.first_out_at || null, desk.desk_url || null, id).run();
     await save(id, 'in').run();
     return 'new';
   }
@@ -12168,8 +12177,43 @@ async function grvSaveMail(env, msg) {
   const st = [save(g.ticket_no, 'in')];
   if (!auto) st.push(DB.prepare("UPDATE cc_grievances SET last_in_at = MAX(COALESCE(last_in_at, ''), ?1), claim_ids = ?2, closed_by = CASE WHEN closed_at < ?1 THEN NULL ELSE closed_by END, close_note = CASE WHEN closed_at < ?1 THEN NULL ELSE close_note END, " +
     "desk_status = CASE WHEN closed_at < ?1 THEN 'Open' ELSE desk_status END, closed_at = CASE WHEN closed_at < ?1 THEN NULL ELSE closed_at END, updated_at = datetime('now') WHERE ticket_no = ?3").bind(at, claims, g.ticket_no));
+  // An old customer who writes again now is a normal grievance; an old mail found later only moves the start back
+  if (old) st.push(DB.prepare('UPDATE cc_grievances SET received_at = MIN(received_at, ?) WHERE ticket_no = ?').bind(at, g.ticket_no));
+  else if (g.no_ask === 'old' && !auto && !bounce) st.push(DB.prepare('UPDATE cc_grievances SET no_ask = NULL WHERE ticket_no = ?').bind(g.ticket_no));
   await DB.batch(st);
   return 'in';
+}
+// Mails from before the mailbox was connected (Naimuddin, 29-Dec-2026: "fetch the old one as well which are
+// not closed as per the rule"). Read once, 40 per run, then never again. No automatic mail ever goes to them
+// (no_ask = 'old'); the ones whose request is closed stay off the list.
+const GRV_OLD_FROM = Math.floor(Date.UTC(2026, 10, 1) / 1000);
+async function grvOldMails(env, token, start) {
+  if (await saGetSetting(env.DB, 'grv_old_done')) return true;
+  const q = encodeURIComponent(`in:anywhere -in:spam -in:drafts {to:${GRV_ADDRESS} cc:${GRV_ADDRESS} deliveredto:${GRV_ADDRESS} from:${GRV_ADDRESS}} after:${GRV_OLD_FROM} before:${start + 1}`);
+  const left = await grvUnread(env, token, q);
+  for (const id of left.slice(0, 40)) {
+    const msg = await grvGet(token, '/messages/' + id + '?format=full');
+    await grvSaveMail(env, msg, Number(msg.internalDate) < start * 1000);
+  }
+  if (left.length > 40) return false;
+  await saSetSetting(env.DB, 'grv_old_done', new Date().toISOString());
+  return true;
+}
+// Mails Gmail finds for q that are not saved yet, oldest first
+async function grvUnread(env, token, q) {
+  const ids = [], fresh = [];
+  let page = '';
+  do {
+    const l = await grvGet(token, `/messages?q=${q}&includeSpamTrash=true&maxResults=100${page ? '&pageToken=' + page : ''}`);
+    ids.push(...(l.messages || []).map(m => m.id));
+    page = l.nextPageToken || '';
+  } while (page && ids.length < 2000);
+  for (let i = 0; i < ids.length; i += 80) {
+    const part = ids.slice(i, i + 80);
+    const have = new Set((((await env.DB.prepare(`SELECT gmail_id FROM cc_grv_mails WHERE gmail_id IN (${part.map(() => '?').join(',')})`).bind(...part).all()) || {}).results || []).map(x => x.gmail_id));
+    fresh.push(...part.filter(x => !have.has(x)));
+  }
+  return fresh.reverse();   // Gmail lists newest first
 }
 
 // Every 10 minutes (cron). Spam is left out; mails somebody moved to Trash are still read.
@@ -12183,26 +12227,16 @@ async function grvSync(env) {
   if (!start) { start = Math.floor(Date.now() / 1000); await saSetSetting(env.DB, 'grv_start', start); }   // older mails are already in the list as Desk tickets
   const okAt = Date.parse((await saGetSetting(env.DB, 'grv_ok_at')) || '') / 1000 || start;
   const q = encodeURIComponent('in:anywhere -in:spam -in:drafts {to:' + GRV_ADDRESS + ' cc:' + GRV_ADDRESS + ' deliveredto:' + GRV_ADDRESS + ' from:' + GRV_ADDRESS + ' from:mailer-daemon@googlemail.com} after:' + Math.floor(Math.max(start, okAt - 7 * 86400)));
-  const ids = [];
-  let page = '';
-  do {
-    const l = await grvGet(token, `/messages?q=${q}&includeSpamTrash=true&maxResults=100${page ? '&pageToken=' + page : ''}`);
-    ids.push(...(l.messages || []).map(m => m.id));
-    page = l.nextPageToken || '';
-  } while (page && ids.length < 2000);
-  const fresh = [];
-  for (let i = 0; i < ids.length; i += 80) {
-    const part = ids.slice(i, i + 80);
-    const have = new Set((((await env.DB.prepare(`SELECT gmail_id FROM cc_grv_mails WHERE gmail_id IN (${part.map(() => '?').join(',')})`).bind(...part).all()) || {}).results || []).map(x => x.gmail_id));
-    fresh.push(...part.filter(x => !have.has(x)));
-  }
-  fresh.reverse();   // Gmail lists newest first: save the oldest first
+  const fresh = await grvUnread(env, token, q);
   const n = { new: 0, in: 0, out: 0, skip: 0 };
   for (const id of fresh.slice(0, GRV_MAX_PER_RUN)) n[await grvSaveMail(env, await grvGet(token, '/messages/' + id + '?format=full'))]++;
   const left = Math.max(0, fresh.length - GRV_MAX_PER_RUN);
   if (!left) await saSetSetting(env.DB, 'grv_ok_at', new Date().toISOString());
   await saSetSetting(env.DB, 'grv_err', '');
-  return { ...n, left, ...(await grvSweep(env, token)) };
+  let oldDone = false, oldErr = '';
+  try { oldDone = await grvOldMails(env, token, start); } catch (e) { oldErr = 'old mails: ' + e.message; }
+  const w = await grvSweep(env, token, oldDone);
+  return { ...n, left, ...w, mailErr: w.mailErr || oldErr };
 }
 async function grvCron(env) {
   if (!(await grvKey(env))) return;
@@ -12356,11 +12390,11 @@ async function grvFind(DB, g) {
   return q ? { q, how: 'same customer' } : {};
 }
 // Runs after every read (10 minutes): connect, ask, close together, mark escalations
-async function grvSweep(env, token) {
+async function grvSweep(env, token, oldDone) {   // old ones are sorted only when all their mails are here
   const DB = env.DB, n = { asked: 0, closed: 0, esc: 0, mailErr: '' };
   await ensureServiceRequestCols(DB);
   await ensureQueriesTable(DB);
-  const open = ((await DB.prepare("SELECT * FROM cc_grievances WHERE thread_id IS NOT NULL AND desk_status <> 'Closed' ORDER BY received_at LIMIT 60").all()) || {}).results || [];
+  const open = ((await DB.prepare("SELECT * FROM cc_grievances WHERE thread_id IS NOT NULL AND desk_status <> 'Closed' AND (?1 = 1 OR COALESCE(no_ask, '') <> 'old') ORDER BY COALESCE(no_ask, '') = 'old', RANDOM() LIMIT 60").bind(oldDone ? 1 : 0).all()) || {}).results || [];
   let mails = 0;
   for (const g of open) {
     let q = null;
