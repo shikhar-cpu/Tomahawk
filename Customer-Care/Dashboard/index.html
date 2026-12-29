@@ -1539,13 +1539,14 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
       <div class="panel-title">New requests</div>
       <div class="req-chips" id="req-chips"></div>
       <div class="tools">
-        <input type="search" id="req-q" placeholder="Search request ID, customer, phone, order, product…">
+        <input type="search" id="req-q" placeholder="Search request ID, customer, phone, order, product, SKU…">
+        <select id="req-sort" class="sb-input" style="width:auto;min-height:32px" title="Sort" aria-label="Sort requests"><option value="new">Newest first</option><option value="old">Oldest first</option><option value="tat">Longest waiting (TAT)</option></select>
         <span class="log-refresh cc-upd" title="Updates by itself while this tab is open"></span><span class="log-refresh" id="req-refresh">&#8635; Refresh</span>
       </div>
     </div>
     <div class="table-wrap">
       <table class="case-table" id="req-table">
-        <colgroup><col style="width:11%"><col style="width:11%"><col style="width:8%"><col style="width:18%"><col style="width:12%"><col style="width:11%"><col style="width:15%"><col style="width:7%"><col style="width:7%"></colgroup><thead><tr><th>Request ID</th><th>Customer</th><th class="th-has-f">Type<button class="th-f" data-tbl="req" data-col="kind" title="Filter">&#9662;</button></th><th>Product</th><th class="th-has-f">Reference<button class="th-f" data-tbl="req" data-col="ref" title="Filter">&#9662;</button></th><th class="th-has-f">Status<button class="th-f" data-tbl="req" data-col="status" title="Filter">&#9662;</button></th><th>What&#8217;s needed</th><th>TAT</th><th>Action</th></tr></thead>
+        <colgroup><col style="width:11%"><col style="width:11%"><col style="width:8%"><col style="width:18%"><col style="width:12%"><col style="width:11%"><col style="width:15%"><col style="width:7%"><col style="width:7%"></colgroup><thead><tr><th>Request ID</th><th>Customer</th><th class="th-has-f">Type<button class="th-f" data-tbl="req" data-col="kind" title="Filter">&#9662;</button></th><th class="th-has-f">Product<button class="th-f" data-tbl="req" data-col="model" title="Filter by model">&#9662;</button><button class="th-f" data-tbl="req" data-col="ptype" title="Filter by product type" style="font-size:9px">TYPE</button></th><th class="th-has-f">Reference<button class="th-f" data-tbl="req" data-col="ref" title="Filter">&#9662;</button></th><th class="th-has-f">Status<button class="th-f" data-tbl="req" data-col="status" title="Filter">&#9662;</button></th><th>What&#8217;s needed</th><th>TAT</th><th>Action</th></tr></thead>
         <tbody id="req-body"><tr class="sk-row"><td><span class="sk-block" style="width:90px"></span></td><td><span class="sk-block" style="width:50px"></span></td><td><span class="sk-block" style="width:80px"></span></td><td><span class="sk-block" style="width:120px"></span></td><td><span class="sk-block" style="width:70px"></span></td><td><span class="sk-block" style="width:64px"></span></td><td><span class="sk-block" style="width:90px"></span></td><td><span class="sk-block" style="width:30px"></span></td><td><span class="sk-block" style="width:40px"></span></td></tr><tr class="sk-row"><td><span class="sk-block" style="width:90px"></span></td><td><span class="sk-block" style="width:50px"></span></td><td><span class="sk-block" style="width:80px"></span></td><td><span class="sk-block" style="width:120px"></span></td><td><span class="sk-block" style="width:70px"></span></td><td><span class="sk-block" style="width:64px"></span></td><td><span class="sk-block" style="width:90px"></span></td><td><span class="sk-block" style="width:30px"></span></td><td><span class="sk-block" style="width:40px"></span></td></tr><tr class="sk-row"><td><span class="sk-block" style="width:90px"></span></td><td><span class="sk-block" style="width:50px"></span></td><td><span class="sk-block" style="width:80px"></span></td><td><span class="sk-block" style="width:120px"></span></td><td><span class="sk-block" style="width:70px"></span></td><td><span class="sk-block" style="width:64px"></span></td><td><span class="sk-block" style="width:90px"></span></td><td><span class="sk-block" style="width:30px"></span></td><td><span class="sk-block" style="width:40px"></span></td></tr><tr class="sk-row"><td><span class="sk-block" style="width:90px"></span></td><td><span class="sk-block" style="width:50px"></span></td><td><span class="sk-block" style="width:80px"></span></td><td><span class="sk-block" style="width:120px"></span></td><td><span class="sk-block" style="width:70px"></span></td><td><span class="sk-block" style="width:64px"></span></td><td><span class="sk-block" style="width:90px"></span></td><td><span class="sk-block" style="width:30px"></span></td><td><span class="sk-block" style="width:40px"></span></td></tr></tbody>
       </table>
     </div>
@@ -3448,13 +3449,23 @@ window.TMSku = (function () {
   // ── Column-header filters (23-Nov-2026) ──
   // ▾ at the end of Type / Reference / Status headers. Tick one or more values;
   // nothing ticked = show all. Options + counts come from the current tile/tab.
-  var colF = { case: { kind: [], ref: [], status: [] }, req: { kind: [], ref: [], status: [] } };
+  var colF = { case: { kind: [], ref: [], status: [] }, req: { kind: [], ref: [], status: [], model: [], ptype: [] } };
   // What each filterable column holds, per table
   var COL_VAL = {
     case: { kind: function (c) { return c.type; }, ref: rowCourier, status: function (c) { return c.st.label; } },
-    req: { kind: reqKindLabel, ref: function (r) { return r.platform || '\u2014'; }, status: function (r) { var w = waitingFor(r); return w ? 'Waiting: ' + w.label : (reqBadge(r) || [r.status])[0]; } }
+    req: { model: reqModel, ptype: reqPType, kind: reqKindLabel, ref: function (r) { return r.platform || '\u2014'; }, status: function (r) { var w = waitingFor(r); return w ? 'Waiting: ' + w.label : (reqBadge(r) || [r.status])[0]; } }
   };
   var colBase = { case: [], req: [] };   // rows before column filters (for the option list)
+  // Product filters on the requests list (30-Dec-2026): model (e.g. TCD-20K) and product type
+  function reqModel(r) { var p = prodLabel(r.confirmed_product || r.product, r.confirmed_sku || (r.confirmed_product ? '' : r.order_skus)); return p.model || '\u2014'; }
+  var PTYPES = [['Chainsaw', /chain\s*saw|\bTCS/i], ['Pruner', /prun|secateur|\bTPR/i], ['Impact driver', /impact/i], ['Drill', /drill|\bTCD|\bTDD/i],
+    ['Angle grinder', /grinder|\bTAG/i], ['Laser level', /laser/i], ['Blower', /blower/i], ['Hedge trimmer', /hedge/i], ['Polisher', /polish/i],
+    ['Leaf picker', /leaf/i], ['Saw', /\bsaw\b|jigsaw|circular|reciprocat/i], ['Battery', /batter|\bTBA|\bTPBA|\bTLLB/i], ['Charger', /charger|\bCHA-/i]];
+  function reqPType(r) {
+    var t = [r.confirmed_product, r.product, r.confirmed_sku, r.order_skus].join(' ');
+    for (var i = 0; i < PTYPES.length; i++) if (PTYPES[i][1].test(t)) return PTYPES[i][0];
+    return 'Other';
+  }
   function colPass(tbl, row) {
     var f = colF[tbl];
     return Object.keys(f).every(function (k) { return !f[k].length || f[k].indexOf(COL_VAL[tbl][k](row)) !== -1; });
@@ -7165,6 +7176,8 @@ window.TMSku = (function () {
   // (opens Create Pickup prefilled; booking the pickup approves it). Every
   // action emails the customer (worker: ccClaimAction). ──
   var requests = [], reqFilter = 'verify', openReqId = null;
+  var reqPS = (function () { try { var v = localStorage.getItem('cc_req_ps'); return v === null ? 50 : +v; } catch (e) { return 50; } })();   // 0 = All
+  var reqSort = (function () { try { return localStorage.getItem('cc_req_sort') || 'new'; } catch (e) { return 'new'; } })();
   var reqPage = 1;   // requests pagination — 10 per page, same as the cases list
   // Small payment chip beside the status (16-Nov-2026) — from ccClaimsList's r.pay
   var PAY_CHIP = { pending: ['Payment pending', 'b-amber'], paid: ['Paid', 'b-green'], free: ['Free service', 'b-green'] };
@@ -7551,7 +7564,7 @@ window.TMSku = (function () {
     var test = reqTest(reqFilter);
     colBase.req = requests.filter(test); markColFilters('req');
     var rows = requests.filter(function (r) {
-      return test(r) && colPass('req', r) && (!q || [r.claim_id, r.prev_claim_id, r.name, r.phone, r.order_id, r.product, r.confirmed_product, r.email].join(' ').toLowerCase().indexOf(q) !== -1);
+      return test(r) && colPass('req', r) && (!q || [r.claim_id, r.prev_claim_id, r.name, r.phone, r.order_id, r.product, r.confirmed_product, r.email, r.order_skus, r.confirmed_sku, r.asin].join(' ').toLowerCase().indexOf(q) !== -1);
     });
     var body = document.getElementById('req-body');
     if (!rows.length) {
@@ -7574,7 +7587,11 @@ window.TMSku = (function () {
     }
     // High-priority repeats first (still open), then the usual order
     var hp = function (r) { return (r.repeat_kind === 'priority' || isDRN(r) || waitDue(waitMark(r))) && ['closed', 'not_covered'].indexOf(r.status) === -1 ? 0 : 1; };
-    rows = rows.map(function (r, i) { return [r, i]; }).sort(function (a, b) { return hp(a[0]) - hp(b[0]) || a[1] - b[1]; }).map(function (x) { return x[0]; });
+    // Sort (30-Dec-2026): newest / oldest first by received date, or longest waiting (open first, then oldest)
+    var ts = function (r) { return String(r.created_at || ''); }, fin2 = function (r) { return ['closed', 'not_covered'].indexOf(r.status) !== -1 ? 1 : 0; };
+    rows = rows.map(function (r, i) { return [r, i]; }).sort(function (a, b) {
+      return hp(a[0]) - hp(b[0]) || (reqSort === 'old' ? ts(a[0]).localeCompare(ts(b[0])) : reqSort === 'tat' ? fin2(a[0]) - fin2(b[0]) || ts(a[0]).localeCompare(ts(b[0])) : ts(b[0]).localeCompare(ts(a[0]))) || a[1] - b[1];
+    }).map(function (x) { return x[0]; });
     // Same customer (30-Dec-2026): closed older requests fold under the customer's newer row on screen.
     // Open ones are never hidden: they keep their own row with "grouped with <newest>".
     var onScreen = {}; rows.forEach(function (r) { onScreen[r.claim_id] = 1; });
@@ -7584,10 +7601,10 @@ window.TMSku = (function () {
       return !g.slice(0, g.indexOf(r)).some(function (o) { return onScreen[o.claim_id]; });
     });
     navReqs = rows.map(function (r) { return r.claim_id; });   // J/K (SK 23 Dec)
-    var total = rows.length, totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    var ps = reqPS || rows.length || 1, total = rows.length, totalPages = Math.max(1, Math.ceil(total / ps));
     if (reqPage > totalPages) reqPage = totalPages;
     if (reqPage < 1) reqPage = 1;
-    rows = rows.slice((reqPage - 1) * PAGE_SIZE, reqPage * PAGE_SIZE);
+    rows = rows.slice((reqPage - 1) * ps, reqPage * ps);
     // Always lay out 10 row slots so every tab has the same row height and spacing
     // (a tab with 7 requests looks the same as one with 29 — just with empty slots at the bottom)
     body.closest('table').classList.add('req-full');
@@ -7620,7 +7637,7 @@ window.TMSku = (function () {
         '<td class="act-cell muted">' + (r.file_count || 0) + ' file(s)</td></tr>' + sub;
     }).join('');
     // Pad any page with fewer than 10 requests up to 10 invisible rows, so row height stays fixed
-    for (var i = rows.length; i < PAGE_SIZE; i++) {
+    for (var i = rows.length; reqPS === 10 && i < PAGE_SIZE; i++) {
       body.insertAdjacentHTML('beforeend', '<tr class="req-pad" aria-hidden="true"><td colspan="9">&nbsp;<div class="sub">&nbsp;</div></td></tr>');
     }
     renderReqPager(total, totalPages);
@@ -9036,15 +9053,28 @@ window.TMSku = (function () {
       alert("Couldn't save: " + e.message); btn.disabled = false; btn.textContent = old;
     }
   }
+  // Pager (30-Dec-2026): rows per page 10 / 25 / 50 / All (remembered, default 50) + numbered pages
   function renderReqPager(total, totalPages) {
     var wrap = document.getElementById('req-pager');
-    if (total <= PAGE_SIZE) { wrap.style.display = 'none'; return; } // single page — nothing to paginate
+    if (!total) { wrap.style.display = 'none'; return; }
     wrap.style.display = 'flex';
-    document.getElementById('req-pager-ind').textContent =
-      ((reqPage - 1) * PAGE_SIZE + 1) + '\u2013' + Math.min(reqPage * PAGE_SIZE, total) + ' of ' + total + ' \u00b7 Page ' + reqPage + ' of ' + totalPages;
+    var ps = reqPS || total, from = (reqPage - 1) * ps + 1, to = Math.min(reqPage * ps, total);
+    var nums = [], add = function (n) { if (nums.indexOf(n) === -1 && n >= 1 && n <= totalPages) nums.push(n); };
+    add(1); for (var k = reqPage - 2; k <= reqPage + 2; k++) add(k); add(totalPages); nums.sort(function (a, b) { return a - b; });
+    document.getElementById('req-pager-ind').innerHTML = '<span>' + from + '\u2013' + to + ' of ' + total + '</span> ' +
+      (totalPages > 1 ? nums.map(function (n, i) { return (i && n - nums[i - 1] > 1 ? '<span class="muted">\u2026</span> ' : '') +
+        '<button class="pager-btn" data-pg="' + n + '"' + (n === reqPage ? ' aria-current="page" style="border-color:var(--accent);color:var(--accent)"' : '') + '>' + n + '</button>'; }).join(' ') : '') +
+      ' <label class="muted" style="font-size:11px">Rows <select id="req-ps" class="pager-btn" aria-label="Rows per page">' + [10, 25, 50, 0].map(function (n) {
+        return '<option value="' + n + '"' + (n === reqPS ? ' selected' : '') + '>' + (n || 'All') + '</option>'; }).join('') + '</select></label>';
     document.getElementById('req-pager-prev').disabled = reqPage <= 1;
     document.getElementById('req-pager-next').disabled = reqPage >= totalPages;
+    wrap.querySelectorAll('[data-pg]').forEach(function (b) { b.addEventListener('click', function () { reqPage = +b.dataset.pg; renderRequests(); }); });
+    document.getElementById('req-ps').addEventListener('change', function () {
+      reqPS = +this.value; try { localStorage.setItem('cc_req_ps', String(reqPS)); } catch (e) {} reqPage = 1; renderRequests();
+    });
   }
+  document.getElementById('req-sort').value = reqSort;
+  document.getElementById('req-sort').addEventListener('change', function () { reqSort = this.value; try { localStorage.setItem('cc_req_sort', reqSort); } catch (e) {} reqPage = 1; renderRequests(); });
   document.getElementById('req-pager-prev').addEventListener('click', function () { reqPage--; renderRequests(); });
   document.getElementById('req-pager-next').addEventListener('click', function () { reqPage++; renderRequests(); });
   document.getElementById('req-q').addEventListener('input', function () { reqPage = 1; renderRequests(); });
