@@ -1291,16 +1291,19 @@ body.cc-fit .an-tbl.case-table td { padding-top: 4px; padding-bottom: 4px; verti
 .grv-files { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .grv-files button { cursor: pointer; background: none; font: inherit; border: 1px solid var(--border); border-radius: 999px; padding: 5px 12px; font-size: 12.5px; color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
 #grv-modal .modal-close { flex: 0 0 auto; width: 40px; height: 40px; }
-@media (max-width: 900px) {   /* list as cards on a phone or small tablet */
+@media (max-width: 1100px) {   /* list as cards on a phone or tablet */
   #grv-panel table, #grv-panel tbody { display: block; width: 100%; min-width: 0 !important; }
   #grv-panel thead, #grv-panel colgroup { display: none; }
   #grv-panel tr.case-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
   #grv-panel tr.case-row td { display: block; width: auto; max-width: none; padding: 0 !important; border: 0 !important; background: none !important; box-shadow: none !important; }
   #grv-panel tr.case-row.urg { background: color-mix(in srgb, var(--red) 10%, transparent); box-shadow: inset 3px 0 0 var(--red); }
-  #grv-panel tr.case-row td:nth-child(3) { grid-column: 1 / -1; order: 1; white-space: normal; }
-  #grv-panel tr.case-row td:nth-child(4) { display: none; }
-  #grv-panel tr.case-row td:nth-child(5) { order: 2; }
-  #grv-panel tr.case-row td:nth-child(6) { order: 3; text-align: right; }
+  #grv-panel tr.case-row td:nth-child(2) { grid-column: 1 / -1; order: 2; color: var(--text2); }
+  #grv-panel tr.case-row td:nth-child(2):empty { display: none; }
+  #grv-panel tr.case-row td:nth-child(3) { order: 1; text-align: right; }
+  #grv-panel tr.case-row td:nth-child(4) { grid-column: 1 / -1; order: 3; }
+  #grv-panel tr.case-row td:nth-child(5) { display: none; }
+  #grv-panel tr.case-row td:nth-child(6) { order: 4; }
+  #grv-panel tr.case-row td:nth-child(7) { order: 5; text-align: right; }
 }
 @media (max-width: 700px) { #grv-modal { padding: 0; } #grv-modal .modal { min-height: 100dvh; border: 0; border-radius: 0; padding: 16px; } #grv-modal .cm-acts .case-act { flex: 1 1 100%; min-height: 44px; } }
 
@@ -1312,12 +1315,21 @@ body.cc-fit .an-tbl.case-table td { padding-top: 4px; padding-bottom: 4px; verti
 #grv-link-box .muted { padding: 0; text-align: left; }
 body.cc-fit #grv-panel .case-table { height: auto; table-layout: fixed; font-size: 13px; }
 body.cc-fit #grv-panel .case-table td { padding-top: 9px; padding-bottom: 9px; vertical-align: middle; overflow: hidden; text-overflow: ellipsis; }
+@media (min-width: 1101px) {   /* every row one line and the same height; on a PC screen 10 rows fill the panel */
+  body.cc-fit #grv-panel .case-table td { height: 40px; padding-top: 0; padding-bottom: 0; white-space: nowrap; }
+  body.cc-fit #grv-panel .case-table td:nth-child(2) { color: var(--text2); }
+}
+@media (min-width: 1101px) and (min-height: 640px) {
+  body.cc-fit #grv-panel .table-wrap { container-type: size; }
+  body.cc-fit #grv-panel .case-table th { height: 34px; padding-top: 0; padding-bottom: 0; }
+  body.cc-fit #grv-panel .case-table td { height: clamp(28px, calc((100cqh - 35px) / 10), 64px); }
+}
 #grv-panel tr.case-row:focus-visible { outline: 2px solid var(--hero); outline-offset: -2px; }
 #gr-q { width: 300px; max-width: 100%; }
 @media (min-width: 701px) and (max-width: 1100px) { html .site-header .sys-status, html .site-header .user-name { display: none !important; } html .site-header .header-logo { min-width: 0; } html .site-header .logo-tagline { font-size: 13px !important; letter-spacing: 0 !important; white-space: nowrap; } }   /* header fits a tablet */
-@media (max-width: 900px) {
+@media (max-width: 1100px) {
   .ap-cards { gap: 8px; } .ap-card { flex: 1 1 0; min-width: 0; padding: 10px 12px; } .ap-card b { font-size: 22px; }
-  body.cc-fit #grv-panel .case-table td { overflow: visible; }
+  body.cc-fit #grv-panel .case-table td { overflow: visible; white-space: normal; }
   #grv-panel tr.gr-line td { display: block; padding: 24px !important; }
 }
 @media (max-width: 700px) {
@@ -1352,9 +1364,9 @@ body.cc-fit #grv-panel .case-table td { padding-top: 9px; padding-bottom: 9px; v
       <div class="tools"><input type="search" id="gr-q" autocomplete="off" placeholder="Search name, mobile, request ID, subject"></div></div>
     <div class="table-wrap">
       <table class="case-table">
-        <colgroup><col style="width:11%"><col style="width:15%"><col style="width:32%"><col style="width:12%"><col style="width:16%"><col style="width:14%"></colgroup>
-        <thead><tr><th>Grievance</th><th>Customer</th><th>Subject</th><th>Received</th><th>Status</th><th>Deadline</th></tr></thead>
-        <tbody id="grv-body"><tr class="gr-line"><td colspan="6"><span class="sk-block" style="display:block;width:100%;height:26px"></span></td></tr><tr class="gr-line"><td colspan="6"><span class="sk-block" style="display:block;width:100%;height:26px"></span></td></tr><tr class="gr-line"><td colspan="6"><span class="sk-block" style="display:block;width:100%;height:26px"></span></td></tr><tr class="gr-line"><td colspan="6"><span class="sk-block" style="display:block;width:100%;height:26px"></span></td></tr><tr class="gr-line"><td colspan="6"><span class="sk-block" style="display:block;width:100%;height:26px"></span></td></tr><tr class="gr-line"><td colspan="6"><span class="sk-block" style="display:block;width:100%;height:26px"></span></td></tr></tbody>
+        <colgroup><col style="width:11%"><col style="width:11%"><col style="width:14%"><col style="width:29%"><col style="width:12%"><col style="width:14%"><col style="width:9%"></colgroup>
+        <thead><tr><th>Grievance</th><th>Request</th><th>Customer</th><th>Subject</th><th>Received</th><th>Status</th><th>Deadline</th></tr></thead>
+        <tbody id="grv-body"><tr class="gr-line"><td colspan="7"><span class="sk-block" style="display:block;width:100%;height:22px"></span></td></tr><tr class="gr-line"><td colspan="7"><span class="sk-block" style="display:block;width:100%;height:22px"></span></td></tr><tr class="gr-line"><td colspan="7"><span class="sk-block" style="display:block;width:100%;height:22px"></span></td></tr><tr class="gr-line"><td colspan="7"><span class="sk-block" style="display:block;width:100%;height:22px"></span></td></tr><tr class="gr-line"><td colspan="7"><span class="sk-block" style="display:block;width:100%;height:22px"></span></td></tr><tr class="gr-line"><td colspan="7"><span class="sk-block" style="display:block;width:100%;height:22px"></span></td></tr><tr class="gr-line"><td colspan="7"><span class="sk-block" style="display:block;width:100%;height:22px"></span></td></tr><tr class="gr-line"><td colspan="7"><span class="sk-block" style="display:block;width:100%;height:22px"></span></td></tr><tr class="gr-line"><td colspan="7"><span class="sk-block" style="display:block;width:100%;height:22px"></span></td></tr><tr class="gr-line"><td colspan="7"><span class="sk-block" style="display:block;width:100%;height:22px"></span></td></tr></tbody>
       </table>
     </div>
     <div class="pager" id="pager">
@@ -1485,7 +1497,7 @@ body.cc-fit #grv-panel .case-table td { padding-top: 9px; padding-bottom: 9px; v
     // One Google sign-in by an admin starts (or restarts) the mailbox
     document.getElementById('grv-link-box').hidden = !loaded || !!grvErr || window.TM_ROLE !== 'admin' || (grvWatch.on && !grvWatch.stopped);
     pager.style.display = 'none';
-    function line(t) { body.innerHTML = '<tr class="gr-line"><td colspan="6" class="muted">' + esc(t) + '</td></tr>'; }
+    function line(t) { body.innerHTML = '<tr class="gr-line"><td colspan="7" class="muted">' + esc(t) + '</td></tr>'; }
     if (grvErr) { line(grvErr); return; }
     if (!loaded) return;
     var q = document.getElementById('gr-q').value.trim().toLowerCase();
@@ -1502,7 +1514,8 @@ body.cc-fit #grv-panel .case-table td { padding-top: 9px; padding-bottom: 9px; v
     body.innerHTML = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(function (g) {
       var st = grvState(g);
       return '<tr class="case-row' + (st.us ? ' urg' : st.k === 'closed' ? ' grv-quiet' : '') + '" tabindex="0" data-g="' + esc(g.ticket_no) + '">' +
-        '<td class="mono">' + (g.thread_id ? '' : '#') + esc(g.ticket_no) + (g.request_id || g.claim_ids ? '<div class="sub mono">' + esc(g.request_id || g.claim_ids) + '</div>' : '') + '</td>' +
+        '<td class="mono">' + (g.thread_id ? '' : '#') + esc(g.ticket_no) + '</td>' +
+        '<td class="mono" title="' + esc(g.request_id || g.claim_ids || '') + '">' + esc(g.request_id || g.claim_ids || '') + '</td>' +
         '<td title="' + esc(g.customer || '') + '">' + esc(g.customer || '\u2014') + '</td>' +
         '<td title="' + esc(g.subject || '') + '">' + esc(g.subject || '\u2014') + '</td>' +
         '<td>' + esc(fmtWhen(g.received_at)) + '</td>' +
