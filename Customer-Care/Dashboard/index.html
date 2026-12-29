@@ -362,6 +362,8 @@ body.cc-fit .pager { padding: 6px 0 4px; margin-top: 0; }
 /* Pagination footer — same pattern as the Blinkit RO Ledger */
 .pager { display: none; align-items: center; justify-content: center; gap: 1rem; padding: 12px 0 0; border-top: 1px solid var(--border); margin-top: 4px; }
 .pager-btn { padding: 5px 10px; font-size: 11px; font-weight: 600; border-radius: 5px; background: transparent; color: var(--text); border: 1px solid var(--border); cursor: pointer; font-family: inherit; }
+#req-pager .pager-btn { min-height: 36px; min-width: 36px; font-size: 12px; }
+@media (max-width: 640px) { #req-pager { flex-wrap: wrap; gap: 8px; } #req-pager .pager-btn { min-height: 44px; min-width: 44px; } }
 .pager-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
 .pager-btn:disabled { opacity: .4; cursor: not-allowed; }
 .pager-ind { font-size: 11px; color: var(--text2); font-family: 'DM Mono', monospace; white-space: nowrap; }
@@ -390,7 +392,7 @@ body.cc-fit .pager { padding: 6px 0 4px; margin-top: 0; }
 .b-blue { background: color-mix(in srgb, var(--text) 15%, transparent); color: var(--text); }
 .b-gray { background: var(--surface2); color: var(--text2); }
 .b-red { background: color-mix(in srgb, var(--red) 15%, transparent); color: var(--red); }
-.grp-chip { font-family: inherit; font-size: 11px; font-weight: 700; margin-top: 4px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface2); color: var(--text); cursor: pointer; }
+.grp-chip { font-family: inherit; font-size: 11px; font-weight: 700; margin-top: 4px; padding: 2px 10px; min-height: 32px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface2); color: var(--text); cursor: pointer; }
 .grp-line { white-space: normal; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 3px; }
 .grp-line .grp-chip { margin-top: 0; white-space: nowrap; }
 .grp-line .rep-chip { margin-left: 0; }
@@ -6585,6 +6587,10 @@ window.TMSku = (function () {
   }
   function mcfBannerHtml(r) {
     var m = mcfEv(r); if (!m || r.case_id || ['closed', 'not_covered'].indexOf(r.status) !== -1) return '';
+    var late = m.eta && m.eta < new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+    if (late) return '<div class="mcf-bar" role="status" style="background:#B45309"><span class="mcf-ico">&#9888;&#65039;</span><div><b>Arrival date passed</b> — free ' + esc(m.part || 'part') + ' sent by ' + esc(m.how || 'Amazon MCF') +
+      (m.ref ? ' · order <span class="mono">' + esc(m.ref) + '</span>' : '') + ' was due ' + esc(fmtDay(m.eta)) + '. Check delivery with the customer.' +
+      (m.next ? '<span class="mcf-next">If it didn’t fix it → next: ' + esc(m.next) + '</span>' : '') + '</div></div>';
     return '<div class="mcf-bar" role="status"><span class="mcf-ico">&#9989;</span><div><b>No action needed</b> — free ' + esc(m.part || 'part') + ' sent by ' + esc(m.how || 'Amazon MCF') +
       (m.ref ? ' · order <span class="mono">' + esc(m.ref) + '</span>' : '') + (m.eta ? ' · arriving by ' + esc(fmtDay(m.eta)) : '') +
       (m.next ? '<span class="mcf-next">If it doesn’t fix it → next: ' + esc(m.next) + '</span>' : '') + '</div></div>';
@@ -7522,16 +7528,21 @@ window.TMSku = (function () {
     return ev.length ? ev[ev.length - 1].at : r.updated_at;
   }
   // An earlier request of this customer was closed before this one came in
+  function directLink(r, o) {   // same mobile or same order, not only joined through a third request
+    return (grpPhone(r.phone) && grpPhone(r.phone) === grpPhone(o.phone)) || (grpOrder(r.order_id) && grpOrder(r.order_id) === grpOrder(o.order_id)) ||
+      (!!r.repeat_of && [o.claim_id, o.prev_claim_id].indexOf(r.repeat_of) !== -1) || (!!o.repeat_of && [r.claim_id, r.prev_claim_id].indexOf(o.repeat_of) !== -1);
+  }
   function cameBackAfter(r) {
     var t = Date.parse(String(r.created_at || '').replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(r.created_at || '') ? '' : 'Z'));
     return reqGroup(r).filter(function (o) {
-      if (o === r || !isClosedReq(o)) return false;
+      if (o === r || !isClosedReq(o) || !directLink(r, o)) return false;
       var c = closedAt(o); if (!c) return false;
       var ct = Date.parse(String(c).replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(c) ? '' : 'Z'));
       return !isNaN(t) && !isNaN(ct) && ct < t;
     })[0] || null;
   }
   function sameOrderOr30(r, o) {
+    if (!directLink(r, o)) return false;
     if (grpOrder(r.order_id) && grpOrder(r.order_id) === grpOrder(o.order_id)) return true;
     if (reqModel(r) === '\u2014' || reqModel(r) !== reqModel(o)) return false;   // a different product is not a repeat
     var a = Date.parse(String(r.created_at || '').replace(' ', 'T')), b = Date.parse(String(o.created_at || '').replace(' ', 'T'));
