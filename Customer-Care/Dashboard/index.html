@@ -1280,6 +1280,16 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
 #case-modal .modal-close { width: 40px; height: 40px; flex: 0 0 40px; font-size: 15px; }
 #case-body-modal { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 22px var(--pad) 0; display: flex; flex-direction: column; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
 #case-body-modal .stp { margin-bottom: 14px; flex: 0 0 auto; }
+/* "At a glance" strip under the step bar (30-Dec-2026): the whole case in one row of chips */
+.gl { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; flex: 0 0 auto; }
+.gl-c { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 7px 11px; font-size: 13.5px; min-width: 0; max-width: 100%; }
+.gl-c .cm-k { margin-bottom: 1px; }
+.gl-prob { flex: 1 1 260px; }
+.gl-prob .gl-t { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gl-prob.open .gl-t { white-space: normal; }
+.gl-more { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; font-size: 12px; }
+.gl-next { border-color: var(--hero); display: flex; gap: 10px; align-items: center; }
+.gl-next .case-act { min-height: 36px; padding: 0 12px; font-size: 13px; }
 .one-task > div:not([hidden]) { border: 2px solid var(--hero); border-radius: 12px; padding: 14px 16px; margin: 0 0 14px !important; scroll-margin-top: 14px; }
 .one-grid { display: grid; gap: 0 20px; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; padding-bottom: 18px; flex: 1 0 auto; }
 .one-col { min-width: 0; }
@@ -3988,6 +3998,8 @@ window.TMSku = (function () {
     orderInfo(id).then(function (d) {
       var box = document.getElementById('rq-items'); if (!box || openKey !== key) return;
       var ls = markReported(orderLines(d), r, d), rev = c && c.reverse && !pickupDead(c.reverse) ? pickedText(c.reverse) : {};
+      var gi = document.getElementById('gl-items');   // At a glance: "Bare tool ×1 + 2Ah battery ×2"
+      if (gi && ls.length) gi.innerHTML = ls.map(function (l) { return '<span title="' + esc(l.name || l.sku) + '">' + esc(l.name ? shortTitle(l.name) : l.sku) + '</span> ×' + l.qty; }).join(' + ');
       if (!ls.length || (ls.length === 1 && ls[0].qty < 2)) return;
       box.innerHTML = '<span class="rq-lbl">In this order :</span><div class="oi-list">' + ls.map(function (l) {
         return '<div>' + (l.rep ? '<b>' : '') + '<span class="mono">' + esc(l.sku) + '</span> × ' + l.qty + (l.rep ? '</b>' : '') +
@@ -6459,7 +6471,7 @@ window.TMSku = (function () {
     stepsCtx = { c: c, r: r, pay: null };
     var pays = casePaysShown(r), refund = c ? refundInfoHtml(c) : '';
     var box = document.getElementById('case-body-modal');
-    box.innerHTML = '<div id="cc-steps"></div>' +
+    box.innerHTML = '<div id="cc-steps"></div>' + glanceHtml(c, r, sh, computeSteps(c, r, null)) +
       // The form of the button just clicked opens here, on top
       '<div class="one-task"><div id="cm-confirm" hidden></div><div id="req-close-box" hidden></div><div id="req-compose" hidden></div><div id="req-fix-box" hidden></div></div>' +
       '<div class="one-grid">' +
@@ -6497,6 +6509,7 @@ window.TMSku = (function () {
     });
     if (pays) { payView = c ? 'case' : 'req'; payClaim = r.claim_id; } else { payView = null; payClaim = null; }
     if (r) wireRequest(r);
+    wireGlance();
     fillOrderItems(c, r);
     if (c) wireCase(c, r, legs);
     if (pays) { loadPayment(r, false); loadCoupon(r); }
@@ -6524,6 +6537,48 @@ window.TMSku = (function () {
   }
 
   // Customer: the request's details. What the courier booking has different is shown under it.
+  // ── At a glance (30-Dec-2026) ──
+  // Long Amazon titles → a short product name: no "Tomahawk", nothing after | or " - " or ",", first 6 words.
+  function shortTitle(t) {
+    var x = String(t || '').replace(/^\s*tomahawk(\s*(®|tools))?\s*/i, '').split(/\s*\|\s*|\s+-\s+|,\s*|\s*\(/)[0].trim();
+    var w = x.split(/\s+/); return w.length > 6 ? w.slice(0, 6).join(' ') + '…' : x;
+  }
+  function modelOf(r, c) {
+    var sku = (r && (r.confirmed_sku || String(r.order_skus || '').split(',')[0])) || (c && c.product) || '';
+    return String(sku).replace(/\s+x\d+$/i, '').split(/\s+-\s+/)[0].trim();
+  }
+  function itemsFromSkus(v) {   // "TCS-8A, TBA-2AH x2" → "TCS-8A ×1 + TBA-2AH ×2"
+    return String(v || '').split(',').map(function (x) { x = x.trim(); if (!x) return ''; var m = /^(.*?)\s+x(\d+)$/i.exec(x); return m ? m[1] + ' ×' + m[2] : x + ' ×1'; }).filter(Boolean).join(' + ');
+  }
+  function glanceHtml(c, r, sh, st) {
+    var chip = function (k, v, cls, title) { return '<div class="gl-c' + (cls ? ' ' + cls : '') + '"' + (title ? ' title="' + esc(title) + '"' : '') + '><div class="cm-k">' + k + '</div><div>' + (v || '&#8212;') + '</div></div>'; };
+    var name = (r && r.name) || sh.name, city = (r && r.city) || sh.city;
+    var full = (r && r.product) || (c && c.product) || '', model = modelOf(r, c), short = shortTitle(full);
+    var prod = esc(short || model) + (model && short && key36(short).indexOf(key36(model)) === -1 ? ' · <span class="mono">' + esc(model) + '</span>' : '');
+    var words = r ? splitDesc(r.description).text : '';
+    var bought = r && r.order_date, stage = st ? (st.outcome ? st.outcome.label : st.cur < 7 ? STEP_DEFS[st.cur][2] : 'Done') : '';
+    return '<div class="gl" id="cc-glance">' +
+      chip('Customer', esc(name || '') + (city ? ' <span class="muted">· ' + esc(city) + '</span>' : '')) +
+      chip('Product', prod, '', full) +
+      chip('In the order', '<span id="gl-items">' + esc(itemsFromSkus(r && r.order_skus)) + '</span>') +
+      (r ? chip('Problem', '<span class="gl-t">' + (words ? '\u201c' + esc(words) + '\u201d' : '<span class="muted">(no message)</span>') + '</span>' +
+        (words.length > 60 ? '<button type="button" class="gl-more" id="gl-more">more</button>' : ''), 'gl-prob') : '') +
+      (r ? chip('Purchased', bought ? esc(fmtDay(bought)) + agoText(bought) : '') : '') +
+      (r && !isDRN(r) ? chip('Delivered', r.delivered_at ? esc(fmtDay(String(r.delivered_at).slice(0, 10))) + agoText(r.delivered_at) : '<span class="muted">not yet / checking</span>') : '') +
+      (r && !isDRN(r) ? chip('Warranty', wtyPill(r, r.warranty_until)) : '') +
+      '<div class="gl-c gl-next"><div><div class="cm-k">Next step</div><div><b>' + esc(stage) + '</b></div></div><span id="gl-go"></span></div>' +
+    '</div>';
+  }
+  function wireGlance() {   // the one primary button of the bottom bar, repeated in the strip
+    var go = document.getElementById('gl-go'), main = document.querySelector('#cm-main-acts .case-act.primary');
+    if (go && main) {
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'case-act primary'; b.innerHTML = main.innerHTML;
+      if (main.classList.contains('locked')) b.classList.add('locked');
+      b.addEventListener('click', function () { main.click(); }); go.appendChild(b);
+    }
+    var more = document.getElementById('gl-more');
+    if (more) more.addEventListener('click', function () { var p = more.closest('.gl-prob'); p.classList.toggle('open'); more.textContent = p.classList.contains('open') ? 'less' : 'more'; });
+  }
   // label | value table (30-Dec-2026). rows: [label, html] — html is already escaped; falsy rows are skipped
   function kvTable(rows) {
     return '<table class="kv-tbl"><tbody>' + rows.filter(Boolean).map(function (x) {
@@ -7498,6 +7553,8 @@ window.TMSku = (function () {
     var out = { text: '', chips: [], date: '' };
     var s = String(d || '');
     out.text = s.replace(/\s*\[[^\]]*\]\s*/g, ' ').replace(/\s+/g, ' ').trim();
+    // Only the customer's own words: drop the form's "Other issue with the machine. Customer wrote:" lead-in (30-Dec-2026)
+    out.text = out.text.replace(/^[^"\u201c]{0,100}?\bCustomer wrote\s*:\s*/i, '').replace(/^["\u201c](.*)["\u201d]$/, '$1');
     (s.match(/\[[^\]]*\]/g) || []).forEach(function (tag) {
       var x = tag.slice(1, -1).trim();
       // Only notes that add something not already on screen (03-Nov-2026):
