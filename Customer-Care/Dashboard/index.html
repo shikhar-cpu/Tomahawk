@@ -6481,7 +6481,7 @@ window.TMSku = (function () {
     // Header: ID + status · received · courier order numbers
     var rb = r ? reqBadge(r) || [r.status, 'b-gray'] : null;
     document.getElementById('case-title').innerHTML = esc(r ? r.claim_id : c.caseNo) + (c ? ' ' + badgeHtml(c.st) : '') +
-      (rb && (!c || fin) ? ' <span class="badge ' + rb[1] + '">' + esc(rb[0]) + '</span>' : '') + repeatChip(r) + againChip(r);
+      (rb && (!c || fin) ? ' <span class="badge ' + rb[1] + '">' + esc(rb[0]) + '</span>' : '') + repeatChip(r) + againChip(r) + (r ? mcfChip(r) + waitChip(r) : '');
     document.getElementById('case-sub').innerHTML = [
       r ? 'Received ' + esc(fmtWhen(r.created_at)) + ageText(r.created_at) : '',
       r && r.repeat_of ? 'earlier ' + esc(r.repeat_of) : '',
@@ -6498,7 +6498,7 @@ window.TMSku = (function () {
     var box = document.getElementById('case-body-modal');
     box.innerHTML = '<div id="cc-steps"></div>' + (r ? mcfBannerHtml(r) : '') + glanceHtml(c, r, sh, computeSteps(c, r, null)) +
       // The form of the button just clicked opens here, on top
-      '<div class="one-task"><div id="cm-confirm" hidden></div><div id="req-close-box" hidden></div><div id="req-compose" hidden></div><div id="req-fix-box" hidden></div></div>' +
+      '<div class="one-task"><div id="cm-confirm" hidden></div><div id="req-close-box" hidden></div><div id="req-compose" hidden></div><div id="req-fix-box" hidden></div><div id="req-mark-box" hidden></div></div>' +
       '<div class="one-grid">' +
         // 4 main sections (26-Dec-2026): 1 who + what they bought, money + courier right below · 2 the problem + photos, remark (final verdict) right below · 3 our work
         '<div class="one-col one-a">' +
@@ -6578,7 +6578,99 @@ window.TMSku = (function () {
     var m = mcfEv(r); if (!m || r.case_id || ['closed', 'not_covered'].indexOf(r.status) !== -1) return '';
     return ' <span class="badge b-mcf rep-chip" title="' + esc('Free ' + (m.part || 'part') + ' sent by ' + (m.how || 'MCF') + (m.ref ? ' · ' + m.ref : '')) + '">' + (/mcf/i.test(m.how || '') ? 'MCF' : 'Part') + ' sent · no action</span>';
   }
-  var sendAnotherFor = null;   // claim the team confirmed "send another" for (worker needs send_another)
+  var sendAnotherFor = null;
+  // ── Waiting on… / ⛔ Hold by Shikhar (30-Dec-2026) — latest 'waiting' event not followed by 'waiting_clear' ──
+  var WAIT_ON = { factory: 'Factory', staff: 'Staff', call: 'Call later', customer: 'Customer', hold: '\u26D4 Hold by Shikhar' };
+  function waitMark(r) {
+    var ev = (r && r.events) || [];
+    for (var i = ev.length - 1; i >= 0; i--) { if (ev[i].kind === 'waiting_clear') return null; if (ev[i].kind === 'waiting') return ev[i]; }
+    return null;
+  }
+  function waitDue(w) { return !!(w && w.due && Date.parse(w.due) <= Date.now()); }
+  function isBoss() { return window.TM_ROLE === 'admin' || window.TM_USER === 'shikhar'; }
+  function waitChip(r) {
+    var w = waitMark(r); if (!w || ['closed', 'not_covered'].indexOf(r.status) !== -1) return '';
+    var due = w.due ? ' \u00b7 ' + (waitDue(w) ? 'DUE ' : 'due ') + fmtWhen(w.due) : '';
+    return ' <span class="badge ' + (w.on === 'hold' || waitDue(w) ? 'b-red' : 'b-amber') + ' rep-chip" title="' + esc(w.note || '') + '">' +
+      esc((WAIT_ON[w.on] || w.on) + (w.who ? ' (' + w.who + ')' : '') + due) + '</span>';
+  }
+  // Hold: every action button of the request is locked for staff (worker refuses too); notes stay open
+  function applyHold(r) {
+    var w = waitMark(r); if (!w || w.on !== 'hold' || isBoss()) return;
+    document.querySelectorAll('#req-acts button, #gl-go button').forEach(function (b) { if (b.id === 'req-more') return; b.disabled = true; b.title = 'On hold by Shikhar \u2014 only notes until he releases it'; });
+  }
+  // ── Technical questions (30-Dec-2026): moved by hand, display tab only (WRN/SRN/DRN type unchanged) ──
+  function isTech(r) { var ev = ((r && r.events) || []).filter(function (e) { return e.kind === 'recat'; }).pop(); return !!ev && ev.to === 'tech'; }
+  // ── "More" panel: marks that need no booking ──
+  function markPanel(r) {
+    var box = document.getElementById('req-mark-box'); if (!box) return;
+    var w = waitMark(r), held = w && w.on === 'hold' && !isBoss();
+    var now = new Date(Date.now() + 330 * 60000 + 3600000).toISOString().slice(0, 16);
+    box.innerHTML = '<div class="cm-sec-title" style="margin-bottom:8px">More</div><div class="mk-grid">' +
+      (held ? '' : '<button class="case-act" data-mk="mcf">Part sent outside portal (MCF / warehouse)</button>') +
+      (held ? '' : '<button class="case-act" data-mk="recat">' + (isTech(r) ? 'Move back to its normal tab' : 'Move to Technical questions') + '</button>') +
+      (held ? '' : '<button class="case-act" data-mk="wait">Waiting on\u2026</button>') +
+      (w && (!held) ? '<button class="case-act" data-mk="clear">' + (w.on === 'hold' ? 'Release hold' : 'Not waiting any more') + '</button>' : '') +
+      (isBoss() && !(w && w.on === 'hold') ? '<button class="case-act danger" data-mk="hold">\u26D4 Hold (staff can\u2019t act)</button>' : '') +
+      '<button class="case-act" data-mk="amz">Make this spare on Amazon</button>' +
+      '<button class="case-act" data-mk="x">Cancel</button></div><div id="mk-form" style="margin-top:12px"></div>';
+    box.hidden = false; box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    var form = document.getElementById('mk-form');
+    var send = async function (body, btn) {
+      btn.disabled = true;
+      try {
+        var res = await post('ccCaseMark', Object.assign({ claim_id: r.claim_id }, body));
+        if (!res || !res.ok) throw new Error((res && res.error) || 'failed');
+      } catch (e) { alert("Couldn't save: " + e.message); btn.disabled = false; return; }
+      try { await load(false); openRequest(r.claim_id); } catch (e) { alert('Saved. The page did not refresh, press Refresh.'); }
+    };
+    box.querySelectorAll('[data-mk]').forEach(function (b) { b.addEventListener('click', function () {
+      var k = b.dataset.mk;
+      if (k === 'x') { box.hidden = true; box.innerHTML = ''; return; }
+      if (k === 'recat') { send({ mark: 'recat', to: isTech(r) ? 'normal' : 'tech' }, b); return; }
+      if (k === 'clear') { send({ mark: 'waiting_clear' }, b); return; }
+      if (k === 'hold') { if (confirm('Put ' + r.claim_id + ' on hold? Staff can only add notes until you release it.')) send({ mark: 'waiting', on: 'hold', note: 'Hold by Shikhar' }, b); return; }
+      if (k === 'mcf') {
+        form.innerHTML = '<div class="cm-summary">' +
+          '<div><div class="cm-k">Sent by</div><select class="sb-input" id="mk-how"><option>Amazon MCF</option><option>Warehouse</option></select></div>' +
+          '<div><div class="cm-k">Part</div><input class="sb-input" id="mk-part" maxlength="60" placeholder="e.g. charger"></div>' +
+          '<div><div class="cm-k">Order / AWB</div><input class="sb-input mono" id="mk-ref" maxlength="60" placeholder="e.g. ' + esc(r.claim_id) + '-CHG1"></div>' +
+          '<div><div class="cm-k">Arriving by</div><input class="sb-input" id="mk-eta" type="date"></div>' +
+          '<div class="span2"><div class="cm-k">If it doesn\u2019t fix it, next</div><input class="sb-input" id="mk-next" maxlength="120" placeholder="e.g. free battery"></div></div>' +
+          '<div class="cm-acts" style="border-top:none;padding-top:0;margin-top:10px"><button class="case-act primary" id="mk-go">Save \u00b7 no message to the customer</button></div>';
+        document.getElementById('mk-go').addEventListener('click', function () {
+          var body = { mark: 'sent_outside', how: document.getElementById('mk-how').value, part: document.getElementById('mk-part').value.trim(),
+            ref: document.getElementById('mk-ref').value.trim(), eta: document.getElementById('mk-eta').value, next: document.getElementById('mk-next').value.trim() };
+          if (!body.part) { alert('Write which part was sent.'); return; }
+          send(body, this);
+        });
+        return;
+      }
+      if (k === 'wait') {
+        form.innerHTML = '<div class="cm-summary">' +
+          '<div><div class="cm-k">Waiting on</div><select class="sb-input" id="mk-on"><option value="factory">Factory</option><option value="staff">Staff</option><option value="call">Call later</option><option value="customer">Customer</option></select></div>' +
+          '<div><div class="cm-k">Who (optional)</div><input class="sb-input" id="mk-who" maxlength="40" placeholder="e.g. Raju"></div>' +
+          '<div><div class="cm-k">Come back on</div><input class="sb-input" id="mk-due" type="datetime-local" value="' + now + '"></div>' +
+          '<div class="span3"><div class="cm-k">Note (optional)</div><input class="sb-input" id="mk-note" maxlength="200"></div></div>' +
+          '<div class="cm-acts" style="border-top:none;padding-top:0;margin-top:10px"><button class="case-act primary" id="mk-go">Save</button>' +
+          '<span class="cm-muted">The request comes back to the top of the list at this time.</span></div>';
+        document.getElementById('mk-go').addEventListener('click', function () {
+          var d = document.getElementById('mk-due').value;
+          send({ mark: 'waiting', on: document.getElementById('mk-on').value, who: document.getElementById('mk-who').value.trim(),
+            due: d ? new Date(d + ':00+05:30').toISOString() : '', note: document.getElementById('mk-note').value.trim() }, this);
+        });
+        return;
+      }
+      if (k === 'amz') {   // Stub (30-Dec-2026): design only, nothing is sent to Amazon or the worker yet
+        form.innerHTML = '<div class="cm-summary">' +
+          '<div><div class="cm-k">Model</div><input class="sb-input mono" id="mk-model" value="' + esc(modelOf(r, null)) + '"></div>' +
+          '<div><div class="cm-k">Part</div><input class="sb-input" id="mk-apart" maxlength="60" placeholder="e.g. pruner blade (small)"></div>' +
+          '<div><div class="cm-k">Photo</div><input class="sb-input" id="mk-photo" type="file" accept="image/*"></div></div>' +
+          '<div class="cm-acts" style="border-top:none;padding-top:0;margin-top:10px"><button class="case-act" disabled title="Coming soon: goes to Care, who lists it on Amazon">Send to Care (coming soon)</button>' +
+          '<span class="cm-muted">Not connected yet. Care will list the spare on Amazon from this.</span></div>';
+      }
+    }); });
+  }   // claim the team confirmed "send another" for (worker needs send_another)
   // ── At a glance (30-Dec-2026) ──
   // Long Amazon titles → a short product name: no "Tomahawk", nothing after | or " - " or ",", first 6 words.
   function shortTitle(t) {
@@ -6747,6 +6839,7 @@ window.TMSku = (function () {
       if (open && !nv && !oow && !drn && !r.spare_only) q += fixSentHtml(r) +
         '<button type="button" class="case-act" id="req-fix-part" title="Mail the customer: free spare part, courier it, or pickup">Approve: spare part can fix it</button>' +
         '<button type="button" class="case-act" id="req-fix-back" title="Mail the customer: courier it or pickup">Approve: product must come back</button>';
+      if (!fin) q += '<button type="button" class="case-act" id="req-more" title="Sent by MCF · Move to Technical · Waiting on… · Hold">More &#9662;</button>';
       q += fin ? '<button class="case-act" data-k="reopen">Reopen</button>' : '<button class="case-act danger" id="req-close">Close request</button>';
       h += '<span id="req-acts">' + q + '</span>';
     }
@@ -6772,6 +6865,8 @@ window.TMSku = (function () {
     on('req-drn-replace', function (b) { startPickup(r, b, 'replace'); });
     on('req-drn-refund', function (b) { startPickup(r, b, 'refund'); });
     on('req-self', function () { if (noteGate()) selfShipPanel(r); });
+    on('req-more', function () { markPanel(r); });
+    applyHold(r);
     on('req-fix-part', function () { if (noteGate()) fixChoicePanel(r, 'part'); });
     on('req-fix-back', function () { if (noteGate()) fixChoicePanel(r, 'return'); });
     // Re-book keeps the first booking's job (Refund / Replacement / Repair)
@@ -7127,8 +7222,10 @@ window.TMSku = (function () {
     { key: 'delivery', label: 'Delivery issues', test: function (r) { return isToReview(r) && isDRN(r); } },
     // NV- = order not found when submitted → verified in its own tab first, then it becomes WRN-/SRN- and moves to its review tab
     { key: 'verify', label: 'Verify order (NV)', test: function (r) { return isNV(r) && ['closed', 'not_covered'].indexOf(r.status) === -1; } },
-    { key: 'service', label: 'Service requests', test: function (r) { return isToReview(r) && isSRN(r); } },
-    { key: 'warranty', label: 'Warranty requests', test: function (r) { return isToReview(r) && !isSRN(r) && !isDRN(r); } },
+    { key: 'service', label: 'Service requests', test: function (r) { return isToReview(r) && isSRN(r) && !isTech(r); } },
+    { key: 'warranty', label: 'Warranty requests', test: function (r) { return isToReview(r) && !isSRN(r) && !isDRN(r) && !isTech(r); } },
+    // Moved by hand (30-Dec-2026): how-to questions (e.g. tightening a chain) need a video, not a warranty claim
+    { key: 'tech', label: 'Technical questions', test: function (r) { return isTech(r) && ['closed', 'not_covered'].indexOf(r.status) === -1; } },
     { key: 'rebook', label: 'Pickup cancelled', test: function (r) { return r.status === 'approved' && pickupCancelled(r); } },
     { key: 'waiting', label: 'Waiting for customer', test: function (r) { return ['waiting_customer', 'tip_sent', 'quote_sent'].indexOf(r.status) !== -1 || isAwaitingPay(r); } },
     { key: 'done', label: 'Closed', test: function (r) { return !isBooked(r) && (r.status === 'closed' || r.status === 'not_covered'); } }
@@ -7157,7 +7254,7 @@ window.TMSku = (function () {
   };
   // Mirrors SR_CUSTOMER_EMAILS in worker.js — off for the first go-live.
   var REQ_CUSTOMER_EMAILS = false;
-  var REQ_ACT_LABEL = { fix_choice: 'Approved with choices', ask_info: 'Ask for info / video', tip: 'Send a tip', quote: 'Repair quote', not_covered: 'Not covered', resolve: 'Resolved', note: 'Internal note',
+  var REQ_ACT_LABEL = { fix_choice: 'Approved with choices', part_mail: 'Part mail', sent_outside: 'Part sent outside portal', recat: 'Moved tab', waiting: 'Waiting on', waiting_clear: 'Not waiting',  ask_info: 'Ask for info / video', tip: 'Send a tip', quote: 'Repair quote', not_covered: 'Not covered', resolve: 'Resolved', note: 'Internal note',
     payment_link: 'Payment link sent', payment_received: 'Payment received', payment_void: 'Invoice voided', coupon: 'Coupon', verified: 'Order verified', consent: 'Customer agreed to charges',
     invoice_request: 'Asked for invoice again', invoice_uploaded: 'Customer uploaded invoice',
     media_request: 'Asked for photos / video again', media_uploaded: 'Customer uploaded photos / video', whatsapp: 'WhatsApp', closed: 'Closed', call_try: 'Call not connected', customer_again: 'Customer submitted again', merged: 'Merged from another request', feedback: 'Customer feedback',
@@ -7227,7 +7324,7 @@ window.TMSku = (function () {
   // Delivery + Verify (NV) + Service + Warranty + Pickup cancelled + Waiting for customer. Closed excluded.
   // Union, so a request matching two tabs is counted once.
   function reqToReview() {
-    var open = ['delivery', 'verify', 'service', 'warranty', 'rebook', 'waiting'].map(reqTest);
+    var open = ['delivery', 'verify', 'service', 'warranty', 'tech', 'rebook', 'waiting'].map(reqTest);
     return requests.filter(function (r) { return open.some(function (t) { return t(r); }); });
   }
 
@@ -7476,7 +7573,7 @@ window.TMSku = (function () {
       renderReqPager(0, 1); return;
     }
     // High-priority repeats first (still open), then the usual order
-    var hp = function (r) { return (r.repeat_kind === 'priority' || isDRN(r)) && ['closed', 'not_covered'].indexOf(r.status) === -1 ? 0 : 1; };
+    var hp = function (r) { return (r.repeat_kind === 'priority' || isDRN(r) || waitDue(waitMark(r))) && ['closed', 'not_covered'].indexOf(r.status) === -1 ? 0 : 1; };
     rows = rows.map(function (r, i) { return [r, i]; }).sort(function (a, b) { return hp(a[0]) - hp(b[0]) || a[1] - b[1]; }).map(function (x) { return x[0]; });
     // Same customer (30-Dec-2026): closed older requests fold under the customer's newer row on screen.
     // Open ones are never hidden: they keep their own row with "grouped with <newest>".
@@ -7505,7 +7602,7 @@ window.TMSku = (function () {
           ' · ' + esc(grpStatus(o)) + ' · ' + esc(shortTitle(o.confirmed_product || o.product || '')) + ' <span class="grp-of">grouped with ' + esc(r.claim_id) + '</span></td></tr>';
       }).join('');
       return '<tr class="case-row' + (isFreshReq(r) ? ' attn' : '') + '" data-id="' + esc(r.claim_id) + '">' +
-        '<td class="mono">' + esc(r.claim_id) + repeatChip(r) + againChip(r) + mcfChip(r) + issueChip(r) + (isMarketDRN(r) ? ' <span class="badge b-blue">' + esc(r.platform) + '</span>' : '') +
+        '<td class="mono">' + esc(r.claim_id) + repeatChip(r) + againChip(r) + mcfChip(r) + waitChip(r) + issueChip(r) + (isMarketDRN(r) ? ' <span class="badge b-blue">' + esc(r.platform) + '</span>' : '') +
           '<div class="sub">' + esc(fmtWhen(r.created_at)) + (r.prev_claim_id ? ' · was ' + esc(r.prev_claim_id) : '') + '</div>' +
           (newer ? '<div class="grp-of">&#8627; grouped with ' + esc(newer.claim_id) + '</div>' : '') +
           (older.length || back ? '<div class="grp-line">' +
