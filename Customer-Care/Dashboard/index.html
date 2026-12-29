@@ -1402,7 +1402,7 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
     return M[action] || 'Saving…';
   }
   function showMsg() { msgEl.textContent = live.length ? live[live.length - 1].t : ''; }
-  var SKIP = /[?&]action=(ccVersion|validateSession|ccSkuList|perfOpen|ccProblemList|ccProblemFiles|ccProblemUpdate)\b/;
+  var SKIP = /[?&]action=(ccVersion|validateSession|ccSkuList|perfOpen|ccProblemList|ccProblemFiles|ccProblemUpdate|ccProblemText)\b/;
   window.ccQuiet = function (fn) { quiet++; var p; try { p = fn(); } catch (e) { quiet--; throw e; }
     return Promise.resolve(p).finally(function () { quiet--; }); };
   function up() { if (++n === 1) timer = setTimeout(function () { el.classList.add('on'); }, 200); }
@@ -1692,7 +1692,7 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
 })();
 </script>
 
-<script src="../dispute.js?v=2"></script>
+<script src="../dispute.js?v=3"></script>
 <script>
 // ══════════════════════════════════════════════════════════════════
 // SHIPPING LABEL HELPERS — copied from Create-Pickup/index.html so the

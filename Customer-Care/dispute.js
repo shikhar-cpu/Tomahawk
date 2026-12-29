@@ -6,12 +6,13 @@ window.TMDispute = (function () {
   var list = [], files = {}, now = null, after = null, box = null;
   var STATUS = { to_file: 'To file', filed: 'Filed', accepted: 'Accepted', rejected: 'Rejected', not_needed: 'Not needed' };
   var COURIER = {
-    Delhivery: { url: 'https://one.delhivery.com/', where: 'On Delhivery One: Disputes > Lost & Damages Claims > New Claim', days: 3 },   // claim within 72 hours of delivery (help.delhivery.com)
+    Delhivery: { url: 'https://one.delhivery.com/', where: 'On Delhivery One: Disputes > Lost & Damages Claims > New Claim', days: 3,
+      proof: ['Photos: at least 2. Item and defect clear, one with AWB and barcode readable. Review in 3 to 5 days', 'Or one MP4 video up to 100 MB, no cuts, item and label in the same clip. Review in 2 days', 'GST invoice (PDF) is optional but helps'] },   // claim within 72 hours of delivery (help.delhivery.com)
     Ekart: { url: 'https://app.elite.ekartlogistics.in/escalations/ALL', where: 'On Ekart Elite: Create New Escalation > Reverse Shipment' }
   };
   var PROBLEM = { 'Wrong product': 'Wrong product received', 'Item missing': 'Item missing from the parcel', Damaged: 'Product received damaged', 'Empty box': 'Empty box received' };
   var CSS = '.dsp-tag{display:inline-block;margin-top:5px;padding:3px 9px;border:0;border-radius:7px;background:#dc2626;color:#fff;font:inherit;font-size:11.5px;font-weight:700;line-height:1.35;text-align:left;cursor:pointer}.dsp-tag.done{background:var(--surface2);color:var(--text2)}' +
-    '#dsp{position:fixed;inset:0;z-index:210;overflow-y:auto;padding:24px clamp(8px,2.5vw,36px);background:rgba(0,0,0,.6)}#dsp[hidden]{display:none}#dsp *{box-sizing:border-box}' +
+    '#dsp{position:fixed;inset:0;z-index:210;overflow-y:auto;padding:24px clamp(8px,2.5vw,36px);background:rgba(0,0,0,.6)}#dsp[hidden],#dsp [hidden]{display:none!important}#dsp *{box-sizing:border-box}' +
     '.dsp-c{background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:14px;padding:clamp(14px,2vw,22px);font-size:14px}.dsp-h{display:flex;align-items:flex-start;gap:12px}.dsp-h>div{flex:1;min-width:0}.dsp-h h3{margin:0;font-size:17px;overflow-wrap:anywhere}.dsp-m{color:var(--text2);font-size:13px;margin:4px 0 0;overflow-wrap:anywhere}' +
     '.dsp-due{margin-top:12px;padding:10px 14px;border-radius:10px;background:var(--surface2);font-weight:600}.dsp-due.late{background:#dc2626;color:#fff}' +
     '.dsp-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:4px 28px}.dsp-g>div{min-width:0}.dsp-g h4{font-size:13px;margin:16px 0 6px}' +
@@ -44,10 +45,13 @@ window.TMDispute = (function () {
   function tag(x) {
     return '<button type="button" class="dsp-tag' + (x.status === 'to_file' ? '' : ' done') + '" data-dispute="' + esc(x.awb) + '" title="See what the scanner entered">Problem: ' + esc(x.kind) + (x.status === 'to_file' ? '' : ' · ' + STATUS[x.status]) + '</button>';
   }
-  function text(x) {
-    return ['Tracking number: ' + x.awb, 'Our reference: ' + x.request, 'Problem: ' + (PROBLEM[x.kind] || 'Problem with the received parcel'), 'Expected in the parcel: ' + (x.product || 'see order'),
-      'Received at our warehouse: ' + when(x.delivered_at), 'Problem noted: ' + when(x.reported_at), x.note ? 'Details: ' + x.note : null, 'Photos: ' + x.photos + ' attached', '',
-      'Please check and settle this claim.', '', 'Regards,', 'Industrial Tools & Hardware (TOMAHAWK)', 'onlinesales@bullet.co.in | +91 8928949415'].filter(function (l) { return l !== null; }).join('\n');
+  // What the office is asked when the scanner left no note: without it the claim is weak
+  var ASK = { 'Wrong product': 'What came inside instead?', 'Item missing': 'What is missing?', Damaged: 'What is damaged?' };
+  function day(t) { var w = when(t), y = String(t || '').slice(0, 4); return w && w.replace(',', ' ' + y + ','); }
+  function text(x) {   // the AI's sentences on top (Worker: ccProblemText), our own facts below
+    return (x.claim_text ? [x.claim_text, ''] : []).concat(['Tracking number: ' + x.awb, 'Our reference: ' + x.request, 'Problem: ' + (PROBLEM[x.kind] || 'Problem with the received parcel'), 'Expected in the parcel: ' + (x.product || 'see order'),
+      x.found && !x.claim_text ? 'Found by our team: ' + x.found : null, 'Received at our warehouse: ' + day(x.delivered_at), 'Problem noted: ' + day(x.reported_at), x.note && !x.claim_text ? 'Details: ' + x.note : null, 'Photos: ' + x.photos + ' attached', '',
+      x.claim_text ? null : 'Please check and settle this claim.', x.claim_text ? null : '', 'Regards,', 'Industrial Tools & Hardware (TOMAHAWK)', 'onlinesales@bullet.co.in | +91 8928949415']).filter(function (l) { return l !== null; }).join('\n');
   }
   function close() { box.hidden = true; box.innerHTML = ''; now = null; files = {}; if (after) after(); }
   function open(awb, onClose) {
@@ -68,16 +72,25 @@ window.TMDispute = (function () {
     box.innerHTML = '<div class="dsp-c"><div class="dsp-h"><div><h3 id="dsp-t">Raise dispute with ' + esc(x.courier || 'the courier') + '</h3><p class="dsp-m"><b>' + esc(x.request) + '</b> · ' + esc([x.customer, x.product, x.awb].filter(Boolean).join(' · ')) + '</p></div><button type="button" class="dsp-x" id="dsp-x" aria-label="Close">&#10005;</button></div>' +
       '<div id="dsp-due" hidden></div>' +
       '<div class="dsp-g"><div><h4>Entered by the scanner</h4><dl class="dsp-l">' + row('Problem', x.kind) + row('Note', x.note || 'No note') + row('By', (x.reported_by || 'Not known') + ', ' + when(x.reported_at)) + row('Parcel', x.type || '') + '</dl>' +
-        '<h4>Text for the courier</h4><textarea id="dsp-text" spellcheck="false" aria-label="Text for the courier"></textarea></div>' +
-      '<div><h4>Photos</h4><div class="dsp-p" id="dsp-p">Loading photos…</div><div class="dsp-a" style="margin-top:10px"><button type="button" id="dsp-copy">Copy text</button><button type="button" id="dsp-dl" disabled>Download photos</button>' +
-        (c.url ? '<a class="on" target="_blank" rel="noopener" href="' + c.url + '">Open ' + esc(x.courier) + '</a>' : '') + '</div><p class="dsp-m">' + esc(c.where || 'Send the text and photos to ' + (x.courier || 'the courier') + '.') + '</p>' +
+        (may() && !x.note && ASK[x.kind] ? '<h4><label for="dsp-found">' + ASK[x.kind] + '</label></h4><div class="dsp-a"><input id="dsp-found" maxlength="300" placeholder="Hindi or English, the AI puts it into the text" value="' + esc(x.found || '') + '"><button type="button" id="dsp-add">Add to text</button></div>' +
+          '<p class="dsp-m" id="dsp-weak"' + (x.found ? ' hidden' : ' style="color:#dc2626;font-weight:600"') + '>The scanner left no note. Without this the claim is weak.</p>' : '') +
+        '<h4>Text for the courier</h4><textarea id="dsp-text" spellcheck="false" aria-label="Text for the courier"></textarea>' +
+        '<div class="dsp-a" style="margin-top:8px;align-items:center"><button type="button" class="on" id="dsp-copy">Copy text</button>' + (may() ? '<button type="button" id="dsp-again">&#10024; Write again</button>' : '') + '<button type="button" id="dsp-undo" hidden>Undo</button><span class="dsp-m" id="dsp-ai" role="status" style="margin:0"></span></div></div>' +
+      '<div><h4>Photos</h4><div class="dsp-p" id="dsp-p">Loading photos…</div><div class="dsp-a" style="margin-top:10px"><button type="button" id="dsp-dl" disabled>Download photos</button>' +
+        (c.url ? '<a class="on" target="_blank" rel="noopener" href="' + c.url + '">Open ' + esc(x.courier) + '</a>' : '') + '</div><p class="dsp-m">' + esc(c.where || 'Send the text and photos to ' + (x.courier || 'the courier') + '.') + '</p>' + (c.proof ? '<ul class="dsp-m" style="padding-left:18px">' + c.proof.map(function (p) { return '<li>' + esc(p) + '</li>'; }).join('') + '</ul>' : '') +
         '<h4>Complaint number</h4>' + (may() ? '<div class="dsp-a"><input id="dsp-no" maxlength="60" aria-label="Complaint number" placeholder="Paste it here after filing" value="' + esc(x.complaint_no || '') + '"><button type="button" id="dsp-save">Save</button></div>' : '<div>' + esc(x.complaint_no || 'Not filed yet') + '</div>') +
         '<h4>Status</h4><div class="dsp-a">' + (may() ? Object.keys(STATUS).map(function (k) { return '<button type="button" data-st="' + k + '" aria-pressed="' + (x.status === k) + '"' + (x.status === k ? ' class="on"' : '') + '>' + STATUS[k] + '</button>'; }).join('') : esc(STATUS[x.status])) + '</div>' +
         '<p class="dsp-m" id="dsp-msg" role="status">' + (x.status_by ? 'Last change by ' + esc(x.status_by) + ', ' + esc(when(x.status_at)) : '') + '</p></div></div></div>';
-    el('dsp-text').value = text(x); due(x);
+    el('dsp-text').value = auto = text(x); due(x);
     el('dsp-x').onclick = close;
     el('dsp-copy').onclick = function () { var b = this; navigator.clipboard.writeText(el('dsp-text').value).then(function () { b.textContent = 'Copied \u2713'; setTimeout(function () { b.textContent = 'Copy text'; }, 1500); }); };
     if (may()) {
+      el('dsp-again').onclick = function () { write({ force: true }); };
+      if (el('dsp-found')) {
+        el('dsp-add').onclick = function () { if (el('dsp-found').value.trim() || x.found) write({ found: el('dsp-found').value }); else el('dsp-found').focus(); };
+        el('dsp-found').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); el('dsp-add').click(); } };
+      }
+      if (!x.claim_text) write({});
       el('dsp-save').onclick = function () { save({ complaint_no: el('dsp-no').value }); };
       box.querySelectorAll('[data-st]').forEach(function (b) { b.onclick = function () { save({ status: b.dataset.st, complaint_no: el('dsp-no').value }); }; });
     }
@@ -113,6 +126,23 @@ window.TMDispute = (function () {
         if (now === x) { if (!waiting) mark(x.status); say('Not saved. ' + why, true); } else lost(x, why);
       }
     });
+  }
+  // The AI writes the claim in the background; the fixed text stands there until then, and stays when the AI fails.
+  // A text the person changed is replaced only when they press a button, and Undo brings it back.
+  var auto = '', turn = 0;
+  async function write(body) {
+    var x = now, my = ++turn, asked = 'found' in body || body.force, info = function (t, bad) { var m = el('dsp-ai'); m.textContent = t; m.style.color = bad ? '#dc2626' : ''; };
+    info('AI is writing\u2026');
+    var r; try { r = await post('ccProblemText', Object.assign({ awb: x.awb }, body)); } catch (e) { r = { error: 'Check the internet and try again.' }; }
+    if (r.ok && my === turn) list.concat(x).forEach(function (y) { if (y.awb === x.awb) { y.found = r.found; y.claim_text = r.claim_text; } });
+    if (now !== x || my !== turn) return;
+    if (!r.ok) return info('Not written. ' + (r.error || 'Try again.'), true);
+    var t = el('dsp-text'), was = t.value, own = was !== auto;
+    if (el('dsp-weak')) el('dsp-weak').hidden = !!x.found;
+    if (own && !asked) return info('');
+    t.value = auto = text(x);
+    el('dsp-undo').hidden = !own; el('dsp-undo').onclick = function () { t.value = was; this.hidden = true; info('Your own text is back'); };
+    info(r.note ? r.note + (x.claim_text ? ' The last text stays.' : ' The text has only the facts.') : 'Written by AI. Read it once before you paste it', !!r.note);
   }
   function due(x) {   // the "File before" line, gone once it is filed
     var c = COURIER[x.courier] || {}, end = c.days && x.status === 'to_file' ? Date.parse(x.delivered_at) + c.days * 864e5 : 0, left = end - Date.now(), d = el('dsp-due');
