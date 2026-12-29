@@ -2261,6 +2261,7 @@ const ACTION_TIERS = {
   ccNotesList: 'viewer_read', ccNoteAdd: 'manager_up',
   ccShareAdd: 'manager_up', ccWaSharesList: 'viewer_read', ccClaimAddsList: 'viewer_read',
   ccGrievanceSync: 'manager_up', ccGrievanceList: 'viewer_read',
+  ccGrievanceMails: 'viewer_read', ccGrievanceFile: 'viewer_read', ccGrievanceReply: 'manager_up', ccGrievanceClose: 'manager_up', ccGrievanceReopen: 'manager_up', // grievance@ read directly (29-Dec-2026)
   perfLoad: 'viewer_read', perfOpen: 'viewer_read', perfWorkAdd: 'viewer_read', perfWorkDecide: 'viewer_read', perfSettingSave: 'admin_only', perfZohoSync: 'manager_up', // Customer Care Performance — each person sees only their own work, admins see all
   ccCaseAddSilent: 'manager_up', // Care adds an emailed case (SR/DRN/QRY) without messaging the customer (23-Dec-2026)
   ccClaimShare: 'viewer_read',   // factory share page data, no customer fields (23-Dec-2026)   // Grievance officer mails on the portal (23-Dec-2026)   // WhatsApp-to-team + Add to factory claims (23-Dec-2026)
@@ -2346,7 +2347,7 @@ const ALWAYS_GATED = new Set(['fbrLoad', 'fbrGet', 'fbrArrive', 'fbrReceive', 'f
   'shopShipList', 'shopShipRefresh', 'shopShipReceived', 'amzClaimList', 'amzClaimSet',
   'dsProducts', 'dsList', 'dsCreate', 'dsCancel', 'dsHandover',
   'qryList', 'qryFiles', 'qryReply', 'qryClose', 'qryReopen',
-  'ccShareAdd', 'ccWaSharesList', 'ccClaimAddsList', 'ccGrievanceSync', 'ccGrievanceList', 'ccClaimShare', 'ccCaseAddSilent',
+  'ccShareAdd', 'ccWaSharesList', 'ccClaimAddsList', 'ccGrievanceSync', 'ccGrievanceList', 'ccGrievanceMails', 'ccGrievanceFile', 'ccGrievanceReply', 'ccGrievanceClose', 'ccGrievanceReopen', 'ccClaimShare', 'ccCaseAddSilent',
   'perfLoad', 'perfOpen', 'perfWorkAdd', 'perfWorkDecide', 'perfSettingSave', 'perfZohoSync',
   'ccScanParcel', 'ccScanArrive', 'ccScanToday', 'ccScanRead']);  // 23-Dec-2026: Care actions need a login
 
@@ -3113,7 +3114,8 @@ const PERF_META = new WeakMap();   // request → { act, ref, user }, set after 
 const PERF_RECORD = {
   ccOrderLookup: 'find', delhiveryGetLabel: 'label', ekartGetLabel: 'label', ccResolutionSave: 'remark', perfOpen: 'open',
   ccSetOrderId: 'edit', ccSetCaseType: 'edit', ccDrnToWrn: 'edit', refundEditReason: 'edit', selfShipUpdate: 'edit', otherCourierUpdate: 'edit', delhiveryReplaceSwitch: 'edit',
-  delhiveryCancelCase: 'cancel', amzClaimSet: 'amz', ccPaymentWaive: 'payadj', ccPaymentSkipRepair: 'payadj'
+  delhiveryCancelCase: 'cancel', amzClaimSet: 'amz', ccPaymentWaive: 'payadj', ccPaymentSkipRepair: 'payadj',
+  ccGrievanceReply: 'query', ccGrievanceClose: 'close', ccGrievanceReopen: 'reopen'
 };
 const PERF_SIZE = {   // default size of each task: s = 1 point, m = 3, b = 6 (an admin can change it on the page)
   call: 'm', wa: 's', media: 'm', invoice: 'm', query: 'm', chat: 'm',
@@ -4621,7 +4623,11 @@ const portalWorker = {
       if (act === 'ccGrievanceSync' || action === 'ccGrievanceList') {
         await ensureCcGrievances(env.DB);
         if (request.method === 'POST' && act === 'ccGrievanceSync') {
-          const rows = Array.isArray(body && body.rows) ? body.rows.slice(0, 100) : [];
+          let rows = Array.isArray(body && body.rows) ? body.rows.slice(0, 100) : [];
+          if (env.GMAIL_GRIEVANCE_REFRESH_TOKEN) {   // mails now come straight from grievance@ (29-Dec-2026): Desk only updates tickets already here
+            const have = new Set((((await env.DB.prepare('SELECT ticket_no FROM cc_grievances WHERE thread_id IS NULL').all()) || {}).results || []).map(x => String(x.ticket_no)));
+            rows = rows.filter(x => x && have.has(String(x.ticket_no)));
+          }
           const t = function (v, n) { return v == null ? null : String(v).slice(0, n || 200); };
           const stmts = rows.filter(function (r) { return r && /^\d{3,10}$/.test(String(r.ticket_no || '')); }).map(function (r) {
             return env.DB.prepare('INSERT INTO cc_grievances (ticket_no, desk_url, customer, subject, received_at, last_in_at, last_out_at, first_out_at, desk_status, closed_at, claim_ids, updated_at) ' +
@@ -4642,8 +4648,21 @@ const portalWorker = {
         }
         if (request.method === 'GET') {
           const rows = ((await env.DB.prepare('SELECT * FROM cc_grievances ORDER BY received_at DESC LIMIT 300').all()) || {}).results || [];
-          return json({ ok: true, rows: rows });
+          return json({ ok: true, rows: rows, watch: await grvWatchState(env) });
         }
+      }
+      // Mails of grievance@ read and answered here (29-Dec-2026) — see GRIEVANCE MAILBOX below
+      if ((request.method === 'GET' && ['ccGrievanceMails', 'ccGrievanceFile'].includes(action)) || (request.method === 'POST' && ['ccGrievanceReply', 'ccGrievanceClose', 'ccGrievanceReopen'].includes(act))) {
+        const user = authResult.user || (await resolveSession(request, env.DB));
+        if (!user) return json({ ok: false, error: 'Please log in again' }, 401);
+        try {
+          await ensureCcGrievances(env.DB);
+          const q = url.searchParams, b = body || {};
+          if (action === 'ccGrievanceFile') return await grvFile(env, q.get('mail'), q.get('n'));
+          const r = action === 'ccGrievanceMails' ? await grvMails(env, q.get('id'))
+            : act === 'ccGrievanceReply' ? await grvReply(env, user, b) : act === 'ccGrievanceClose' ? await grvClose(env, user, b) : await grvReopen(env, b);
+          return json(r, r.ok ? 200 : 400);
+        } catch (e) { console.error(act || action, e.message); return json({ ok: false, error: e.message }, 502); }
       }
       // ── SHARE BUTTONS (23-Dec-2026, SK): "WhatsApp to care group" and "Add to factory claims".
       //   A click only logs a row here. Care's server reads new rows (id > last seen) every minute and the
@@ -8983,6 +9002,7 @@ const portalWorker = {
     // orders + customer names; the others only track (each AWB every 2 h).
     if (event.cron === '5-59/10 * * * *') {
       const trackOnly = new Date(event.scheduledTime || Date.now()).getUTCMinutes() >= 10;
+      ctx.waitUntil(grvCron(env).catch(err => console.error('grievance mailbox:', err.message)));   // 29-Dec-2026
       ctx.waitUntil(shopShipRefresh(env, false, trackOnly).catch(err => console.error('shopify shipments:', err.message)));
       return;
     }
@@ -11971,11 +11991,229 @@ const CALL_TRY_KINDS = { not_received: 'Call not received', unreachable: 'Unable
 
 // Internal notes table; kind = 'call_try' marks a missed-call note (does not unlock Book Pickup).
 let ccNotesReady = null;
-let ccGrievancesReady = null;
-function ensureCcGrievances(DB) {
-  if (!ccGrievancesReady) ccGrievancesReady = DB.prepare('CREATE TABLE IF NOT EXISTS cc_grievances (ticket_no TEXT PRIMARY KEY, desk_url TEXT, customer TEXT, subject TEXT, received_at TEXT, ' +
-    'last_in_at TEXT, last_out_at TEXT, first_out_at TEXT, desk_status TEXT, closed_at TEXT, claim_ids TEXT, updated_at TEXT)').run().catch(function (e) { ccGrievancesReady = null; throw e; });
-  return ccGrievancesReady;
+const ensureCcGrievances = onceEnsure('ensureCcGrievances', async function (DB) {
+  await DB.batch([
+    DB.prepare('CREATE TABLE IF NOT EXISTS cc_grievances (ticket_no TEXT PRIMARY KEY, desk_url TEXT, customer TEXT, subject TEXT, received_at TEXT, ' +
+      'last_in_at TEXT, last_out_at TEXT, first_out_at TEXT, desk_status TEXT, closed_at TEXT, claim_ids TEXT, updated_at TEXT)'),
+    // Every mail of the grievance@ mailbox, in and out. dir = 'skip': seen, not a customer mail
+    DB.prepare('CREATE TABLE IF NOT EXISTS cc_grv_mails (gmail_id TEXT PRIMARY KEY, ticket_no TEXT, dir TEXT NOT NULL, at TEXT, by_user TEXT, from_name TEXT, from_email TEXT, body TEXT, files_json TEXT, msg_id TEXT, refs TEXT)'),
+    DB.prepare('CREATE INDEX IF NOT EXISTS idx_cc_grv_mails_ticket ON cc_grv_mails (ticket_no, at)')
+  ]);
+  for (const c of ['thread_id', 'email', 'phone', 'close_note', 'closed_by', 'sending_at']) {   // thread_id is set only on mails read directly
+    try { await DB.prepare(`ALTER TABLE cc_grievances ADD COLUMN ${c} TEXT`).run(); }
+    catch (e) { if (!/duplicate column/i.test(e.message || '')) throw e; }
+  }
+  await DB.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_cc_grievances_thread ON cc_grievances (thread_id)').run();
+});
+
+// ══ GRIEVANCE MAILBOX (29-Dec-2026, Naimuddin: "dont use zoho directly get the mail from grievance@") ══
+// Reads and answers grievance@tomahawk.tools with the Gmail API and that mailbox's OWN key
+// (Worker secret GMAIL_GRIEVANCE_REFRESH_TOKEN, scopes gmail.readonly + gmail.send). No label,
+// filter, forward or script is used, so nothing in the mailbox settings can hide a mail.
+// The key must belong to grievance@ itself (checked on every run): no other mailbox can feed this list.
+// Without the secret everything here is off and the Desk sync keeps filling the tile as before.
+const GRV_ADDRESS = 'grievance@tomahawk.tools';
+const GRV_MAX_PER_RUN = 25;
+async function grvToken(env) {
+  if (!env.GMAIL_GRIEVANCE_REFRESH_TOKEN) throw new Error('The grievance@ mailbox is not connected yet.');
+  return getGmailAccessToken({ GMAIL_CLIENT_ID: env.GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET: env.GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN: env.GMAIL_GRIEVANCE_REFRESH_TOKEN });
+}
+async function grvGet(token, path) {
+  const r = await fetch(GMAIL_API_BASE + path, { headers: { Authorization: 'Bearer ' + token } });
+  if (!r.ok) throw new Error('Gmail (grievance@) answered ' + r.status + ' ' + (await r.text().catch(() => '')).slice(0, 150));
+  return r.json();
+}
+async function grvCheckAccount(token) {
+  const p = await grvGet(token, '/profile');
+  if (String(p.emailAddress || '').toLowerCase() !== GRV_ADDRESS) throw new Error('The saved key belongs to another mailbox, not ' + GRV_ADDRESS + '. Nothing was read.');
+}
+function grvSqlTime(ms) { return new Date(ms).toISOString().slice(0, 19).replace('T', ' '); }
+function grvHeader(msg, name) {
+  const h = ((msg.payload && msg.payload.headers) || []).find(x => String(x.name).toLowerCase() === name.toLowerCase());
+  return h ? String(h.value || '').replace(/[\r\n]+/g, ' ').trim() : '';
+}
+function grvAddress(v) {
+  const m = /<([^<>\s]+@[^<>\s]+)>/.exec(v) || /([^\s<>",;]+@[^\s<>",;]+)/.exec(v);
+  const email = m ? m[1].toLowerCase() : '';
+  const name = String(v).replace(/<[^>]*>/g, '').replace(/"/g, '').trim();
+  return { email, name: name && !name.includes('@') ? name.slice(0, 80) : email.split('@')[0].slice(0, 80) };
+}
+// Readable text of a mail: the plain part, else the HTML part with its tags removed
+function grvText(payload) {
+  const find = (p, type) => {
+    if (!p) return null;
+    if (p.mimeType === type && !p.filename && p.body && p.body.data) return base64UrlDecode(p.body.data);
+    for (const c of p.parts || []) { const t = find(c, type); if (t) return t; }
+    return null;
+  };
+  let t = find(payload, 'text/plain');
+  if (!t || !t.trim()) {
+    t = String(find(payload, 'text/html') || '').replace(/<(style|script|head)\b[\s\S]*?<\/\1>/gi, '').replace(/<br\s*\/?>|<\/(p|div|tr|li|h\d)>/gi, '\n').replace(/<[^>]+>/g, ' ')
+      .replace(/&nbsp;/gi, ' ').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '"').replace(/&#0?39;|&apos;/gi, "'").replace(/&amp;/gi, '&').replace(/[ \t]+/g, ' ').replace(/ ?\n ?/g, '\n');
+  }
+  t = t.replace(/\r\n?/g, '\n');
+  // Drop the copy of the older mails under a reply, only when every line below it is quoted
+  const q = /\n[^\n]*(?:\n[^\n]*)?\bwrote:[ \t]*\n+(?=>)/.exec(t);
+  if (q && t.slice(q.index + q[0].length).split('\n').every(l => !l.trim() || l.startsWith('>'))) t = t.slice(0, q.index);
+  return t.replace(/\n[ \t]*(?:\n[ \t]*)+/g, '\n\n').trim().slice(0, 20000);
+}
+function grvClaims(...texts) { return [...new Set((texts.join(' ').toUpperCase().match(/\b(?:WRN|SRN|DRN|NV|QRY)-\d{6}-\d{2,3}\b/g) || []))]; }
+
+async function grvSaveMail(env, msg) {
+  const DB = env.DB, at = grvSqlTime(Number(msg.internalDate) || Date.now());
+  const labels = msg.labelIds || [], out = labels.includes('SENT');
+  const from = grvAddress(grvHeader(msg, 'From')), subject = grvHeader(msg, 'Subject').slice(0, 200) || '(no subject)';
+  const text = grvText(msg.payload), files = extractGmailAttachments(msg.payload).map(f => ({ name: String(f.filename).slice(0, 120), mime: f.mimeType, size: f.size }));
+  const save = (ticket, dir) => DB.prepare('INSERT OR IGNORE INTO cc_grv_mails (gmail_id, ticket_no, dir, at, from_name, from_email, body, files_json, msg_id, refs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(msg.id, ticket, dir, at, from.name, from.email, dir === 'skip' ? null : text, dir === 'skip' ? null : JSON.stringify(files), grvHeader(msg, 'Message-ID').slice(0, 500), grvHeader(msg, 'References').slice(-1500));
+  let g = await DB.prepare('SELECT * FROM cc_grievances WHERE thread_id = ?').bind(msg.threadId).first();
+  const bounce = /^(mailer-daemon|postmaster)@/.test(from.email);
+  if (!g) {
+    // A new grievance starts only with a mail somebody sent TO grievance@
+    const to = ['To', 'Cc', 'Delivered-To', 'X-Original-To'].map(h => grvHeader(msg, h)).join(' ').toLowerCase();
+    if (out || labels.includes('DRAFT') || bounce || !from.email || from.email === GRV_ADDRESS || !to.includes(GRV_ADDRESS) || /(^|[-.])no-?reply@(accounts\.)?google\.com$/.test(from.email)) {
+      await save(null, 'skip').run(); return 'skip';
+    }
+    const reply = grvAddress(grvHeader(msg, 'Reply-To')).email || from.email;
+    const phone = ((text + ' ' + subject).replace(/(\d)[ -](?=\d)/g, '$1').match(/(?:^|\D)(?:\+?91|0)?([6-9]\d{9})(?!\d)/) || [])[1] || null;
+    const id = await insertWithSerialId(DB, 'GRV', 'cc_grievances', 'ticket_no', no => DB.prepare(
+      "INSERT INTO cc_grievances (ticket_no, thread_id, customer, email, phone, subject, received_at, last_in_at, desk_status, claim_ids, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Open', ?, datetime('now'))")
+      .bind(no, msg.threadId, from.name, reply, phone, subject, at, at, grvClaims(subject, text).join(', ')));
+    await save(id, 'in').run();
+    return 'new';
+  }
+  if (out) {
+    await DB.batch([save(g.ticket_no, 'out'), DB.prepare("UPDATE cc_grievances SET last_out_at = MAX(COALESCE(last_out_at, ''), ?1), first_out_at = COALESCE(first_out_at, ?1), updated_at = datetime('now') WHERE ticket_no = ?2").bind(at, g.ticket_no)]);
+    return 'out';
+  }
+  const auto = !bounce && /^auto-/i.test(grvHeader(msg, 'Auto-Submitted'));   // out-of-office: shown, but nobody waits for an answer
+  const claims = [...new Set(grvClaims(g.claim_ids || '').concat(grvClaims(text)))].join(', ');
+  const st = [save(g.ticket_no, 'in')];
+  if (!auto) st.push(DB.prepare("UPDATE cc_grievances SET last_in_at = MAX(COALESCE(last_in_at, ''), ?1), claim_ids = ?2, closed_by = CASE WHEN closed_at < ?1 THEN NULL ELSE closed_by END, close_note = CASE WHEN closed_at < ?1 THEN NULL ELSE close_note END, " +
+    "desk_status = CASE WHEN closed_at < ?1 THEN 'Open' ELSE desk_status END, closed_at = CASE WHEN closed_at < ?1 THEN NULL ELSE closed_at END, updated_at = datetime('now') WHERE ticket_no = ?3").bind(at, claims, g.ticket_no));
+  await DB.batch(st);
+  return 'in';
+}
+
+// Every 10 minutes (cron). Spam is left out; mails somebody moved to Trash are still read.
+async function grvSync(env) {
+  if (!env.GMAIL_GRIEVANCE_REFRESH_TOKEN) return { off: true };
+  await ensureCcGrievances(env.DB);
+  await ensureWaAlertTables(env.DB);   // sa_settings
+  const token = await grvToken(env);
+  await grvCheckAccount(token);
+  let start = Number(await saGetSetting(env.DB, 'grv_start'));
+  if (!start) { start = Math.floor(Date.now() / 1000); await saSetSetting(env.DB, 'grv_start', start); }   // older mails are already in the list as Desk tickets
+  const okAt = Date.parse((await saGetSetting(env.DB, 'grv_ok_at')) || '') / 1000 || start;
+  const q = encodeURIComponent('in:anywhere -in:spam -in:drafts after:' + Math.floor(Math.max(start, okAt - 7 * 86400)));
+  const ids = [];
+  let page = '';
+  do {
+    const l = await grvGet(token, `/messages?q=${q}&includeSpamTrash=true&maxResults=100${page ? '&pageToken=' + page : ''}`);
+    ids.push(...(l.messages || []).map(m => m.id));
+    page = l.nextPageToken || '';
+  } while (page && ids.length < 2000);
+  const fresh = [];
+  for (let i = 0; i < ids.length; i += 80) {
+    const part = ids.slice(i, i + 80);
+    const have = new Set((((await env.DB.prepare(`SELECT gmail_id FROM cc_grv_mails WHERE gmail_id IN (${part.map(() => '?').join(',')})`).bind(...part).all()) || {}).results || []).map(x => x.gmail_id));
+    fresh.push(...part.filter(x => !have.has(x)));
+  }
+  fresh.reverse();   // Gmail lists newest first: save the oldest first
+  const n = { new: 0, in: 0, out: 0, skip: 0 };
+  for (const id of fresh.slice(0, GRV_MAX_PER_RUN)) n[await grvSaveMail(env, await grvGet(token, '/messages/' + id + '?format=full'))]++;
+  const left = Math.max(0, fresh.length - GRV_MAX_PER_RUN);
+  if (!left) await saSetSetting(env.DB, 'grv_ok_at', new Date().toISOString());
+  await saSetSetting(env.DB, 'grv_err', '');
+  return { ...n, left };
+}
+async function grvCron(env) {
+  if (!env.GMAIL_GRIEVANCE_REFRESH_TOKEN) return;
+  const name = 'Grievance mailbox (grievance@, every 10 min)';
+  try {
+    const r = await grvSync(env);
+    await recordHeartbeat(env, 'grievance_mail', name, 'ok', `${r.new} new, ${r.in} customer replies, ${r.out} sent, ${r.left} left.`, 1200);
+  } catch (e) {
+    await saSetSetting(env.DB, 'grv_err', String(e.message).slice(0, 300)).catch(() => {});
+    await recordHeartbeat(env, 'grievance_mail', name, 'error', e.message, 1200);   // emails Naimuddin after 3 failures in a row
+  }
+}
+async function grvWatchState(env) {
+  if (!env.GMAIL_GRIEVANCE_REFRESH_TOKEN) return { on: false };
+  await ensureWaAlertTables(env.DB);
+  const okAt = await saGetSetting(env.DB, 'grv_ok_at'), start = Number(await saGetSetting(env.DB, 'grv_start')) || 0, err = await saGetSetting(env.DB, 'grv_err');
+  const last = Date.parse(okAt || '') || start * 1000;
+  return { on: true, ok_at: okAt || null, stopped: (!last && !!err) || (!!last && Date.now() - last > 35 * 60000), error: err || null };
+}
+
+async function grvRow(env, id) {
+  const g = await env.DB.prepare('SELECT * FROM cc_grievances WHERE ticket_no = ? AND thread_id IS NOT NULL').bind(String(id || '')).first();
+  if (!g) throw new Error('No such grievance');
+  return g;
+}
+async function grvMails(env, id) {
+  const g = await grvRow(env, id);
+  const rows = ((await env.DB.prepare("SELECT gmail_id, dir, at, by_user, from_name, from_email, body, files_json FROM cc_grv_mails WHERE ticket_no = ? AND dir <> 'skip' ORDER BY at, rowid").bind(g.ticket_no).all()) || {}).results || [];
+  return { ok: true, mails: rows.map(m => ({ id: m.gmail_id, dir: m.dir, at: m.at, by: m.by_user, name: m.from_name, email: m.from_email, text: m.body, files: qryJson(m.files_json) })) };
+}
+// One attachment. Only photos, videos and PDFs keep their type; anything else is a plain download.
+async function grvFile(env, mailId, nth) {
+  const m = await env.DB.prepare("SELECT gmail_id FROM cc_grv_mails WHERE gmail_id = ? AND dir <> 'skip'").bind(String(mailId || '')).first();
+  if (!m) return json({ ok: false, error: 'No such mail' }, 404);
+  const token = await grvToken(env);
+  const f = extractGmailAttachments((await grvGet(token, '/messages/' + m.gmail_id + '?format=full')).payload)[Number(nth)];
+  if (!f) return json({ ok: false, error: 'No such file' }, 404);
+  const a = await grvGet(token, '/messages/' + m.gmail_id + '/attachments/' + f.attachmentId);
+  const bytes = Uint8Array.from(atob(base64UrlToBase64(a.data)), c => c.charCodeAt(0));
+  const type = /^(image\/(jpeg|png|webp|gif|heic)|video\/(mp4|quicktime|webm|3gpp)|application\/pdf)$/i.test(f.mimeType) ? f.mimeType : 'application/octet-stream';
+  return new Response(bytes, { headers: { ...CORS, 'Content-Type': type, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' } });
+}
+// POST { id, text } → goes out from grievance@ in the same mail talk, then the row is Replied.
+// If Gmail refuses, nothing changes and the team sees the error.
+async function grvReply(env, user, b) {
+  const g = await grvRow(env, b.id), text = String(b.text || '').trim().slice(0, 5000);
+  if (text.length < 5) return { ok: false, error: 'Type the reply first.' };
+  if (!validEmail(g.email || '')) return { ok: false, error: 'This mail has no address we can reply to.' };
+  const lock = await env.DB.prepare("UPDATE cc_grievances SET sending_at = datetime('now') WHERE ticket_no = ? AND (sending_at IS NULL OR sending_at < datetime('now','-2 minutes')) RETURNING ticket_no").bind(g.ticket_no).first();
+  if (!lock) return { ok: false, error: 'A reply is being sent right now. Refresh in a moment.' };
+  let sent, full;
+  try {
+    const token = await grvToken(env);
+    await grvCheckAccount(token);
+    const last = (await env.DB.prepare("SELECT msg_id, refs FROM cc_grv_mails WHERE ticket_no = ? AND dir <> 'skip' AND COALESCE(msg_id, '') <> '' ORDER BY at DESC, rowid DESC LIMIT 1").bind(g.ticket_no).first()) || {};
+    const subject = /^re:/i.test(g.subject || '') ? g.subject : 'Re: ' + (g.subject || 'Your grievance');
+    full = ['Hi ' + (String(g.customer || '').split(/\s+/)[0] || 'Customer') + ',', '', text, '', 'Grievance no: ' + g.ticket_no, '', 'Thanks & Regards,', 'Grievance Officer', 'TOMAHAWK\u00AE Tools'].join('\n');
+    const mime = ['From: TOMAHAWK Tools Grievance Officer <' + GRV_ADDRESS + '>', 'To: ' + g.email, 'Subject: =?UTF-8?B?' + utf8ToBase64(subject) + '?=',
+      ...(last.msg_id ? ['In-Reply-To: ' + last.msg_id, 'References: ' + ((last.refs || '') + ' ' + last.msg_id).trim()] : []),
+      'MIME-Version: 1.0', 'Content-Type: text/plain; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', wrap76(utf8ToBase64(full))].join('\r\n');
+    const res = await fetch(GMAIL_API_BASE + '/messages/send', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ threadId: g.thread_id, raw: utf8ToBase64(mime).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') }) });
+    if (!res.ok) throw new Error('Gmail answered ' + res.status + ' ' + (await res.text().catch(() => '')).slice(0, 150));
+    sent = await res.json();
+  } catch (e) {
+    await env.DB.prepare('UPDATE cc_grievances SET sending_at = NULL WHERE ticket_no = ?').bind(g.ticket_no).run().catch(() => {});
+    return { ok: false, error: 'Mail not sent: ' + e.message };
+  }
+  const at = grvSqlTime(Date.now());
+  await env.DB.batch([
+    // the 10-minute reader may have saved it first: then only add who wrote it
+    env.DB.prepare("INSERT INTO cc_grv_mails (gmail_id, ticket_no, dir, at, by_user, from_email, body, files_json) VALUES (?, ?, 'out', ?, ?, ?, ?, '[]') ON CONFLICT(gmail_id) DO UPDATE SET by_user = excluded.by_user")
+      .bind(sent.id, g.ticket_no, at, user.username || '', GRV_ADDRESS, full),
+    env.DB.prepare("UPDATE cc_grievances SET last_out_at = ?1, first_out_at = COALESCE(first_out_at, ?1), sending_at = NULL, updated_at = datetime('now') WHERE ticket_no = ?2").bind(at, g.ticket_no)
+  ]);
+  return { ok: true };
+}
+async function grvClose(env, user, b) {
+  const g = await grvRow(env, b.id), note = String(b.note || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  if (note.length < 3) return { ok: false, error: 'Write how it was solved.' };
+  const r = await env.DB.prepare("UPDATE cc_grievances SET desk_status = 'Closed', closed_at = datetime('now'), closed_by = ?, close_note = ?, updated_at = datetime('now') WHERE ticket_no = ? AND desk_status <> 'Closed'")
+    .bind(user.username || '', note, g.ticket_no).run();
+  return r.meta && r.meta.changes === 0 ? { ok: false, error: 'It is already closed.' } : { ok: true };
+}
+async function grvReopen(env, b) {
+  const g = await grvRow(env, b.id);
+  await env.DB.prepare("UPDATE cc_grievances SET desk_status = 'Open', closed_at = NULL, closed_by = NULL, close_note = NULL, updated_at = datetime('now') WHERE ticket_no = ?").bind(g.ticket_no).run();
+  return { ok: true };
 }
 let ccSharesReady = null;
 function ensureCcShares(DB) {
@@ -15185,12 +15423,13 @@ async function srMilestoneEmails(env) {
 // team actions, courier tracking, payment checks, even edits made directly
 // in D1 — so no code path can forget to bump it.
 let CC_TRIGGERS_READY = false;
-const CC_WATCHED_TABLES = ['warranty_claims', 'delhivery_orders', 'repair_payments', 'general_queries'];
+const CC_WATCHED_TABLES = ['warranty_claims', 'delhivery_orders', 'repair_payments', 'general_queries', 'cc_grievances'];
 async function ensureCcChangeCounter(DB) {
   if (CC_TRIGGERS_READY) return;
   await DB.prepare('CREATE TABLE IF NOT EXISTS cc_changes (k TEXT PRIMARY KEY, v INTEGER NOT NULL DEFAULT 0)').run();
   await DB.prepare("INSERT OR IGNORE INTO cc_changes (k, v) VALUES ('cc', 0)").run();
   await ensureQueriesTable(DB);   // its trigger needs the table
+  await ensureCcGrievances(DB);
   for (const tbl of CC_WATCHED_TABLES) {
     for (const ev of ['INSERT', 'UPDATE', 'DELETE']) {
       try {

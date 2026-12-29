@@ -1060,7 +1060,7 @@ body .req-head .req-chips { flex: 1; min-width: 0; display: flex; flex-wrap: now
 .grv-mail .who { font-size: 12px; color: var(--text2); margin-bottom: 4px; }
 .grv-mail .who b { color: var(--text); }
 .grv-files { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-.grv-files a { border: 1px solid var(--border); border-radius: 999px; padding: 5px 12px; font-size: 12.5px; color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
+.grv-files button { cursor: pointer; background: none; font: inherit; border: 1px solid var(--border); border-radius: 999px; padding: 5px 12px; font-size: 12.5px; color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
 #grv-modal .modal-close { flex: 0 0 auto; width: 40px; height: 40px; }
 @media (max-width: 700px) {   /* list as cards on a phone */
   #grv-panel table, #grv-panel tbody { display: block; width: 100%; min-width: 0 !important; }
@@ -1555,6 +1555,7 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
       <div class="panel-title">Grievances</div>
       <div class="req-chips"><span class="muted" id="grv-note">Reply within 48 hours · resolve within 1 month (e-commerce law). Click a row to read the mail and reply.</span></div>
     </div>
+    <div class="grv-due late" id="grv-stop" role="alert" style="margin:0 0 10px" hidden></div>
     <div class="table-wrap">
       <div class="grp grv-grp" id="grv-grp-g" style="--gc:var(--red)"><i></i><span class="grp-l">Grievances</span><span class="grp-n" id="grv-n-g">0</span><span class="grp-h">Mail to grievance@ &mdash; reply within 48 hours</span></div>
       <table class="case-table grouped">
@@ -8701,18 +8702,18 @@ window.TMSku = (function () {
   // Order: Complaint / Refund first, then the oldest. Age = working days
   // (Mon–Sat): amber from 5, red from 7 — replies may take up to 7 working days.
   // ── Grievances (23-Dec-2026, SK: "we need it on the portal ... they are the real escalations") ──
-  var grievances = [], grvErr = '';
+  var grievances = [], grvErr = '', grvWatch = {};
   async function loadGrievances() {
     try {
       var r = await api('ccGrievanceList');
-      if (r && r.ok) { grievances = r.rows || []; grvErr = ''; } else grvErr = (r && r.error) || 'Could not load grievances.';
+      if (r && r.ok) { grievances = r.rows || []; grvWatch = r.watch || {}; grvErr = ''; } else grvErr = (r && r.error) || 'Could not load grievances.';
     } catch (e) { grvErr = 'Could not load grievances. Check the internet and refresh.'; }
   }
   function grvTs(v) { if (!v) return null; var t = Date.parse(String(v).replace(' ', 'T') + 'Z'); return isNaN(t) ? null : t; }   // Desk times are UTC
   // Where it stands: we owe a reply / closed without any reply = needs us
   function grvState(g) {
     var lin = grvTs(g.last_in_at), lout = grvTs(g.last_out_at), closed = /closed/i.test(g.desk_status || '');
-    if (closed && !g.first_out_at) return { k: 'noreply', label: 'Closed without a reply', cls: 'b-red', us: true };
+    if (closed && !g.first_out_at && !g.close_note) return { k: 'noreply', label: 'Closed without a reply', cls: 'b-red', us: true };
     if (closed && lin && lout && lin > lout) return { k: 'closed', label: "Closed, customer's last mail not answered", cls: 'b-amber', us: false };
     if (closed) return { k: 'closed', label: 'Closed', cls: 'b-gray', us: false };
     if (lin && (!lout || lout < lin)) {
@@ -8738,6 +8739,9 @@ window.TMSku = (function () {
   function renderGrievances() {
     var body = document.getElementById('grv-body');
     document.getElementById('grv-n-g').textContent = grievances.filter(grvNeedsUs).length + ' need us · ' + grievances.length + ' total';
+    var stop = document.getElementById('grv-stop');
+    stop.hidden = !grvWatch.stopped;
+    stop.textContent = grvWatch.stopped ? 'New mails are not being read' + (grvWatch.ok_at ? ' since ' + fmtWhen(grvWatch.ok_at) : '') + '. Please check the grievance@ mailbox directly and tell the admin.' : '';
     if (grvErr) { body.innerHTML = '<tr><td colspan="6" class="muted">' + esc(grvErr) + '</td></tr>'; return; }
     if (!grievances.length) { body.innerHTML = '<tr><td colspan="6" class="muted">No grievance mails yet.</td></tr>'; return; }
     // need us first, then still open, closed last (quieter); newest first inside each
@@ -8748,7 +8752,7 @@ window.TMSku = (function () {
     body.innerHTML = rows.map(function (g) {
       var st = grvState(g);
       return '<tr class="case-row' + (st.us ? ' urg' : st.k === 'closed' ? ' grv-quiet' : '') + '" data-g="' + esc(g.ticket_no) + '">' +
-        '<td class="mono">' + (g.mails ? '' : '#') + esc(g.ticket_no) + (g.claim_ids ? '<div class="sub mono">' + esc(g.claim_ids) + '</div>' : '') + '</td>' +
+        '<td class="mono">' + (g.thread_id ? '' : '#') + esc(g.ticket_no) + (g.claim_ids ? '<div class="sub mono">' + esc(g.claim_ids) + '</div>' : '') + '</td>' +
         '<td class="name-cell" title="' + esc(g.customer || '') + '">' + esc(g.customer || '\u2014') + '</td>' +
         '<td class="prod-cell" title="' + esc(g.subject || '') + '">' + esc(g.subject || '\u2014') + '</td>' +
         '<td>' + esc(fmtWhen(g.received_at)) + '</td>' +
@@ -8761,14 +8765,37 @@ window.TMSku = (function () {
   }
 
   // Popup (29-Dec-2026): every mail in and out, reply goes from grievance@ and moves the row to Replied
-  var openGrvId = null, grvDraft = {};
+  var openGrvId = null, grvDraft = {}, grvMailsOf = {};
+  function grvMailsHtml(id, g) {
+    var list = grvMailsOf[id];
+    return list ? list.map(function (m) {
+      return '<div class="grv-mail' + (m.dir === 'out' ? ' ours' : '') + '"><div class="who"><b>' + esc(m.dir === 'out' ? 'Our reply' : m.name || g.customer) + '</b> \u00b7 ' + (m.dir === 'out' && m.by ? esc(m.by) + ' \u00b7 ' : '') + esc(fmtWhen(m.at)) + '</div>' +
+        '<div class="qry-text' + (m.dir === 'out' ? ' ours' : '') + '">' + esc(m.text || '(no text)') + '</div>' +
+        ((m.files || []).length ? '<div class="grv-files">' + m.files.map(function (f, i) { return '<button type="button" data-mail="' + esc(m.id) + '" data-n="' + i + '">\uD83D\uDCCE ' + esc(f.name) + '</button>'; }).join('') + '</div>' : '') + '</div>';
+    }).join('') : '';
+  }
+  // Attachments need the login, so they are fetched and then opened (photo, video, PDF) or downloaded (the rest)
+  async function grvOpenFile(btn, name, err) {
+    var w = null, s = window.TM_getSession(), safe = /\.(jpe?g|png|webp|gif|heic|mp4|mov|webm|3gp|pdf)$/i.test(name);
+    if (safe) w = window.open('', '_blank');
+    err(''); btn.disabled = true;
+    try {
+      var r = await fetch(window.TM_WORKER + '?action=ccGrievanceFile&mail=' + encodeURIComponent(btn.dataset.mail) + '&n=' + btn.dataset.n, { headers: s && s.token ? { 'X-Tomahawk-Session': s.token } : {} });
+      if (!r.ok) throw new Error('The file could not be loaded.');
+      var blob = await r.blob(), url = URL.createObjectURL(blob);
+      if (w && !/octet-stream/.test(blob.type)) w.location = url;
+      else { if (w) w.close(); var a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
+      setTimeout(function () { URL.revokeObjectURL(url); }, 600000);
+    } catch (e) { if (w) w.close(); err(e.message); }
+    btn.disabled = false;
+  }
   function closeGrievance() { document.getElementById('grv-modal').hidden = true; openGrvId = null; }
   function openGrievance(id) {
     var g = grievances.filter(function (y) { return String(y.ticket_no) === String(id); })[0];
     if (!g) return;
     if (openGrvId !== id) perfOpened(id);
     openGrvId = id;
-    var st = grvState(g), can = canEditOrder(), old = !g.mails, claim = String(g.claim_ids || '').split(/[ ,]+/)[0];
+    var st = grvState(g), can = canEditOrder(), old = !g.thread_id, claim = String(g.claim_ids || '').split(/[ ,]+/)[0];
     function cell(k, v) { return '<div><div class="cm-k">' + k + '</div>' + (v || '\u2014') + '</div>'; }
     document.getElementById('grv-title').innerHTML = esc(g.subject || 'No subject') + ' <span class="badge ' + st.cls + '">' + esc(st.label) + '</span>';
     document.getElementById('grv-sub').textContent = (old ? '#' : '') + g.ticket_no + ' \u00b7 received ' + fmtWhen(g.received_at);
@@ -8777,13 +8804,9 @@ window.TMSku = (function () {
       '<div class="cm-grid">' + cell('Customer', esc(g.customer)) + cell('Mobile', esc(g.phone)) + cell('Email', esc(g.email)) +
         cell('Request', claim ? '<button type="button" class="case-act" id="grv-claim">' + esc(claim) + '</button>' : '') + '</div>' +
       (st.k === 'closed' ? '' : '<div class="grv-due ' + (late ? 'late' : st.us ? '' : 'ok') + '">' + grvDeadline(g).replace(/<[^>]+>/g, '') + (st.us ? ' \u00b7 customer is waiting for our reply' : ' \u00b7 we have replied') + '</div>') +
-      (old ? '<div class="cm-sec"><span class="cm-sec-title">Old ticket</span></div><div class="qry-text">This one was answered in Zoho Desk, so its mails are there.</div>' +
+      (old ? '<div class="cm-sec"><span class="cm-sec-title">Mails</span></div><div class="qry-text">This one came through Zoho Desk. ' + (st.k === 'closed' ? 'Its mails are there.' : 'Read it and reply there.') + '</div>' +
           (/^https:\/\/desk\.zoho\.in\//.test(g.desk_url || '') ? '<div class="cm-acts"><a class="case-act" href="' + esc(g.desk_url) + '" target="_blank" rel="noopener">Open in Zoho Desk</a></div>' : '')
-        : '<div class="cm-sec"><span class="cm-sec-title">Mails</span><span class="cm-muted">' + g.mails.length + '</span></div><div class="grv-talk">' + g.mails.map(function (m) {
-            return '<div class="grv-mail' + (m.dir === 'out' ? ' ours' : '') + '"><div class="who"><b>' + esc(m.dir === 'out' ? 'Our reply' : g.customer) + '</b> \u00b7 ' + (m.dir === 'out' && m.by ? esc(m.by) + ' \u00b7 ' : '') + esc(fmtWhen(m.at)) + '</div>' +
-              '<div class="qry-text' + (m.dir === 'out' ? ' ours' : '') + '">' + esc(m.text) + '</div>' +
-              ((m.files || []).length ? '<div class="grv-files">' + m.files.map(function (f) { return '<a href="' + esc(f.url || '#') + '" target="_blank" rel="noopener">\uD83D\uDCCE ' + esc(f.name) + '</a>'; }).join('') + '</div>' : '') + '</div>';
-          }).join('') + '</div>' +
+        : '<div class="cm-sec"><span class="cm-sec-title">Mails</span></div><div class="grv-talk" id="grv-talk">' + (grvMailsHtml(id, g) || '<span class="sk-block" style="width:100%;height:90px"></span>') + '</div>' +
           (g.close_note ? '<div class="cm-sec"><span class="cm-sec-title">Closed</span><span class="cm-muted">' + esc(g.closed_by) + ' \u00b7 ' + esc(fmtWhen(g.closed_at)) + '</span></div><div class="qry-text">' + esc(g.close_note) + '</div>' : '') +
           (!can ? '' : st.k === 'closed' ? '<div class="cm-acts"><button type="button" class="case-act" id="grv-reopen">Reopen</button></div>'
             : '<div class="cm-sec"><label class="cm-sec-title" for="grv-reply">Your reply</label><span class="cm-muted">Goes from grievance@tomahawk.tools. Greeting and signature are added by themselves</span></div>' +
@@ -8798,7 +8821,7 @@ window.TMSku = (function () {
       try {
         var r = await post(action, Object.assign({ id: id }, data));
         if (!r || !r.ok) throw new Error((r && r.error) || 'Something went wrong. Please try again.');
-        if (action === 'ccGrievanceReply') delete grvDraft[id];
+        if (action === 'ccGrievanceReply') { delete grvDraft[id]; delete grvMailsOf[id]; }
         await loadGrievances(); renderTiles(); if (tileFilter === 'grievance') renderGrievances();
         if (openGrvId === id) openGrievance(id);
       } catch (e) { btn.disabled = false; err(e.message); }
@@ -8819,6 +8842,17 @@ window.TMSku = (function () {
       act(shut, 'ccGrievanceClose', { note: n.trim() });
     });
     if (re) re.addEventListener('click', function () { act(re, 'ccGrievanceReopen', {}); });
+    function wireFiles() {
+      document.querySelectorAll('#grv-talk button[data-mail]').forEach(function (b) { b.addEventListener('click', function () { grvOpenFile(b, b.textContent.replace(/^\S+\s/, ''), err); }); });
+    }
+    if (!old) {
+      wireFiles();
+      api('ccGrievanceMails&id=' + encodeURIComponent(id)).then(function (r) {
+        if (!r || !r.ok) throw new Error((r && r.error) || 'The mails could not be loaded.');
+        grvMailsOf[id] = r.mails;
+        if (openGrvId === id) { document.getElementById('grv-talk').innerHTML = grvMailsHtml(id, g); wireFiles(); }
+      }).catch(function (e) { if (openGrvId === id) { if (!grvMailsOf[id]) document.getElementById('grv-talk').innerHTML = ''; err(e.message || 'The mails could not be loaded.'); } });
+    }
     if (cl) cl.addEventListener('click', function () {
       if (!requests.some(function (x) { return x.claim_id === claim; })) { err('Request ' + claim + ' is not in the last 90 days. Use the search box on top.'); return; }
       closeGrievance(); openRequest(claim);
