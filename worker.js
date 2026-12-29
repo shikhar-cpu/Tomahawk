@@ -12146,16 +12146,23 @@ function grvClaims(...texts) {
 // Our own team's answers from Zoho Desk: copied to grievance@ when the customer had it in Cc
 const GRV_OURS = /^[^@]+@tomahawktools\.zohodesk\.in$|^(support|no-?reply|customercare)@tomahawk\.tools$/i;
 
-const grvPlain = v => String(v || '').replace(/^\s*((re|fwd?|fw)\s*:\s*)+/i, '').replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 150);
+const grvPlain = v => String(v || '').replace(/\[## ?\d+ ?##\]/g, ' ').replace(/^\s*((re|fwd?|fw)\s*:\s*)+/i, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '').slice(0, 120);
+// Order and request IDs in a grievance: two mails of one person about the same ID are one grievance
+const grvIds = (...t) => new Set(grvClaims(...t).concat(grvOrders(t.join('\n')).map(normOrderId)));
+async function grvIdsOf(DB, g) {
+  const m = ((await DB.prepare("SELECT body FROM cc_grv_mails WHERE ticket_no = ? AND dir = 'in' ORDER BY at DESC LIMIT 10").bind(g.ticket_no).all()) || {}).results || [];
+  return grvIds(g.subject, g.claim_ids || '', ...m.map(x => x.body));
+}
 // Once, when all old mails are in: the same complaint sent twice becomes one row, and the number shows the day it came
 async function grvOldTidy(env) {
   const DB = env.DB, rows = ((await DB.prepare("SELECT * FROM cc_grievances WHERE no_ask = 'old' ORDER BY received_at, ticket_no").all()) || {}).results || [];
   const used = new Set((((await DB.prepare("SELECT ticket_no FROM cc_grievances").all()) || {}).results || []).map(x => x.ticket_no)), keep = [], st = [];
   for (const g of rows) {
-    const k = keep.find(x => x.email === g.email && grvPlain(x.subject) === grvPlain(g.subject) && Math.abs(grvMs(x.last_in_at) - grvMs(g.received_at)) < 7 * 864e5);
+    g.ids = await grvIdsOf(DB, g);
+    const k = keep.find(x => x.email === g.email && (grvPlain(x.subject) === grvPlain(g.subject) || [...g.ids].some(i => x.ids.has(i))) && Math.abs(grvMs(x.last_in_at) - grvMs(g.received_at)) < 7 * 864e5);
     if (k) {
       const max = (a, b) => [a, b].filter(Boolean).sort().pop() || null, min = (a, b) => [a, b].filter(Boolean).sort()[0] || null;
-      k.last_in_at = max(k.last_in_at, g.last_in_at);
+      k.last_in_at = max(k.last_in_at, g.last_in_at); g.ids.forEach(i => k.ids.add(i));
       st.push(DB.prepare('UPDATE cc_grv_mails SET ticket_no = ? WHERE ticket_no = ?').bind(k.no, g.ticket_no), DB.prepare('DELETE FROM cc_grievances WHERE ticket_no = ?').bind(g.ticket_no),
         DB.prepare("UPDATE cc_grievances SET desk_status = 'Open', closed_at = NULL, closed_by = NULL, close_note = NULL, closing_at = NULL, esc_at = NULL, last_in_at = ?, last_out_at = ?, first_out_at = ?, claim_ids = ? WHERE ticket_no = ?")
           .bind(k.last_in_at, k.last_out_at = max(k.last_out_at, g.last_out_at), k.first_out_at = min(k.first_out_at, g.first_out_at), k.claim_ids = grvClaims(k.claim_ids || '', g.claim_ids || '').join(', '), k.no));
@@ -12184,10 +12191,12 @@ async function grvSaveMail(env, msg, old) {   // old = a mail from before the ma
   const bounce = /^(mailer-daemon|postmaster)@/.test(from.email);
   // Only mails somebody sent TO grievance@ (the mailbox also gets support@ mails)
   const toGrv = ['To', 'Cc', 'Delivered-To', 'X-Original-To'].map(h => grvHeader(msg, h)).join(' ').toLowerCase().includes(GRV_ADDRESS);
-  // Same person, same subject, sent again as a new mail within 7 days: one grievance, not two
+  // Same person, same subject or same order / request ID, sent again as a new mail within 7 days: one grievance, not two
   if (!g && !out && !bounce && toGrv && from.email) {
     const same = ((await DB.prepare("SELECT * FROM cc_grievances WHERE thread_id IS NOT NULL AND LOWER(email) = ? AND desk_status <> 'Closed'").bind(grvAddress(grvHeader(msg, 'Reply-To')).email || from.email).all()) || {}).results || [];
-    g = same.find(x => grvPlain(x.subject) === grvPlain(subject) && Math.abs(grvMs(x.last_in_at) - grvMs(at)) < 7 * 864e5) || null;
+    const near = same.filter(x => Math.abs(grvMs(x.last_in_at) - grvMs(at)) < 7 * 864e5), mine = grvIds(subject, text);
+    g = near.find(x => grvPlain(x.subject) === grvPlain(subject)) || null;
+    if (!g && mine.size) for (const x of near) if ([...(await grvIdsOf(DB, x))].some(i => mine.has(i))) { g = x; break; }
   }
   if (g && !out && !bounce && !toGrv) { await save(null, 'skip').run(); return 'skip'; }
   if (!g) {
@@ -12290,7 +12299,7 @@ async function grvSync(env) {
   await saSetSetting(env.DB, 'grv_err', '');
   let oldDone = false, oldErr = '';
   try { oldDone = await grvOldMails(env, token, start);
-    if (oldDone && !(await saGetSetting(env.DB, 'grv_fix2'))) { await grvOldTidy(env); await saSetSetting(env.DB, 'grv_fix2', '1'); } } catch (e) { oldErr = 'old mails: ' + e.message; }
+    if (oldDone && !(await saGetSetting(env.DB, 'grv_fix3'))) { await grvOldTidy(env); await saSetSetting(env.DB, 'grv_fix3', '1'); } } catch (e) { oldErr = 'old mails: ' + e.message; }
   const w = await grvSweep(env, token, oldDone);
   return { ...n, left, ...w, mailErr: w.mailErr || oldErr };
 }
@@ -12385,7 +12394,7 @@ function grvMs(t) { const x = String(t || '').trim().replace(' ', 'T'); return x
 
 // Order IDs written in a mail: Amazon, Flipkart, TT3676 / #3584, or a number after the word "order"
 function grvOrders(text) {
-  const t = String(text || ''), out = [];
+  const t = String(text || '').replace(/\[?## ?\d+ ?##\]?/g, ' '), out = [];   // [## 10396 ##] is a Zoho ticket number
   for (const m of t.matchAll(/\b\d{3}-\d{7}-\d{7}\b|\bOD\d{18}\b|\bTT-?\d{4,6}\b/gi)) out.push(m[0]);
   for (const m of t.matchAll(/#\s?(\d{4,6})\b|\border\s*(?:id|no|number|num)?\.?\s*(?:is\b)?\s*[:#-]*\s*(\d{4,12})\b/gi)) out.push(m[1] || m[2]);
   return [...new Set(out.map(x => x.toUpperCase()))].slice(0, 5);
