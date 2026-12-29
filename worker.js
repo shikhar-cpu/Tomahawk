@@ -12372,6 +12372,8 @@ async function grvReply(env, user, b) {
   }
   const at = grvSqlTime(Date.now());
   await env.DB.prepare("UPDATE cc_grievances SET last_out_at = ?1, first_out_at = COALESCE(first_out_at, ?1), sending_at = NULL, updated_at = datetime('now') WHERE ticket_no = ?2").bind(at, g.ticket_no).run();
+  // The mail is out: a problem here must not look like "not sent" (the 10-minute check closes it then)
+  try { if (!g.request_id && !(await grvFind(env.DB, g)).q) await grvAnswered(env.DB, g.ticket_no); } catch (e) { console.warn('grvReply close:', e.message); }
   return { ok: true };
 }
 // Sends one mail as grievance@ in the grievance's own mail talk and saves it. Throws when it did not go.
@@ -12493,6 +12495,7 @@ async function grvSweep(env, token, oldDone) {   // old ones are sorted only whe
       if (q) await DB.prepare("UPDATE cc_grievances SET request_id = ?, request_how = ?, order_ref = COALESCE(?, order_ref), updated_at = datetime('now') WHERE ticket_no = ?").bind(q.id, f.how, f.order || null, g.ticket_no).run();
       else {
         if (f.order && f.order !== g.order_ref) await DB.prepare('UPDATE cc_grievances SET order_ref = ? WHERE ticket_no = ?').bind(f.order, g.ticket_no).run();
+        if (await grvAnswered(DB, g.ticket_no)) { n.closed++; continue; }
         // Mail 1: once per grievance, not to robots, not twice to the same person in a day, not after we already answered
         if (!f.order && !g.order_ref && !g.no_ask && !g.asked_at && !g.last_out_at && mails < 10 && validEmail(g.email || '')) {
           const twice = await DB.prepare("SELECT 1 x FROM cc_grievances WHERE LOWER(email) = LOWER(?) AND asked_at > datetime('now', '-1 day') LIMIT 1").bind(g.email).first();
@@ -12534,6 +12537,12 @@ async function grvSweep(env, token, oldDone) {   // old ones are sorted only whe
     }
   }
   return n;
+}
+// No request at all and the team has answered: closed by that reply (Naimuddin, 29-Dec-2026). Mail 1 is not an answer.
+// No closing mail. The customer writes again = open again. closing_at: opened again by the team stays open until the next reply.
+async function grvAnswered(DB, id) {
+  return !!(await DB.prepare("UPDATE cc_grievances SET desk_status = 'Closed', closed_at = datetime('now'), closed_by = 'reply', close_note = 'We replied. No request was found for this customer.', updated_at = datetime('now') " +
+    "WHERE ticket_no = ? AND desk_status <> 'Closed' AND request_id IS NULL AND esc_at IS NULL AND last_out_at >= last_in_at AND last_out_at > COALESCE(closing_at, '') RETURNING ticket_no").bind(id).first());
 }
 // POST { id, request_id } → the team connects (or corrects) the request by hand
 async function grvConnect(env, b) {
@@ -12729,7 +12738,7 @@ async function grvClose(env, user, b) {
 }
 async function grvReopen(env, b) {
   const g = await grvRow(env, b.id);
-  await env.DB.prepare("UPDATE cc_grievances SET desk_status = 'Open', closed_at = NULL, closed_by = NULL, close_note = NULL, closing_at = NULL, updated_at = datetime('now') WHERE ticket_no = ?").bind(g.ticket_no).run();
+  await env.DB.prepare("UPDATE cc_grievances SET desk_status = 'Open', closed_at = NULL, closed_by = NULL, close_note = NULL, closing_at = CASE WHEN request_id IS NULL THEN datetime('now') END, updated_at = datetime('now') WHERE ticket_no = ?").bind(g.ticket_no).run();
   // Opened again while its request stays closed = something to investigate
   const q = g.request_id ? await grvRequest(env.DB, g.request_id) : null;
   if (q && q.final) await env.DB.prepare("UPDATE cc_grievances SET esc_at = datetime('now') WHERE ticket_no = ?").bind(g.ticket_no).run();

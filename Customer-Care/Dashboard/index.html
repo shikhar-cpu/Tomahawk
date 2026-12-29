@@ -8648,6 +8648,7 @@ window.TMSku = (function () {
   function grvState(g) {
     var lin = grvTs(g.last_in_at), lout = grvTs(g.last_out_at), closed = /closed/i.test(g.desk_status || '');
     if (closed && g.closed_by === 'auto') return { k: 'closed', label: 'Closed with the request', cls: 'b-gray', us: false };
+    if (closed && g.closed_by === 'reply') return { k: 'closed', label: 'Closed after our reply', cls: 'b-gray', us: false };
     if (closed && !g.first_out_at && !g.close_note) return { k: 'noreply', label: 'Closed without a reply', cls: 'b-red', us: true };
     if (closed && !g.close_note && lin && lout && lin > lout) return { k: 'closed', label: "Closed, customer's last mail not answered", cls: 'b-amber', us: false };
     if (closed) return { k: 'closed', label: g.close_note === 'Old case' ? 'Closed: old case' : 'Closed', cls: 'b-gray', us: false };
