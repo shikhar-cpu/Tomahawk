@@ -8985,6 +8985,15 @@ const portalWorker = {
   // every 15 minutes). Runs checkNewRoEmails() automatically with no
   // page load, no manual trigger, no Claude involvement needed.
   async scheduled(event, env, ctx) {
+    // One-time, 29-Dec-2026 (Naimuddin): WRN-261204-02 one step back, the "Arrived" scan of 3:14 PM is taken off. Old row saved first; matches that one scan only. Remove after it ran.
+    ctx.waitUntil((async () => {
+      const row = await env.DB.prepare("SELECT * FROM delhivery_orders WHERE id = 396 AND waybill = '44787410018244' AND arrived_at = '2026-12-29 09:44:34' AND received_at IS NULL").first();
+      if (!row) return;
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO deleted_rows_backup (ref, tbl, row_json) VALUES ('WRN-261204-02', 'delhivery_orders', ?)").bind(JSON.stringify(row)),
+        env.DB.prepare("UPDATE delhivery_orders SET arrived_at = NULL, arrived_by = NULL WHERE id = 396 AND arrived_at = '2026-12-29 09:44:34' AND received_at IS NULL")
+      ]);
+    })().catch(err => console.error('WRN-261204-02 step back:', err.message)));
     ctx.waitUntil(cleanupTestRequestWRN26122107(env).catch(err => console.error('test request clean-up:', err.message)));   // one-time, 24-Dec-2026
     // Daily Flipkart image refresh — the separate '0 13 * * *' cron
     // (13:00 UTC = 6:30pm IST, see wrangler.toml). That tick runs ONLY this
