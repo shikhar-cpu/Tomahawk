@@ -1322,6 +1322,7 @@ body.cc-fit .an-tbl.case-table td { padding-top: 4px; padding-bottom: 4px; verti
 #grv-stop[hidden], #grv-link-box[hidden] { display: none; }
 #grv-stop { flex-shrink: 0; }
 #grv-link-box { flex-shrink: 0; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.cl-top .case-act[hidden] { display: none; }
 #grv-link-box .muted { padding: 0; text-align: left; }
 body.cc-fit #grv-panel .case-table { height: auto; table-layout: fixed; font-size: 13px; }
 body.cc-fit #grv-panel .case-table td { padding-top: 9px; padding-bottom: 9px; vertical-align: middle; overflow: hidden; text-overflow: ellipsis; }
@@ -1419,7 +1420,7 @@ body.cc-fit #grv-panel .case-table td { padding-top: 9px; padding-bottom: 9px; v
   var el = document.getElementById('cc-busy'), msgEl = document.getElementById('cc-busy-msg'), n = 0, timer = null, live = [];
   var M = { ccCallStart: 'Starting the call…', ccGrievancePhoneSave: 'Saving the number…', ccGrievanceReply: 'Sending the reply…', ccGrievanceConnect: 'Connecting the request…', ccGrievanceMakeRequest: 'Making the request…', ccGrievanceClose: 'Saving…', ccGrievanceReopen: 'Reopening…', ccClaimAction: 'Reopening the request…', qryReopen: 'Reopening the request…', ccGrievanceMailbox: 'Opening the Google sign-in…' };
   // Background reads never show the overlay
-  var SKIP = /[?&]action=(ccVersion|validateSession|ccGrievanceList|ccGrievanceMails|ccGrievancePhone|ccGrievanceVerdict|ccCallList|perfOpen)\b/;
+  var SKIP = /[?&]action=(ccVersion|validateSession|ccGrievanceList|ccGrievanceMails|ccGrievancePhone|ccGrievanceVerdict|ccGrievanceReplyDraft|ccCallList|perfOpen)\b/;
   function showMsg() { msgEl.textContent = live.length ? live[live.length - 1].t : ''; }
   function up() { if (++n === 1) timer = setTimeout(function () { el.classList.add('on'); }, 200); }
   function down() { if (--n <= 0) { n = 0; clearTimeout(timer); el.classList.remove('on'); } }
@@ -1678,7 +1679,7 @@ body.cc-fit #grv-panel .case-table td { padding-top: 9px; padding-bottom: 9px; v
           (g.close_note ? '<div class="cm-sec"><span class="cm-sec-title">' + (g.esc_at ? 'Final verdict' : 'Closed') + '</span><span class="cm-muted">' + esc(g.closed_by) + ' \u00b7 ' + esc(fmtWhen(g.closed_at)) + '</span></div><div class="qry-text">' + esc(g.close_note) + '</div>' : '') +
           (!can ? '' : st.k === 'closed' ? '<div class="cm-acts"><button type="button" class="case-act" id="grv-reopen">Reopen</button></div>'
             : '<div class="cm-sec"><label class="cm-sec-title" for="grv-reply">Your reply</label><span class="cm-muted">Goes from grievance@tomahawk.tools. Greeting and signature are added by themselves</span></div>' +
-              '<textarea class="sb-input" id="grv-reply" rows="6" maxlength="5000" placeholder="Type the reply for the customer"></textarea>' +
+              '<textarea class="sb-input" id="grv-reply" rows="6" maxlength="5000" placeholder="Type the reply for the customer. A few words are enough for the AI"></textarea><div class="cl-top"><button type="button" class="case-act" id="grv-ai">&#10024; Improve with AI</button><button type="button" class="case-act" id="grv-ai-undo" hidden>Undo</button><span class="cl-info" id="grv-ai-info" aria-live="polite"></span></div>' +
               '<div class="cm-acts"><button type="button" class="case-act primary" id="grv-send">Send reply</button>' + (st.k === 'esc' ? '' : '<button type="button" class="case-act" id="grv-shut">Not a grievance</button>') + '</div>' +
               (st.k !== 'esc' ? '' : '<div class="cm-sec"><label class="cm-sec-title" for="grv-found">Final verdict</label><span class="cm-muted">Written by itself. For our team only, the customer never sees it</span></div>' +
                 '<textarea class="sb-input" id="grv-found" rows="4" maxlength="600" placeholder="What went wrong and how it was solved"></textarea><div class="cl-top"><button type="button" class="case-act" id="grv-again">&#8635; Write again</button><span class="cl-info" id="grv-found-info" aria-live="polite"></span></div>' +
@@ -1702,6 +1703,24 @@ body.cc-fit #grv-panel .case-table td { padding-top: 9px; padding-bottom: 9px; v
     var box = document.getElementById('grv-reply'), send = document.getElementById('grv-send'), shut = document.getElementById('grv-shut'),
       re = document.getElementById('grv-reopen'), cl = document.getElementById('grv-claim');
     if (box) { box.value = grvDraft[id] || ''; box.addEventListener('input', function () { grvDraft[id] = box.value; err(''); }); }
+    // AI reply: rewrites what is typed, a person checks it and sends it. Undo brings the typed text back
+    var aiBtn = document.getElementById('grv-ai'), undo = document.getElementById('grv-ai-undo'), aiInfo = document.getElementById('grv-ai-info');
+    if (aiBtn) {
+      var before = '';
+      aiBtn.addEventListener('click', async function () {
+        var t = box.value.trim(); err('');
+        if (t.length < 5) { aiInfo.textContent = 'Type a few words first. The AI makes a proper reply from them.'; box.focus(); return; }
+        aiBtn.disabled = send.disabled = box.readOnly = true; aiInfo.textContent = 'Writing\u2026';
+        var r = null; try { r = await post('ccGrievanceReplyDraft', { id: id, text: t }); } catch (e) { /* shown below */ }
+        aiBtn.disabled = send.disabled = box.readOnly = false;
+        if (!r || !r.ok || !r.text) { aiInfo.textContent = (r && r.error) || 'The AI did not answer. Your text is not changed.'; return; }
+        before = t; grvDraft[id] = r.text; if (openGrvId !== id) return;
+        box.value = r.text; undo.hidden = false;
+        aiInfo.textContent = r.check ? 'Please check: ' + r.check : 'Check it before you send. Nothing is sent by itself';
+        aiInfo.style.color = r.check ? 'var(--red)' : '';
+      });
+      undo.addEventListener('click', function () { box.value = grvDraft[id] = before; undo.hidden = true; aiInfo.textContent = 'Your own text is back'; aiInfo.style.color = ''; });
+    }
     if (send) send.addEventListener('click', function () {
       var t = box.value.trim();
       if (t.length < 5) { err('Type the reply first.'); box.focus(); return; }
