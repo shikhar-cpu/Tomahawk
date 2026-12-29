@@ -11820,7 +11820,7 @@ async function srAction(env, user, b) {
   if (held && held.on === 'hold' && kind !== 'note' && !(user && (user.role === 'admin' || String(user.username || '').toLowerCase() === 'shikhar')))
     return { ok: false, error: 'On hold by Shikhar — only notes until he releases it' };
   // Part already sent outside the portal (Amazon MCF / warehouse): a booking needs an explicit "send another"
-  if (kind === 'approve' && row.foc_state === 'sent_mcf' && b.send_another !== true)
+  if (kind === 'approve' && row.foc_state === 'sent_mcf' && !row.case_id && b.send_another !== true)
     return { ok: false, error: 'A free ' + (row.foc_part || 'part') + ' was already sent (' + (row.foc_why || 'outside the portal') + '). Use "Send another" only if Shikhar says.' };
   if (kind === 'approve' && /^NV-/.test(row.claim_id)) return { ok: false, error: 'Verify the order first (Verify order tab)' };
   let rebookOf = null;   // set when this approve re-books a courier-cancelled pickup
@@ -11864,6 +11864,7 @@ async function srAction(env, user, b) {
       if (!sp || sp.status !== 'paid') return { ok: false, error: 'The spare part payment is not paid yet.' };
     }
     sets.case_id = caseId;
+    if (row.foc_state === 'sent_mcf') sets.foc_state = 'sent_mcf_then_booked';   // the MCF banner / guard stop once something is booked
   }
   // Re-booked from a different address (27-Dec-2026): saved on the request, the old one stays in the history.
   // Name / mobile of the pickup stay on the booking only, the customer's own number is never replaced here.
@@ -12167,6 +12168,8 @@ async function srCaseMark(env, user, b) {
   if (!row) return { ok: false, error: 'No such request' };
   const by = (user && user.username) || 'unknown';
   const boss = !!user && (user.role === 'admin' || String(user.username || '').toLowerCase() === 'shikhar');
+  const heldNow = srMarkWaitNow(row);
+  if (heldNow && heldNow.on === 'hold' && !boss && (mark === 'sent_outside' || mark === 'recat')) return { ok: false, error: 'On hold by Shikhar' };
   const t = (v, n) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
   if (mark === 'sent_outside') {
     const how = ['Amazon MCF', 'Warehouse'].includes(b.how) ? b.how : '';
@@ -12193,7 +12196,7 @@ async function srCaseMark(env, user, b) {
     if (on === 'call' && !due) return { ok: false, error: 'Pick the date and time to call back' };
     const who = t(b.who, 40), note = t(b.note, 200);
     await srAddEvent(env.DB, row.claim_id, { by, kind: 'waiting', on, who: who || null, due,
-      note: 'Waiting on ' + SR_MARK_WAIT[on] + (who ? ' (' + who + ')' : '') + (due ? ' · due ' + due.slice(0, 16).replace('T', ' ') + ' UTC' : '') + (note ? ' — ' + note : '') }, {});
+      note: 'Waiting on ' + SR_MARK_WAIT[on] + (who ? ' (' + who + ')' : '') + (due ? ' · due ' + new Date(Date.parse(due) + 330 * 60000).toISOString().slice(0, 16).replace('T', ' ') + ' IST' : '') + (note ? ' — ' + note : '') }, {});
     return { ok: true };
   }
   if (mark === 'waiting_clear') {

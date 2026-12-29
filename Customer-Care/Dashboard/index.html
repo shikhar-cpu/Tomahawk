@@ -3466,7 +3466,7 @@ window.TMSku = (function () {
   function reqModel(r) { var p = prodLabel(r.confirmed_product || r.product, r.confirmed_sku || (r.confirmed_product ? '' : r.order_skus)); return p.model || '\u2014'; }
   var PTYPES = [['Chainsaw', /chain\s*saw|\bTCS/i], ['Pruner', /prun|secateur|\bTPR/i], ['Impact driver', /impact/i], ['Drill', /drill|\bTCD|\bTDD/i],
     ['Angle grinder', /grinder|\bTAG/i], ['Laser level', /laser/i], ['Blower', /blower/i], ['Hedge trimmer', /hedge/i], ['Polisher', /polish/i],
-    ['Leaf picker', /leaf/i], ['Saw', /\bsaw\b|jigsaw|circular|reciprocat/i], ['Battery', /batter|\bTBA|\bTPBA|\bTLLB/i], ['Charger', /charger|\bCHA-/i]];
+    ['Leaf picker', /leaf/i], ['Saw', /\bsaw\b|jigsaw|circular|reciprocat/i], ['Charger', /charger|\bCHA-/i], ['Battery', /batter|\bTBA|\bTPBA|\bTLLB/i]];
   function reqPType(r) {
     var t = [r.confirmed_product, r.product, r.confirmed_sku, r.order_skus].join(' ');
     for (var i = 0; i < PTYPES.length; i++) if (PTYPES[i][1].test(t)) return PTYPES[i][0];
@@ -4894,7 +4894,7 @@ window.TMSku = (function () {
   }
 
   function post(action, body) {
-    if (action === 'ccClaimAction' && body && body.kind === 'approve' && sendAnotherFor && body.claim_id === sendAnotherFor) body = Object.assign({ send_another: true }, body);
+    if (action === 'ccClaimAction' && body && body.kind === 'approve' && sendAnotherFor && body.claim_id === sendAnotherFor) { body = Object.assign({ send_another: true }, body); sendAnotherFor = null; }
     var s = window.TM_getSession(), h = { 'Content-Type': 'application/json' };
     if (s && s.token) h['X-Tomahawk-Session'] = s.token;
     return fetch(window.TM_WORKER + '?action=' + action, {
@@ -6618,7 +6618,7 @@ window.TMSku = (function () {
   // Hold: every action button of the request is locked for staff (worker refuses too); notes stay open
   function applyHold(r) {
     var w = waitMark(r); if (!w || w.on !== 'hold' || isBoss()) return;
-    document.querySelectorAll('#req-acts button, #gl-go button').forEach(function (b) { if (b.id === 'req-more') return; b.disabled = true; b.title = 'On hold by Shikhar \u2014 only notes until he releases it'; });
+    document.querySelectorAll('#req-acts button, #gl-go button, .one-task button, #pay-box button').forEach(function (b) { if (b.id === 'req-more') return; b.disabled = true; b.title = 'On hold by Shikhar \u2014 only notes until he releases it'; });
   }
   // ── Technical questions (30-Dec-2026): moved by hand, display tab only (WRN/SRN/DRN type unchanged) ──
   function isTech(r) { var ev = ((r && r.events) || []).filter(function (e) { return e.kind === 'recat'; }).pop(); return !!ev && ev.to === 'tech'; }
@@ -6882,10 +6882,10 @@ window.TMSku = (function () {
     };
     on('req-approve', function (b) { if (!b.classList.contains('locked') && another() && noteGate()) startPickup(r, b); });
     on('req-foc', function (b) { if (another() && noteGate() && resGate()) startFoc(r, b); });
-    on('req-spare', function (b) { if (noteGate() && resGate()) startFoc(r, b, true); });
+    on('req-spare', function (b) { if (another() && noteGate() && resGate()) startFoc(r, b, true); });
     on('req-drn-replace', function (b) { startPickup(r, b, 'replace'); });
     on('req-drn-refund', function (b) { startPickup(r, b, 'refund'); });
-    on('req-self', function () { if (noteGate()) selfShipPanel(r); });
+    on('req-self', function () { if (another() && noteGate()) selfShipPanel(r); });
     on('req-more', function () { markPanel(r); });
     applyHold(r);
     on('req-fix-part', function () { if (noteGate()) fixChoicePanel(r, 'part'); });
