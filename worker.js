@@ -9069,6 +9069,7 @@ const portalWorker = {
     // Service requests — email the customer as the courier / warehouse moves
     // their case on (picked up, reached us, sent back, delivered). */15 ticks.
     ctx.waitUntil(srMilestoneEmails(env).catch(err => console.error('service request milestones:', err.message)));
+    ctx.waitUntil(srJoinLostBookings(env).catch(err => console.error('join lost bookings:', err.message)));   // 29-Dec-2026
     // Service requests — retry failed WhatsApp "Request received" sends. */15 ticks.
     ctx.waitUntil(srWaProcessQueue(env).catch(err => console.error('wa queue:', err.message)));
     // Service requests — WhatsApp "Product received" / "Delivered" follow-ups. */15 ticks.
@@ -11979,6 +11980,33 @@ async function srPickupCancelSweep(env) {
       AND delhivery_ok = 1 AND track_stage IN ('Cancelled', 'RTO', 'RTO Delivered', 'Lost') AND created_at > datetime('now', '-60 days') LIMIT 50`).all()).results || [];
   let n = 0;
   for (const o of rows) if (await srLogPickupCancel(env.DB, o.claim_id, o)) n++;
+  return n;
+}
+
+// Cron (*/15), 29-Dec-2026: booking a parcel and marking the request approved are two calls from
+// the browser. If the second one is lost, the parcel shows as a separate "Manual case" and the
+// request stays To review (WRN-261221-04). Join them by the order ID (R/F + request ID, or …-2).
+// Only the join: no email or WhatsApp to the customer.
+async function srJoinLostBookings(env) {
+  await ensureServiceRequestCols(env.DB);
+  await ensureDelhiveryTable(env.DB);
+  const rows = (await env.DB.prepare(`SELECT order_id, created_by, created_at, courier, job_type, direction FROM delhivery_orders
+    WHERE claim_id IS NULL AND delhivery_ok = 1 AND cancelled_at IS NULL AND linked_order_id IS NULL
+      AND created_at > datetime('now', '-60 days') AND created_at < datetime('now', '-3 minutes')
+      AND (order_id LIKE 'R%RN-%' OR order_id LIKE 'F%RN-%') ORDER BY created_at LIMIT 20`).all()).results || [];
+  let n = 0;
+  for (const o of rows) {
+    const m = /^([RF])((?:WRN|SRN|DRN)-\d{6}-\d+)(?:-\d+)?$/.exec(o.order_id);
+    if (!m) continue;
+    // F… is a request's own parcel only when it is a free / spare part; other F… are send-backs
+    if (m[1] === 'F' && !/^(foc|spare part)$/i.test(o.job_type || '')) continue;
+    const row = await env.DB.prepare("SELECT claim_id FROM warranty_claims WHERE claim_id = ? AND COALESCE(case_id, '') = '' AND COALESCE(status, 'new') NOT IN ('closed', 'not_covered')").bind(m[2]).first();
+    if (!row) continue;
+    await srAddEvent(env.DB, row.claim_id, { by: 'system', kind: 'approve', case_id: o.order_id, emailed: false,
+      note: 'Joined by the portal: ' + o.order_id + ' was booked by ' + (o.created_by || 'unknown') + ' but not saved on this request' }, { status: 'approved', case_id: o.order_id });
+    await setOrderClaimId(env.DB, o.order_id, row.claim_id);
+    n++;
+  }
   return n;
 }
 
