@@ -1,0 +1,119 @@
+/* Raise dispute (Naimuddin, 29-Dec-2026): one screen for a problem that Field Operations reported on the Scan Returns page.
+   Used by the Customer Care Dashboard and by Shopify Orders. Neither courier has an API for complaints, so the office files
+   them by hand: text + photos are ready here, number and status are saved here. Worker: ccProblemList / Files / Update.
+   TMDispute.load() · .of([awb, ...]) → the problem or undefined · .open(awb, onClose) · .label(x) · .tag(x) · .STATUS */
+window.TMDispute = (function () {
+  var list = [], files = {}, now = null, after = null, box = null;
+  var STATUS = { to_file: 'To file', filed: 'Filed', accepted: 'Accepted', rejected: 'Rejected', not_needed: 'Not needed' };
+  var COURIER = {
+    Delhivery: { url: 'https://one.delhivery.com/', where: 'On Delhivery One: Disputes > Lost & Damages Claims > New Claim', days: 3 },   // claim within 72 hours of delivery (help.delhivery.com)
+    Ekart: { url: 'https://app.elite.ekartlogistics.in/escalations/ALL', where: 'On Ekart Elite: Create New Escalation > Reverse Shipment' }
+  };
+  var PROBLEM = { 'Wrong product': 'Wrong product received', 'Item missing': 'Item missing from the parcel', Damaged: 'Product received damaged', 'Empty box': 'Empty box received' };
+  var CSS = '.dsp-tag{display:inline-block;margin-top:5px;padding:3px 9px;border:0;border-radius:7px;background:#dc2626;color:#fff;font:inherit;font-size:11.5px;font-weight:700;line-height:1.35;text-align:left;cursor:pointer}.dsp-tag.done{background:var(--surface2);color:var(--text2)}' +
+    '#dsp{position:fixed;inset:0;z-index:210;overflow-y:auto;padding:24px clamp(8px,2.5vw,36px);background:rgba(0,0,0,.6)}#dsp[hidden]{display:none}#dsp *{box-sizing:border-box}' +
+    '.dsp-c{background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:14px;padding:clamp(14px,2vw,22px);font-size:14px}.dsp-h{display:flex;align-items:flex-start;gap:12px}.dsp-h>div{flex:1;min-width:0}.dsp-h h3{margin:0;font-size:17px;overflow-wrap:anywhere}.dsp-m{color:var(--text2);font-size:13px;margin:4px 0 0;overflow-wrap:anywhere}' +
+    '.dsp-due{margin-top:12px;padding:10px 14px;border-radius:10px;background:var(--surface2);font-weight:600}.dsp-due.late{background:#dc2626;color:#fff}' +
+    '.dsp-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:4px 28px}.dsp-g>div{min-width:0}.dsp-g h4{font-size:13px;margin:16px 0 6px}' +
+    '.dsp-l{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 16px;margin:0;padding:12px 14px;border-radius:10px;border:1px solid #dc262666}.dsp-l dt{color:var(--text2)}.dsp-l dd{margin:0;font-weight:600;overflow-wrap:anywhere}' +
+    '#dsp textarea{display:block;width:100%;min-height:250px;padding:12px;border-radius:10px;border:1px solid var(--border);background:var(--surface2);color:var(--text);font:inherit;line-height:1.5;resize:vertical}' +
+    '.dsp-p{display:flex;flex-wrap:wrap;gap:8px}.dsp-p img{width:104px;height:104px;object-fit:cover;border-radius:10px;border:1px solid var(--border);cursor:zoom-in}.dsp-p img.big{width:100%;height:auto;max-height:80vh;object-fit:contain;cursor:zoom-out}' +
+    '.dsp-a{display:flex;flex-wrap:wrap;gap:8px}#dsp button,#dsp a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 14px;border-radius:9px;border:1px solid var(--border);background:var(--surface);color:var(--text);font:inherit;font-size:13px;font-weight:700;text-decoration:none;cursor:pointer}#dsp button:hover,#dsp a:hover{border-color:#F5A800}#dsp button:disabled{opacity:.55;cursor:default}#dsp .on{background:#F5A800;border-color:#F5A800;color:#181818}#dsp .dsp-x{width:44px;flex:none;padding:0}' +
+    '#dsp input{flex:1 1 170px;min-width:0;min-height:44px;padding:0 12px;border-radius:9px;border:1px solid var(--border);background:var(--surface);color:var(--text);font:inherit}';
+
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function when(t) {
+    if (!t) return '';
+    var s = String(t), d = new Date(/^\d{4}-\d{2}-\d{2} \d{2}:/.test(s) ? s.replace(' ', 'T') + 'Z' : s);   // D1 times are UTC
+    return isNaN(d) ? '' : d.toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  }
+  function el(id) { return document.getElementById(id); }
+  function may() { return window.TM_ROLE === 'admin' || window.TM_ROLE === 'manager'; }
+  function post(action, body) {
+    var s = window.TM_getSession() || {};
+    return fetch(window.TM_WORKER + '?action=' + action, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Tomahawk-Session': s.token || '' },
+      body: JSON.stringify(Object.assign({ action: action }, body)) }).then(function (r) { return r.json(); });
+  }
+  async function load() { try { var r = await post('ccProblemList', {}); if (r && r.ok) list = r.rows || []; } catch (e) { /* keep the last list */ } }
+  function of(awbs) {
+    var want = awbs.filter(Boolean).map(function (a) { return String(a).toUpperCase(); });
+    var on = list.filter(function (x) { return x.status !== 'not_needed' && want.indexOf(x.awb) !== -1; });
+    return on.filter(function (x) { return x.status === 'to_file'; })[0] || on[0];
+  }
+  function label(x) { return x.status !== 'to_file' ? 'Dispute: ' + STATUS[x.status] : may() ? 'Raise dispute' : 'See problem'; }
+  function tag(x) {
+    return '<button type="button" class="dsp-tag' + (x.status === 'to_file' ? '' : ' done') + '" data-dispute="' + esc(x.awb) + '" title="See what the scanner entered">Problem: ' + esc(x.kind) + (x.status === 'to_file' ? '' : ' · ' + STATUS[x.status]) + '</button>';
+  }
+  function text(x) {
+    return ['Tracking number: ' + x.awb, 'Our reference: ' + x.request, 'Problem: ' + (PROBLEM[x.kind] || 'Problem with the received parcel'), 'Expected in the parcel: ' + (x.product || 'see order'),
+      'Received at our warehouse: ' + when(x.delivered_at), 'Problem noted: ' + when(x.reported_at), x.note ? 'Details: ' + x.note : null, 'Photos: ' + x.photos + ' attached', '',
+      'Please check and settle this claim.', '', 'Regards,', 'Industrial Tools & Hardware (TOMAHAWK)', 'onlinesales@bullet.co.in | +91 8928949415'].filter(function (l) { return l !== null; }).join('\n');
+  }
+  function close() { box.hidden = true; box.innerHTML = ''; now = null; files = {}; if (after) after(); }
+  function open(awb, onClose) {
+    now = list.filter(function (x) { return x.awb === awb; })[0]; if (!now) return;
+    after = onClose || null;
+    if (!box) {
+      var st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
+      box = document.createElement('div'); box.id = 'dsp'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-labelledby', 'dsp-t');
+      document.body.appendChild(box);
+      box.addEventListener('click', function (e) { if (e.target === box) close(); });
+      window.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !box.hidden) { e.stopImmediatePropagation(); close(); } }, true);
+    }
+    box.hidden = false; draw(); box.scrollTop = 0; el('dsp-x').focus();
+  }
+  function draw(typed) {
+    var x = now, c = COURIER[x.courier] || {}, end = c.days && x.status === 'to_file' ? Date.parse(x.delivered_at) + c.days * 864e5 : 0, left = end - Date.now();
+    var row = function (k, v) { return '<dt>' + k + '</dt><dd>' + esc(v) + '</dd>'; };
+    box.innerHTML = '<div class="dsp-c"><div class="dsp-h"><div><h3 id="dsp-t">Raise dispute with ' + esc(x.courier || 'the courier') + '</h3><p class="dsp-m"><b>' + esc(x.request) + '</b> · ' + esc([x.customer, x.product, x.awb].filter(Boolean).join(' · ')) + '</p></div><button type="button" class="dsp-x" id="dsp-x" aria-label="Close">&#10005;</button></div>' +
+      (end ? '<div class="dsp-due' + (left < 864e5 ? ' late' : '') + '">' + (left > 0 ? 'File before ' + esc(when(new Date(end).toISOString())) : 'Over 72 hours old: the courier may refuse') + '</div>' : '') +
+      '<div class="dsp-g"><div><h4>Entered by the scanner</h4><dl class="dsp-l">' + row('Problem', x.kind) + row('Note', x.note || 'No note') + row('By', (x.reported_by || 'Not known') + ', ' + when(x.reported_at)) + row('Parcel', x.type || '') + '</dl>' +
+        '<h4>Text for the courier</h4><textarea id="dsp-text" spellcheck="false" aria-label="Text for the courier"></textarea></div>' +
+      '<div><h4>Photos</h4><div class="dsp-p" id="dsp-p">Loading photos…</div><div class="dsp-a" style="margin-top:10px"><button type="button" id="dsp-copy">Copy text</button><button type="button" id="dsp-dl" disabled>Download photos</button>' +
+        (c.url ? '<a class="on" target="_blank" rel="noopener" href="' + c.url + '">Open ' + esc(x.courier) + '</a>' : '') + '</div><p class="dsp-m">' + esc(c.where || 'Send the text and photos to ' + (x.courier || 'the courier') + '.') + '</p>' +
+        '<h4>Complaint number</h4>' + (may() ? '<div class="dsp-a"><input id="dsp-no" maxlength="60" aria-label="Complaint number" placeholder="Paste it here after filing" value="' + esc(x.complaint_no || '') + '"><button type="button" id="dsp-save">Save</button></div>' : '<div>' + esc(x.complaint_no || 'Not filed yet') + '</div>') +
+        '<h4>Status</h4><div class="dsp-a">' + (may() ? Object.keys(STATUS).map(function (k) { return '<button type="button" data-st="' + k + '" aria-pressed="' + (x.status === k) + '"' + (x.status === k ? ' class="on"' : '') + '>' + STATUS[k] + '</button>'; }).join('') : esc(STATUS[x.status])) + '</div>' +
+        '<p class="dsp-m" id="dsp-msg" role="status">' + (x.status_by ? 'Last change by ' + esc(x.status_by) + ', ' + esc(when(x.status_at)) : '') + '</p></div></div></div>';
+    el('dsp-text').value = typed || text(x);   // a text the person changed stays after Save
+    el('dsp-x').onclick = close;
+    el('dsp-copy').onclick = function () { var b = this; navigator.clipboard.writeText(el('dsp-text').value).then(function () { b.textContent = 'Copied \u2713'; setTimeout(function () { b.textContent = 'Copy text'; }, 1500); }); };
+    if (may()) {
+      el('dsp-save').onclick = function () { save({ complaint_no: el('dsp-no').value }); };
+      box.querySelectorAll('[data-st]').forEach(function (b) { b.onclick = function () { save({ status: b.dataset.st, complaint_no: el('dsp-no').value }); }; });
+    }
+    photos(x);
+  }
+  async function save(body) {
+    var x = now, typed = el('dsp-text').value, bs = box.querySelectorAll('button:not(.dsp-x)');
+    bs.forEach(function (b) { b.disabled = true; }); el('dsp-msg').textContent = 'Saving…';
+    try {
+      var r = await post('ccProblemUpdate', Object.assign({ awb: x.awb }, body));
+      if (!r.ok) throw new Error(r.error || 'Try again.');
+      x.status = r.status; x.complaint_no = r.complaint_no; x.status_by = window.TM_USER || ''; x.status_at = new Date().toISOString();
+      if (now === x) draw(typed);
+    } catch (e) { if (now === x) { bs.forEach(function (b) { b.disabled = b.id === 'dsp-dl' && !files[x.awb]; }); el('dsp-msg').textContent = 'Not saved. ' + e.message; } }
+  }
+  async function photos(x) {
+    try {
+      if (!files[x.awb]) { var r = await post('ccProblemFiles', { awb: x.awb }); if (!r.ok) throw new Error(r.error); files[x.awb] = r.files.filter(function (f) { return f.url; }); }
+    } catch (e) { if (now === x) el('dsp-p').textContent = 'Photos could not be loaded.'; return; }
+    if (now !== x) return;
+    var fs = files[x.awb], dl = el('dsp-dl');
+    el('dsp-p').innerHTML = fs.map(function (f, i) { return '<img src="' + esc(f.url) + '" alt="Photo ' + (i + 1) + '">'; }).join('') || 'Photos could not be loaded.';
+    el('dsp-p').querySelectorAll('img').forEach(function (im) { im.onclick = function () { im.classList.toggle('big'); }; });
+    dl.disabled = !fs.length;
+    dl.onclick = async function () {
+      dl.disabled = true;
+      try {
+        for (var i = 0; i < fs.length; i++) {
+          var u = URL.createObjectURL(await (await fetch(fs[i].url)).blob()), a = document.createElement('a');
+          a.href = u; a.download = fs[i].name; a.click(); setTimeout(URL.revokeObjectURL, 5000, u);
+        }
+      } catch (e) { if (now === x) el('dsp-msg').textContent = 'The photos were not downloaded. Try again.'; }
+      dl.disabled = false;
+    };
+  }
+  // The tag's own style is needed before the screen is opened the first time
+  var t = document.createElement('style'); t.textContent = CSS.slice(0, CSS.indexOf('#dsp{')); document.head.appendChild(t);
+  return { load: load, of: of, open: open, label: label, tag: tag, STATUS: STATUS, isOpen: function () { return !!box && !box.hidden; } };
+})();

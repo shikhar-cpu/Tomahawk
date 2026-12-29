@@ -1229,6 +1229,7 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
 .so-copy { border: 0; background: none; color: var(--text2); cursor: pointer; font-size: 12px; padding: 0 2px; }
 .so-act { padding: 5px 10px; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: var(--text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .so-act.primary { background: var(--accent); border-color: var(--accent); color: #111; }
+.so-act.so-dis { background: #dc2626; border-color: #dc2626; color: #fff; margin: 0 4px 6px 0; }
 .so-empty { padding: 28px; text-align: center; color: var(--text2); font-size: 13px; }
 @media (max-width: 900px) { .so-cards { grid-template-columns: 1fr; } .so-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .so-search { margin-left: 0; min-width: 0; width: 100%; } }
 </style>
@@ -1258,6 +1259,7 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
   </div>
 </div>
 
+<script src="../dispute.js?v=1"></script>
 <script>
 (function () {
   // ══════════════════════════════════════════════════════════════════
@@ -1309,7 +1311,9 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
     if (r.attempts > 0 && r.track_stage !== 'Delivered') return 'failed';
     return 'transit';
   }
-  function statusBadge(r) {
+  // Problem reported on Scan Returns → tag here, "Raise dispute" beside Received (Naimuddin, 29-Dec-2026)
+  function statusBadge(r) { var x = TMDispute.of([r.awb]); return stageBadge(r) + (x ? '<div>' + TMDispute.tag(x) + '</div>' : ''); }
+  function stageBadge(r) {
     if (r.received_at) return '<span class="so-badge so-b-green">Received ✓</span><div class="so-muted">' + esc(day(r.received_at)) + (r.received_by ? ' · ' + esc(r.received_by) : '') + '</div>';
     if (r.arrived_at) return '<span class="so-badge so-b-amber">Arrived</span><div class="so-muted">' + esc(day(r.arrived_at.replace(' ', 'T') + 'Z')) + (r.arrived_by ? ' · scanned by ' + esc(r.arrived_by) : '') + '</div>';
     if (rtoBack(r)) return '<span class="so-badge so-b-amber">Returned to us</span><div class="so-muted">mark Received</div>';
@@ -1380,6 +1384,8 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
         var act = '';
         if (showRto && canEdit()) act = '<td>' + (r.received_at ? '<button class="so-act" data-undo="' + esc(r.awb) + '">Undo</button>'
           : '<button class="so-act' + (rtoBack(r) ? ' primary' : '') + '" data-recv="' + esc(r.awb) + '">Received</button>') + '</td>';
+        var dx = act && TMDispute.of([r.awb]);
+        if (dx && dx.status === 'to_file') act = act.replace('<td>', '<td><button class="so-act so-dis" data-dispute="' + esc(dx.awb) + '">Raise dispute</button> ');
         return '<tr class="' + (showRto && rtoBack(r) && !r.received_at ? 'hl' : r.received_at ? 'done' : '') + '">' +
           '<td><a class="so-link" target="_blank" rel="noopener" href="https://admin.shopify.com/store/tomahawk-tools/orders/' + esc(r.order_id) + '"><b>' + esc(r.order_name || r.order_id) + '</b></a></td>' +
           '<td>' + (r.cust_name ? esc(r.cust_name) : '<span class="so-muted">—</span>') + (r.city || r.phone ? '<div class="so-muted">' + esc([r.city, r.phone].filter(Boolean).join(' · ')) + '</div>' : '') + '</td>' +
@@ -1395,6 +1401,7 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
     tbl.querySelectorAll('[data-copy]').forEach(function (b) {
       b.onclick = function () { navigator.clipboard.writeText(b.dataset.copy).then(function () { b.textContent = '✓'; setTimeout(function () { b.textContent = '⧉'; }, 1200); }); };
     });
+    tbl.querySelectorAll('[data-dispute]').forEach(function (b) { b.onclick = function () { TMDispute.open(b.dataset.dispute, drawTable); }; });
     tbl.querySelectorAll('[data-recv],[data-undo]').forEach(function (b) {
       b.onclick = async function () {
         var awb = b.dataset.recv || b.dataset.undo, undo = !!b.dataset.undo;
@@ -1415,7 +1422,7 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
   });
 
   async function load() {
-    var res = await api('shopShipList');
+    var both = await Promise.all([api('shopShipList'), TMDispute.load()]), res = both[0];
     if (!res || !res.ok) throw new Error((res && res.error) || 'failed');
     rows = res.rows || []; refreshedAt = res.refreshed_at; days = res.days || 60;
     document.getElementById('so-sub').textContent = 'Website orders shipped by Delhivery & Ekart · last ' + days + ' days · tracking updated ' + ago(refreshedAt);
@@ -1449,7 +1456,7 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
     rb.hidden = !canEdit();
     load().catch(function (e) { document.getElementById('so-sub').textContent = 'Could not load: ' + e.message; });
     // keep it current while the tab is open
-    setInterval(function () { if (!document.hidden) load().catch(function () {}); }, 5 * 60 * 1000);
+    setInterval(function () { if (!document.hidden && !TMDispute.isOpen()) load().catch(function () {}); }, 5 * 60 * 1000);
   })();
 })();
 </script>
