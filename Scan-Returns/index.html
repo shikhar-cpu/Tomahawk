@@ -320,9 +320,11 @@ html, body { overflow-x: hidden; }
   .cams { position: fixed; left: 0; right: 0; bottom: 0; z-index: 200; margin: 0; display: flex; justify-content: flex-end; gap: 10px; padding: 14px 14px calc(26px + env(safe-area-inset-bottom)); background: var(--bg-surface); border-top: 1px solid var(--border-default); box-shadow: 0 -8px 24px rgba(0,0,0,.18); }
   .sr .cams button { min-height: 62px !important; } .sr .cams #cam-btn { flex: 1; width: auto; min-width: 0; }
   .sr .cams #type-btn { position: static; width: 62px; min-height: 62px !important; }
-  .sr #arrive { position: fixed; z-index: 201; left: 14px; right: 158px; width: auto; bottom: calc(26px + env(safe-area-inset-bottom)); min-height: 62px; padding: 0 8px; }
-  .sr:has(#arrive) #cam-btn { flex: none; width: 62px; padding: 0; background: var(--bg-surface); border-color: var(--border-default); color: var(--text-primary); } .sr:has(#arrive) #cam-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .sr #arrive { position: fixed; z-index: 201; left: 14px; right: 86px; width: auto; bottom: calc(26px + env(safe-area-inset-bottom)); min-height: 62px; padding: 0 8px; }
 }
+/* One main button: Scan, and Parcel arrived once a parcel is found (Naimuddin, 29-Dec-2026) */
+.sr:has(#arrive) #cam-btn { display: none; }
+.res { position: relative; } .res:has(#drop) .top { padding-right: 46px; } .sr #drop { position: absolute; top: 10px; right: 10px; width: 44px; min-height: 44px; padding: 0; font-size: 20px; line-height: 1; background: none; border-color: transparent; color: var(--text-secondary); }
 .cams button { min-height: 56px !important; display: flex; align-items: center; justify-content: center; gap: 10px; } .cams svg { flex: none; }
 .cam p { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 14px; text-align: center; font-size: 14px; font-weight: 600; color: #fff; background: rgba(0,0,0,.6); }
 .sr #light { position: absolute; top: 10px; right: 10px; z-index: 2; min-height: 44px; background: rgba(0,0,0,.6); color: #fff; border-color: rgba(255,255,255,.5); }
@@ -500,9 +502,10 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
     if (p) loadPics([p]);
     if (r.by_ai) $('q').value = p ? p.awb : r.awb;
     if (r.state === 'found') {
-      card('ok', 'Parcel found', (r.by_ai ? tell('<b>Read by AI.</b> Check that the number below is the same as on the parcel.') : '') + info(p) + '<button class="p" id="arrive">Parcel arrived</button>', p.source);
+      card('ok', 'Parcel found', (r.by_ai ? tell('<b>Read by AI.</b> Check that the number below is the same as on the parcel.') : '') + info(p) + '<button class="p" id="arrive">Parcel arrived</button><button id="drop" aria-label="Close without saving" title="Close without saving">&#10005;</button>', p.source);
       const shown = Date.now();
       $('arrive').onclick = () => { if (Date.now() - shown > 600) arrive(p); };   // it comes up where "Stop camera" was: a late tap there must not save
+      $('drop').onclick = () => { no++; $('res').innerHTML = ''; $('q').value = ''; ready(); };   // wrong parcel: back to Scan, nothing saved
       $('res').firstChild.scrollIntoView({ block: 'nearest' });
     } else if (r.state === 'saved') {
       card('ok', 'Saved. Scan the next parcel.', tell(p.source === 'Shopify' ? 'Shopify order ' + esc(p.request) + ' is noted as arrived.' : 'Customer Care can now check ' + esc(p.request) + '.'), p.source);
@@ -540,13 +543,13 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
   }
   // One tap saves the parcel and opens the camera for the next one (Naimuddin, 29-Dec-2026)
   async function arrive(p) {
-    const b = $('arrive'), my = no; b.disabled = true; b.textContent = 'Saving…';
+    const b = $('arrive'), my = no; b.disabled = $('drop').disabled = true; b.textContent = 'Saving…';
     const r = await api('ccScanArrive', { awb: p.awb });
     if (my !== no || !b.isConnected) {              // the person is already at the next parcel
       if (r.ok) loadToday(); else notSaved(p, r.error);
       return;
     }
-    if (!r.ok) { b.disabled = false; b.textContent = 'Not saved. Tap again'; const w = $('res').querySelector('.why'); if (w) w.remove(); b.insertAdjacentHTML('beforebegin', '<p class="m why"><b>Not saved.</b> ' + esc(r.error || '') + '</p>'); return; }
+    if (!r.ok) { b.disabled = $('drop').disabled = false; b.textContent = 'Not saved. Tap again'; const w = $('res').querySelector('.why'); if (w) w.remove(); b.insertAdjacentHTML('beforebegin', '<p class="m why"><b>Not saved.</b> ' + esc(r.error || '') + '</p>'); return; }
     show(r); ready();
     if (r.state === 'saved' && touch) camStart(r.parcel);
   }
