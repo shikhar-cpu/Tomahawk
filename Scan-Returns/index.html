@@ -309,9 +309,10 @@ html, body { overflow-x: hidden; }
 .sr input { font: 500 18px var(--font-body); flex: 1; width: 100%; min-width: 0; min-height: 54px; padding: 0 14px; border-radius: 10px; border: 2px solid var(--accent-border); background: var(--bg-base); color: var(--text-primary); text-transform: uppercase; }
 .sr input::placeholder { text-transform: none; color: var(--text-secondary); }
 .sr input:focus { outline: none; border-color: #F5A800; }
-.row { display: flex; gap: 10px; margin: 14px 0; }
+.row { display: flex; gap: 10px; margin: 14px 0 0; }
+.sr #type-btn { flex: none; display: grid; place-items: center; width: 44px; min-height: 44px; padding: 0; color: var(--text-secondary); } .sr #type-btn[aria-expanded="true"] { color: var(--accent); border-color: var(--accent); }
 .cam { margin-top: 10px; border-radius: 12px; overflow: hidden; background: #15151d; position: relative; height: clamp(240px, 46vh, 420px); }
-.cams { display: grid; gap: 10px; }
+.cams { display: grid; gap: 10px; margin-top: 14px; }
 .cams button { min-height: 56px !important; display: flex; align-items: center; justify-content: center; gap: 10px; } .cams svg { flex: none; }
 .cam p { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 14px; text-align: center; font-size: 14px; font-weight: 600; color: #fff; background: rgba(0,0,0,.6); }
 .sr #light { position: absolute; top: 10px; right: 10px; z-index: 2; min-height: 44px; background: rgba(0,0,0,.6); color: #fff; border-color: rgba(255,255,255,.5); }
@@ -378,9 +379,9 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
 <div class="denied" id="denied" hidden><b>You don't have access to this app</b><br><a href="../">&larr; Back to home</a></div>
 <main class="sr" id="app" hidden>
   <section class="box">
-    <h1>Scan a parcel</h1>
-    <p class="m">Scan the courier barcode. If it is damaged, AI reads the number. You can also type it here any time.</p>
-    <form class="row" id="form"><input id="q" placeholder="Tracking number" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search" aria-label="Tracking number"><button>Find</button></form>
+    <div class="hh"><h1>Scan a parcel</h1><button id="type-btn" title="Type the number" aria-label="Type the number" aria-expanded="false" aria-controls="form"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12.5" rx="2.2"/><path d="M6.5 10h.01M10.2 10h.01M13.8 10h.01M17.5 10h.01M6.5 14.5h.01M17.5 14.5h.01M9.8 14.5h4.4"/></svg></button></div>
+    <p class="m">Scan the courier barcode. If it is damaged, AI reads the number.</p>
+    <form class="row" id="form" hidden><input id="q" placeholder="Tracking number" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search" aria-label="Tracking number"><button>Find</button></form>
     <div class="cams"><button class="p" id="cam-btn"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8V5a2 2 0 012-2h3M16 3h3a2 2 0 012 2v3M21 16v3a2 2 0 01-2 2h-3M8 21H5a2 2 0 01-2-2v-3M7 8.5v7M10.5 8.5v7M13.5 8.5v7M17 8.5v7"/></svg><span id="cam-t">Scan with phone camera</span></button></div>
     <div class="cam" id="cam" hidden><video id="video" playsinline muted autoplay></video><button id="light" type="button" hidden>Light on</button><p id="cam-tip"></p></div>
     <div id="res" aria-live="polite"></div>
@@ -419,7 +420,9 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
     return fresh;
   }
   const touch = window.matchMedia('(pointer: coarse)').matches;
-  const ready = () => { if (!touch) { $('q').focus(); $('q').select(); } };   // on a phone the keyboard would cover the page
+  // Typing is only the fallback (Naimuddin, 29-Dec-2026): a small keyboard symbol opens the box
+  const typing = on => { $('form').hidden = !on; $('type-btn').setAttribute('aria-expanded', String(on)); if (on) { $('q').focus(); $('q').select(); } };
+  const ready = () => { if (!touch && !$('form').hidden) { $('q').focus(); $('q').select(); } };   // on a phone the keyboard would cover the page
 
   async function api(action, body, method) {
     const s = getSession(), headers = { 'Content-Type': 'application/json' };
@@ -477,7 +480,7 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
     else if (r.state === 'cancelled') card('no', 'This pickup was cancelled', info(p) + tell('Keep it aside and tell the Customer Care team.'), p.source);
     else if (r.state === 'outgoing') card('no', p.source === 'Shopify' ? 'This order has not gone out yet' : 'We sent this parcel to a customer', info(p) + tell(p.source === 'Shopify' ? 'It is a new Shopify order, not a return.' : 'It is not marked as coming back. Keep it aside and tell the Customer Care team.'), p.source);
     else if (r.state === 'other') card('dup', r.source + ' Returns', tell('This is not a customer care parcel. Keep it with the ' + esc(r.source) + ' returns.'), r.source);
-    else card('no', 'Not a customer care parcel', tell('Check the number once. If it is right, keep the parcel aside and tell the Customer Care team.'));
+    else card('no', 'Not a customer care parcel', tell('Number: <b>' + esc($('q').value) + '</b>') + tell('Check the number once. If it is right, keep the parcel aside and tell the Customer Care team.'));
   }
 
   // Parcels still coming, loaded when the page opens and again every minute. Kept in memory only, never saved on the phone.
@@ -614,7 +617,7 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
       if (my !== camNo) return;
       if (r && r.state !== 'unread') { if (navigator.vibrate) navigator.vibrate(80); camStop(); no++; show(r); return; }
     }
-    $('cam-tip').textContent = 'Not reading? Move closer, or type the number above';
+    $('cam-tip').textContent = 'Not reading? Move closer, or tap the keyboard symbol to type';
   }
 
   // ── Live camera ──
@@ -628,7 +631,7 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
   }
   async function camStart() {
     const my = ++camNo;
-    $('cam-btn').dataset.on = '1'; $('cam-t').textContent = 'Stop camera'; $('res').innerHTML = '';
+    $('cam-btn').dataset.on = '1'; $('cam-t').textContent = 'Stop camera'; typing(false); $('res').innerHTML = '';
     try {
       const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
       if (my !== camNo) { st.getTracks().forEach(t => t.stop()); return; }   // stopped while it was opening
@@ -642,7 +645,7 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
       if (my !== camNo) return;
       camStop();
       card('no', 'Camera did not open', tell((e.name === 'NotAllowedError' ? 'Allow the camera for this site in the browser, then tap again. ' : '') +
-        'You can also type the number in the box above.') + `<p class="m">Reason: ${esc(e.name || 'unknown')}</p>`);
+        'You can also tap the keyboard symbol above and type the number.') + `<p class="m">Reason: ${esc(e.name || 'unknown')}</p>`);
     }
   }
   // Sharp focus, a little zoom (small barcodes need the phone too close otherwise) and the light, where the phone has them.
@@ -680,6 +683,12 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
     }
   }
 
+  $('type-btn').addEventListener('click', () => typing($('form').hidden));
+  // PC: a hand scanner "types" the number, so the first key opens the box and goes into it
+  document.addEventListener('keydown', e => {
+    if (touch || !$('form').hidden || $('app').hidden || e.ctrlKey || e.metaKey || e.altKey || !/^[a-z0-9]$/i.test(e.key)) return;
+    $('q').value = ''; typing(true);
+  });
   $('form').addEventListener('submit', e => { e.preventDefault(); find($('q').value); });
   $('cam-btn').addEventListener('click', () => camOn() ? camStop() : camStart());
   document.addEventListener('visibilitychange', () => { if (document.hidden && camOn()) camStop(); if (!document.hidden && coming) loadToday(true); });
