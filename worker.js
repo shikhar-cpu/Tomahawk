@@ -12643,6 +12643,21 @@ async function grvFind(DB, g) {
   q = await grvPick(DB, await ids(DB.prepare("SELECT claim_id id FROM warranty_claims WHERE ((?1 <> '' AND LOWER(email) = ?1) OR (?2 <> '' AND phone = ?2)) AND claim_id NOT LIKE 'TEST-%' AND created_at > datetime('now', '-180 days') ORDER BY created_at DESC LIMIT 8").bind(String(g.email || '').toLowerCase(), phone)), 30);
   return q ? { q, how: 'same customer' } : {};
 }
+// An escalation whose customer made a new request since (we often ask for one in the reply): that request takes over.
+// Only an open one, made after the old request was closed and after the grievance came (Naimuddin, 29-Dec-2026)
+async function grvNewer(DB, g, q) {
+  const old = await DB.prepare('SELECT email, phone, order_key FROM warranty_claims WHERE claim_id = ?').bind(q.id).first() || {};
+  const rows = ((await DB.prepare("SELECT claim_id FROM warranty_claims WHERE claim_id NOT LIKE 'TEST-%' AND claim_id <> ?1 AND ((?2 <> '' AND LOWER(email) = ?2) OR (?3 <> '' AND phone = ?3) OR (?4 <> '' AND order_key = ?4)) ORDER BY created_at DESC LIMIT 5")
+    .bind(q.id, String(g.email || old.email || '').toLowerCase(), g.phone || old.phone || '', old.order_key || '').all()) || {}).results || [];
+  for (const x of rows) {
+    const n = await grvRequest(DB, x.claim_id);
+    if (n && !n.final && n.created > (q.at || 0) && n.created > grvMs(g.received_at)) {
+      await DB.prepare("UPDATE cc_grievances SET request_how = 'new request of the customer' WHERE ticket_no = ?").bind(g.ticket_no).run();
+      return n;
+    }
+  }
+  return null;
+}
 // Runs after every read (10 minutes): connect, ask, close together, mark escalations
 async function grvSweep(env, token, oldDone) {   // old ones are sorted only when all their mails are here
   const DB = env.DB, n = { asked: 0, closed: 0, esc: 0, mailErr: '' };
@@ -12653,6 +12668,7 @@ async function grvSweep(env, token, oldDone) {   // old ones are sorted only whe
   for (const g of open) {
     let q = null;
     if (g.request_id) q = await grvPick(DB, [g.request_id]);
+    if (q && q.final && g.esc_at) q = await grvNewer(DB, g, q) || q;
     if (!q) {
       const f = await grvFind(DB, g);
       q = f.q || null;

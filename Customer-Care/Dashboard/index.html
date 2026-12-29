@@ -8714,7 +8714,8 @@ window.TMSku = (function () {
     if (closed && !g.close_note && lin && lout && lin > lout) return { k: 'closed', label: "Closed, customer's last mail not answered", cls: 'b-amber', us: false };
     if (closed) return { k: 'closed', label: g.close_note === 'Old case' ? 'Closed: old case' : 'Closed', cls: 'b-gray', us: false };
     // Every grievance belongs to a request (29-Dec-2026). Customer wrote after the request was closed = ESCALATION
-    if (g.esc_at) return { k: 'esc', label: 'ESCALATION', cls: 'b-red grv-esc', us: true };
+    // Answered: it waits in In process with the red tag, and comes back here when the customer writes again
+    if (g.esc_at) return lin && lout >= lin ? { k: 'process', esc: true, label: 'ESCALATION', cls: 'b-red grv-esc', us: false } : { k: 'esc', esc: true, label: 'ESCALATION', cls: 'b-red grv-esc', us: true };
     if (g.thread_id && !g.request_id && !(lout && lin && lout >= lin)) {
       var asked = grvTs(g.asked_at);
       if (asked && lin && asked >= lin && Date.now() - asked < 24 * 3600 * 1000) return { k: 'asked', label: 'Asked for Order ID', cls: 'b-blue', us: false };
