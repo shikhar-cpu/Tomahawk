@@ -2239,7 +2239,7 @@ const ACTION_TIERS = {
   // — Reverse pickup: mark a parcel as received at the warehouse. —
   delhiveryMarkReceived: 'manager_up', delhiveryMarkRefunded: 'manager_up',
   // — Scan Returns page (28-Dec-2026): Field Operations scans a parcel in = "Arrived" only, never Received. —
-  ccScanParcel: 'scanner_app', ccScanArrive: 'scanner_app', ccScanToday: 'scanner_app', ccScanRead: 'scanner_app',
+  ccScanParcel: 'scanner_app', ccScanArrive: 'scanner_app', ccScanToday: 'scanner_app', ccScanRead: 'scanner_app', ccScanPhotos: 'scanner_app',
   // — CC inward (05-Dec-2026): received units → one UC PO a day (CCR/DDMMYY), made by hand from Approvals. —
   ccInwardList: 'viewer_read', ccInwardTrail: 'viewer_read', ccInwardSave: 'manager_up', ccInwardRemove: 'manager_up',
   ccInwardPutawayDone: 'manager_up', ccInwardManualDone: 'manager_up', ccInwardRetry: 'manager_up', ccInwardCreatePo: 'manager_up', ccInwardRunBatch: 'admin_only',
@@ -2349,7 +2349,7 @@ const ALWAYS_GATED = new Set(['fbrLoad', 'fbrGet', 'fbrArrive', 'fbrReceive', 'f
   'qryList', 'qryFiles', 'qryReply', 'qryClose', 'qryReopen',
   'ccShareAdd', 'ccWaSharesList', 'ccClaimAddsList', 'ccGrievanceSync', 'ccGrievanceList', 'ccGrievanceMails', 'ccGrievanceFile', 'ccGrievancePhone', 'ccGrievanceVerdict', 'ccGrievanceReplyDraft', 'ccGrievancePhoneSave', 'ccGrievanceReply', 'ccGrievanceClose', 'ccGrievanceReopen', 'ccGrievanceConnect', 'ccGrievanceMakeRequest', 'ccGrievanceMailbox', 'ccClaimShare', 'ccCaseAddSilent',
   'perfLoad', 'perfOpen', 'perfWorkAdd', 'perfWorkDecide', 'perfSettingSave', 'perfZohoSync',
-  'ccScanParcel', 'ccScanArrive', 'ccScanToday', 'ccScanRead']);  // 23-Dec-2026: Care actions need a login
+  'ccScanParcel', 'ccScanArrive', 'ccScanToday', 'ccScanRead', 'ccScanPhotos']);  // 23-Dec-2026: Care actions need a login
 
 function getAuthRequirement(act) {
   return ACTION_TIERS[act] || 'manager_up'; // fail-closed default for anything unmapped
@@ -8188,6 +8188,8 @@ const portalWorker = {
         //   ccScanParcel { awb } → which request it belongs to · ccScanArrive { awb } → saves "Arrived"
         //   ccScanToday → parcels scanned in today (IST) + the ones still coming · ccScanRead { image } → AI reads the printed numbers,
         //   only a number that is really in our bookings counts. Sends the customer's name (Naimuddin, 28-Dec-2026), never phone or address.
+        // Product pictures for Scan Returns, asked for after the list so a scan never waits (Naimuddin, 29-Dec-2026)
+        if (act === 'ccScanPhotos') return json({ ok: true, photos: await scanPhotos(env, body.products, body.orders) });
         if (act === 'ccScanParcel' || act === 'ccScanArrive' || act === 'ccScanToday' || act === 'ccScanRead') {
           await ensureDelhiveryTable(env.DB);
           await ensureShopShipTable(env.DB);
@@ -10208,6 +10210,37 @@ async function scanOtherSource(env, awb) {
   const ch = String((pack && pack.channel) || '');
   if (flex || box || /amazon/i.test(ch)) return named('Amazon');
   return web || /shopify/i.test(ch) ? named('Shopify') : null;
+}
+// { products: ['TCS-4B', 'A + B'], orders: ['TT4104'] } → { 'TCS-4B': [url], 'A + B': [url, url], TT4104: [url] }
+async function scanPhotos(env, products, orders) {
+  const out = {}, list = a => [...new Set((Array.isArray(a) ? a : []).map(x => String(x || '').trim()).filter(x => x && x.length <= 200))].slice(0, 60);
+  if (!env.SUPABASE_URL || !env.SUPABASE_SECRET_KEY) return out;
+  const want = {};                                        // product text → its SKUs ("A x 2 + B" → A, B)
+  list(products).forEach(p => { want[p] = p.split(/\s\+\s/).map(x => x.replace(/^\d+\s*[x×]\s*|\s*[x×]\s*\d+$|\s*\(.*\)$/gi, '').trim()).filter(x => /^[\w.+/&-]+$/.test(x)).slice(0, 4); });
+  const ords = list(orders).map(o => o.replace(/[^A-Za-z0-9#-]/g, '')).filter(Boolean);
+  const lines = {};
+  if (ords.length) {
+    try {
+      const r = await fetch(env.SUPABASE_URL.replace(/\/$/, '') + '/rest/v1/shopify_order_items?select=order_name,sku,title,variant_id&order_name=in.(' +
+        ords.map(o => encodeURIComponent('"' + o + '"')).join(',') + ')', { headers: supabaseHeaders(env), signal: AbortSignal.timeout(8000) });
+      if (r.ok) (await r.json()).forEach(x => { if (x.sku) (lines[x.order_name] = lines[x.order_name] || []).push(x.sku); });
+    } catch (e) { console.error('scanPhotos orders:', e.message); }
+  }
+  // "TCS-401-Chainsaw-CL-B" has no picture of its own: the same machine without the last -B has one
+  const same = s => s.replace(/-B$/, '');
+  const skus = [...new Set(Object.values(want).concat(Object.values(lines)).flat().flatMap(s => [s, same(s)]))], pic = {};
+  const parts = [];
+  for (let i = 0; i < skus.length; i += 20) parts.push(skus.slice(i, i + 20));   // withItemPhotos takes 20 at a time
+  (await Promise.all(parts.map(p => withItemPhotos(env, p.map(sku => ({ sku })))))).flat().forEach(x => { if (x.photo) pic[x.sku] = x.photo; });
+  const left = skus.filter(s => !pic[s]).slice(0, 90);     // last try: the picture kept in our own SKU master
+  if (left.length) try {
+    ((await env.DB.prepare(`SELECT uc_sku, image_url FROM sku_master WHERE image_url LIKE 'https://%' AND uc_sku IN (${left.map(() => '?').join(',')})`).bind(...left).all()).results || [])
+      .forEach(x => { pic[x.uc_sku] = x.image_url; });
+  } catch (e) { console.error('scanPhotos master:', e.message); }
+  const put = (key, a) => { const u = [...new Set(a.map(s => pic[s] || pic[same(s)]).filter(Boolean))].slice(0, 4); if (u.length) out[key] = u; };
+  Object.entries(want).forEach(([k, a]) => put(k, a));
+  Object.entries(lines).forEach(([k, a]) => put(k, a));
+  return out;
 }
 function scanShopState(r) {
   if (r.received_at) return 'received';

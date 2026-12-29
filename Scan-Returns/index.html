@@ -344,6 +344,8 @@ html, body { overflow-x: hidden; }
 .logo-t { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; background: #fff; border: 1px solid var(--border-subtle); }
 .logo-t svg { width: 30px; height: 30px; display: block; }
 .it .logo-t { width: 34px; height: 34px; border-radius: 9px; } .it .logo-t svg { width: 21px; height: 21px; } .it > div { flex: 1; min-width: 0; }
+.pics { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; } .pics:empty { display: none; }
+.pics img { width: 96px; height: 96px; object-fit: contain; background: #fff; border-radius: 10px; border: 1px solid var(--border-subtle); padding: 4px; cursor: zoom-in; } .pics img.big { width: 100%; height: min(70vw, 380px); cursor: zoom-out; }
 .res .m + dl { margin-top: 10px; }
 .res dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 7px 16px; margin-bottom: 14px; }
 .res dt { color: var(--text-secondary); } .res dd { font-weight: 600; overflow-wrap: anywhere; }
@@ -471,13 +473,31 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
     $('res').firstChild.scrollIntoView({ block: 'nearest' });
     if (navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 200]);
   }
-  const info = p => `<dl><dt>${p.source === 'Shopify' ? 'Order' : 'Request'}</dt><dd>${esc(p.request)}</dd><dt>Customer</dt><dd>${esc(p.customer || 'Not known')}</dd><dt>Product</dt><dd>${esc(p.product || 'Not known')}</dd>` +
+  // Product pictures: asked for in the background, kept in memory; a card that is already open gets its picture when it comes
+  const PIC = new Map(), picKey = p => p.source === 'Shopify' ? p.request : p.product;
+  const picHtml = p => { const u = PIC.get(picKey(p)) || []; return u.map(x => `<img src="${esc(x)}" alt="" referrerpolicy="no-referrer">`).join(''); };
+  const picBox = p => `<div class="pics" data-k="${esc(picKey(p) || '')}">${picHtml(p)}</div>`;
+  async function loadPics(list) {
+    const need = list.filter(p => picKey(p) && !PIC.has(picKey(p)));
+    const uniq = [...new Map(need.map(p => [picKey(p), p])).values()].slice(0, 60);
+    if (!uniq.length) return;
+    uniq.forEach(p => PIC.set(picKey(p), null));   // asked: not twice at the same time
+    const r = await api('ccScanPhotos', { products: uniq.filter(p => p.source !== 'Shopify').map(picKey), orders: uniq.filter(p => p.source === 'Shopify').map(picKey) });
+    uniq.forEach(p => { const k = picKey(p); if (r.ok) PIC.set(k, (r.photos || {})[k] || []); else PIC.delete(k); });
+    if (!r.ok) return;
+    document.querySelectorAll('.pics').forEach(d => { const p = uniq.find(x => picKey(x) === d.dataset.k); if (p && !d.firstChild) d.innerHTML = picHtml(p); });
+    if (need.length > uniq.length) loadPics(list);
+  }
+  document.addEventListener('error', e => { if (e.target.closest && e.target.closest('.pics')) e.target.remove(); }, true);
+  document.addEventListener('click', e => { const i = e.target.closest('.pics img'); if (i) i.classList.toggle('big'); });
+  const info = p => picBox(p) + `<dl><dt>${p.source === 'Shopify' ? 'Order' : 'Request'}</dt><dd>${esc(p.request)}</dd><dt>Customer</dt><dd>${esc(p.customer || 'Not known')}</dd><dt>Product</dt><dd>${esc(p.product || 'Not known')}</dd>` +
     `<dt>Type</dt><dd>${esc(p.type)}</dd><dt>Courier</dt><dd>${esc(p.courier)} ${esc(p.awb)}</dd></dl>`;
   const wait = t => { $('res').innerHTML = `<div class="res wait"><i></i><div><h3>Please wait, ${t}</h3><p class="m">Keep this page open.</p></div></div>`; $('res').scrollIntoView({ block: 'nearest' }); };
   const tell = t => `<p class="m">${t}</p>`;
 
   function show(r) {
     const p = r.parcel;
+    if (p) loadPics([p]);
     if (r.by_ai) $('q').value = p ? p.awb : r.awb;
     if (r.state === 'found') {
       card('ok', 'Parcel found', (r.by_ai ? tell('<b>Read by AI.</b> Check that the number below is the same as on the parcel.') : '') + info(p) + '<button class="p" id="arrive">Parcel arrived</button>', p.source);
@@ -554,6 +574,7 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
       r.coming.slice().reverse().sort((a, b) => (a.state === 'found') - (b.state === 'found'))   // same number twice: the open one, then the newest, wins
         .forEach(x => coming.set(clean(x.parcel.awb), x));
       comingAt = Date.now();
+      loadPics(r.coming.map(x => x.parcel));
     }
     if (!r.ok && quiet) return;
     if (r.ok) { today = r.parcels; todayYmd = r.day; }
