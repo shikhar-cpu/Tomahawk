@@ -383,6 +383,7 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
     <p class="m">Scan the courier barcode. If it is damaged, AI reads the number.</p>
     <form class="row" id="form" hidden><input id="q" placeholder="Tracking number" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search" aria-label="Tracking number"><button>Find</button></form>
     <div class="cams"><button class="p" id="cam-btn"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8V5a2 2 0 012-2h3M16 3h3a2 2 0 012 2v3M21 16v3a2 2 0 01-2 2h-3M8 21H5a2 2 0 01-2-2v-3M7 8.5v7M10.5 8.5v7M13.5 8.5v7M17 8.5v7"/></svg><span id="cam-t">Scan with phone camera</span></button></div>
+    <div id="fail"></div>
     <div class="cam" id="cam" hidden><video id="video" playsinline muted autoplay></video><button id="light" type="button" hidden>Light on</button><p id="cam-tip"></p></div>
     <div id="res" aria-live="polite"></div>
   </section>
@@ -470,7 +471,7 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
     if (r.by_ai) $('q').value = p ? p.awb : r.awb;
     if (r.state === 'found') {
       card('ok', 'Parcel found', (r.by_ai ? tell('<b>Read by AI.</b> Check that the number below is the same as on the parcel.') : '') + info(p) + '<button class="p" id="arrive">Parcel arrived</button>', p.source);
-      $('arrive').onclick = () => arrive(p.awb);
+      $('arrive').onclick = () => arrive(p);
       $('arrive').scrollIntoView({ block: 'nearest' });
     } else if (r.state === 'saved') {
       card('ok', 'Saved. Scan the next parcel.', tell(p.source === 'Shopify' ? 'Shopify order ' + esc(p.request) + ' is noted as arrived.' : 'Customer Care can now check ' + esc(p.request) + '.'), p.source);
@@ -506,12 +507,31 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
     if (r.ok) show(r); else card('no', 'Could not check', tell(esc(r.error || 'Try again.')));
     ready();
   }
-  async function arrive(awb) {
+  // One tap saves the parcel and opens the camera for the next one (Naimuddin, 29-Dec-2026)
+  async function arrive(p) {
     const b = $('arrive'), my = no; b.disabled = true; b.textContent = 'Saving…';
-    const r = await api('ccScanArrive', { awb });
-    if (my !== no) { if (r.ok) loadToday(); return; }
-    if (r.ok) { show(r); ready(); return; }
-    b.disabled = false; b.textContent = 'Not saved. Tap again';
+    const r = await api('ccScanArrive', { awb: p.awb });
+    if (my !== no || !b.isConnected) {              // the person is already at the next parcel
+      if (r.ok) loadToday(); else notSaved(p, r.error);
+      return;
+    }
+    if (!r.ok) { b.disabled = false; b.textContent = 'Not saved. Tap again'; const w = $('res').querySelector('.why'); if (w) w.remove(); b.insertAdjacentHTML('beforebegin', '<p class="m why"><b>Not saved.</b> ' + esc(r.error || '') + '</p>'); return; }
+    show(r); ready();
+    if (r.state === 'saved' && touch) camStart(r.parcel);
+  }
+  // Stays above the camera until it is saved, so a failed parcel is never lost
+  function notSaved(p, why) {
+    const d = document.createElement('div');
+    d.className = 'res no'; d.setAttribute('role', 'alert');
+    d.innerHTML = '<h3>Not saved: ' + esc(p.request) + '</h3>' + tell(esc([p.customer, p.product, p.courier + ' ' + p.awb].filter(Boolean).join(' · '))) + tell(esc(why || '')) + '<button class="p" style="margin-top:12px">Save again</button>';
+    const b = d.querySelector('button');
+    b.onclick = async () => {
+      b.disabled = true; b.textContent = 'Saving…';
+      const r = await api('ccScanArrive', { awb: p.awb });
+      if (r.ok) { d.remove(); loadToday(); } else { b.disabled = false; b.textContent = 'Not saved. Tap again'; }
+    };
+    $('fail').append(d);
+    if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
   }
 
   let loadNo = 0;
@@ -608,14 +628,14 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
     if (r.limit) aiOff = true;
     return r.ok ? r : null;
   }
-  async function aiLook(v, my) {
-    for (let i = 0; i < 3; i++) {                       // after 2.5 s without a barcode, at most 3 pictures
-      await new Promise(ok => setTimeout(ok, i ? 1500 : 2500));
+  async function aiLook(v, my, last) {
+    for (let i = 0; i < (last ? 1 : 3); i++) {          // after 2.5 s without a barcode, at most 3 pictures. Opened by itself: 1 picture after 10 s (AI has a daily limit)
+      await new Promise(ok => setTimeout(ok, last ? 10000 : i ? 1500 : 2500));
       if (my !== camNo || aiOff) return;
       $('cam-tip').textContent = 'AI is also reading the number. Hold steady';
       const r = await aiRead(v, v.videoWidth, v.videoHeight);
       if (my !== camNo) return;
-      if (r && r.state !== 'unread') { if (navigator.vibrate) navigator.vibrate(80); camStop(); no++; show(r); return; }
+      if (r && r.state !== 'unread' && !(last && r.parcel && r.parcel.awb === last.awb)) { if (navigator.vibrate) navigator.vibrate(80); camStop(); no++; show(r); return; }
     }
     $('cam-tip').textContent = 'Not reading? Move closer, or tap the keyboard symbol to type';
   }
@@ -629,18 +649,20 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
     $('video').srcObject = null;
     $('cam').hidden = true; $('light').hidden = true; $('cam-btn').dataset.on = ''; $('cam-t').textContent = 'Scan with phone camera';
   }
-  async function camStart() {
+  // last = the parcel just saved: its card stays on screen and its barcode is not read again
+  async function camStart(last) {
     const my = ++camNo;
-    $('cam-btn').dataset.on = '1'; $('cam-t').textContent = 'Stop camera'; typing(false); $('res').innerHTML = '';
+    $('cam-btn').dataset.on = '1'; $('cam-t').textContent = 'Stop camera'; typing(false); if (!last) $('res').innerHTML = '';
     try {
       const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
       if (my !== camNo) { st.getTracks().forEach(t => t.stop()); return; }   // stopped while it was opening
-      stream = st; $('cam').hidden = false; $('cam-tip').textContent = 'Hold the barcode on the red line';
+      stream = st; $('cam').hidden = false; $('cam-tip').textContent = last ? '✓ ' + last.request + ' saved. Scan the next parcel' : 'Hold the barcode on the red line';
       const v = $('video'), track = st.getVideoTracks()[0];
       v.srcObject = st; await v.play();
-      tune(track); aiLook(v, my);
+      tune(track); aiLook(v, my, last);
+      if (last) setTimeout(() => { if (my === camNo) camStop(); }, 90000);   // nobody scanned: save the battery
       $('cam').scrollIntoView({ block: 'center' });
-      await look(v, my);
+      await look(v, my, last);
     } catch (e) {
       if (my !== camNo) return;
       camStop();
@@ -660,7 +682,7 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
       $('light').onclick = async () => { on = !on; await set({ torch: on }); $('light').textContent = on ? 'Light off' : 'Light on'; };
     }
   }
-  async function look(v, my) {
+  async function look(v, my, last) {
     const det = await nativeReader(), start = Date.now();
     let backup = false, turn = 0;
     const loadBackup = () => wasmReader().then(() => { backup = true; }, () => {});
@@ -676,7 +698,7 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
         }
       }
       if (my !== camNo) return;
-      if (t) { if (navigator.vibrate) navigator.vibrate(80); camStop(); find(t); return; }
+      if (t && !(last && clean(t) === clean(last.awb))) { if (navigator.vibrate) navigator.vibrate(80); camStop(); find(t); return; }
       const sec = (Date.now() - start) / 1000;
       if (det && !backup && sec > 2) { loadBackup(); }
       await new Promise(ok => setTimeout(ok, 60));
