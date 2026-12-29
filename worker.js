@@ -11881,6 +11881,17 @@ async function srAction(env, user, b) {
   if (rebookOf) await env.DB.prepare('UPDATE delhivery_orders SET prev_order_id = ? WHERE order_id = ?').bind(rebookOf, sets.case_id).run();
   // The booked pickup now carries the request ID → Dashboard shows it as the case ID.
   if (sets.case_id) { await ensureDelhiveryTable(env.DB); await setOrderClaimId(env.DB, sets.case_id, row.claim_id); }
+  // Free part / spare part booked → the customer gets the "on its way" mail with the AWB (30-Dec-2026). Never blocks the action.
+  if (kind === 'approve' && (b.foc === true || b.spare === true) && sets.case_id) {
+    let fm;
+    try { fm = await srSendFocShipped(env, row, sets.case_id, b.spare === true, (user && user.username) || 'unknown'); }
+    catch (e) { fm = { sent: false, error: e.message }; }
+    if (fm.sent || fm.error || /AWB/.test(fm.skipped || ''))
+      await srAddEvent(env.DB, row.claim_id, { by: 'system', kind: 'part_mail', emailed: !!fm.sent,
+        note: fm.sent ? 'Part mail sent: ' + fm.courier + ' ' + fm.awb + ' (BCC Shikhar)' + (fm.whatsapp && fm.whatsapp.sent ? ' + WhatsApp' : '')
+          : 'Part mail NOT sent: ' + (fm.error || fm.skipped) }, {}).catch(() => {});
+    if (fm.sent) emailed = true;
+  }
   return { ok: true, emailed };
 }
 
@@ -12007,6 +12018,108 @@ function srFixChoiceEmail(row, ch) {
     "This is an automated email, please don't reply. Need help? WhatsApp us at " + SR_HELP_WHATSAPP + '.', 'Team TOMAHAWK® Tools'].join('\n');
   // Same subject as the first mail (sent with the id the request had then), so mail apps keep one thread
   return { subject: "Re: We've received your request · " + (row.prev_claim_id || row.claim_id), text, html };
+}
+
+// ══ FREE PART / SPARE PART SENT → CUSTOMER TOLD (30-Dec-2026) ═════════════
+// SR_CUSTOMER_EMAILS stays off. Only this one mail goes out, right after "Send FOC part" or
+// "Dispatch spare part" books the parcel: same thread as "We've received your request",
+// part name, courier + AWB, "Track my parcel" and "Track my request" buttons, BCC shikhar@.
+// Once per parcel: tm_settings lock 'focmail:<case_id>' (delhivery_orders.emailed_at is NOT
+// used — ccEmailForwardOrder already sets it for the internal support mail of the same parcel).
+// No AWB yet (courier still assigning) → nothing sent, nothing locked; the history says so.
+// WhatsApp: SR_FOC_WA_TEMPLATE names an approved Zoho Desk template; '' = no WhatsApp yet.
+const SR_FOC_MAIL_ON = false;      // OFF until SK gives a named yes for this new customer mail
+const SR_FOC_WA_TEMPLATE = '';     // proposed: 'free_part_shipped' (needs Meta approval + Contact fields Courier, AWB)
+function srCourierTrackUrl(courier, awb) {
+  if (!awb) return '';
+  if (/delhivery/i.test(courier || '')) return 'https://www.delhivery.com/track-v2/package/' + encodeURIComponent(awb);
+  if (/ekart/i.test(courier || '')) return 'https://ekartlogistics.com/shipmenttrack/' + encodeURIComponent(awb);
+  return '';
+}
+function srFocPartName(leg) {   // "FOC - SWITCH-TCS8" → "SWITCH-TCS8"; several parts joined
+  let parts = [];
+  try { parts = (JSON.parse(leg.payload_json || '{}').parts || []).map(p => p.sku + (p.qty > 1 ? ' x' + p.qty : '')); } catch (e) { /* none */ }
+  if (parts.length) return parts.join(', ');
+  return String(leg.products_desc || '').replace(/^[A-Za-z ]+\s-\s/, '').trim() || 'part';
+}
+async function srSendFocShipped(env, row, caseId, spare, by) {
+  if (!SR_FOC_MAIL_ON) return { sent: false, skipped: 'free-part mail switched off' };
+  if (!row.email || !validEmail(String(row.email).trim())) return { sent: false, skipped: 'no valid customer email' };
+  const leg = await env.DB.prepare('SELECT * FROM delhivery_orders WHERE order_id = ? ORDER BY id DESC LIMIT 1').bind(caseId).first();
+  if (!leg) return { sent: false, skipped: 'parcel ' + caseId + ' not found' };
+  const awb = String(leg.waybill || leg.tracking || '').trim(), courier = leg.self_courier || leg.courier || 'Delhivery';
+  if (!awb) return { sent: false, skipped: 'no AWB yet — mail not sent' };
+  const lockKey = 'focmail:' + caseId;
+  const lock = await env.DB.prepare('INSERT OR IGNORE INTO tm_settings (key, value) VALUES (?, ?)')
+    .bind(lockKey, JSON.stringify({ at: new Date().toISOString(), by: by || 'system', claim: row.claim_id })).run();
+  if (!lock.meta || !lock.meta.changes) return { sent: false, skipped: 'already mailed' };
+  const mail = srFocShippedEmail(row, { part: srFocPartName(leg), courier, awb, spare });
+  const ref = srThreadMsgId(row.prev_claim_id || row.claim_id);
+  try {
+    await sendNoReplyEmail(env, { to: String(row.email).trim(), subject: mail.subject, text: mail.text, html: mail.html,
+      bcc: SR_FIX_BCC, headers: { 'In-Reply-To': ref, References: ref }, idempotencyKey: lockKey });
+  } catch (e) {
+    await env.DB.prepare('DELETE FROM tm_settings WHERE key = ?').bind(lockKey).run().catch(() => {});
+    return { sent: false, error: e.message };
+  }
+  let wa = { sent: false, skipped: 'no WhatsApp template yet' };
+  if (SR_FOC_WA_TEMPLATE) {
+    try { wa = await srSendWhatsAppFollowup(env, row, SR_FOC_WA_TEMPLATE, { Courier: courier, AWB: awb }, caseId, by); }
+    catch (e) { wa = { sent: false, error: e.message }; }
+  }
+  return { sent: true, awb, courier, whatsapp: wa };
+}
+function srFocShippedEmail(row, x) {
+  const k = srMailKit(), e = k.e, claim = row.claim_id, first = srFirstName(row);
+  const track = SR_TRACK_URL + '?id=' + encodeURIComponent(claim), parcel = srCourierTrackUrl(x.courier, x.awb);
+  const info = [['Request number', 'रिक्वेस्ट नंबर', claim], ['Product', 'प्रोडक्ट', row.product || '-'], ['Part', 'पार्ट', x.part],
+    ['Courier', 'कूरियर', x.courier], ['AWB / tracking no.', 'AWB / ट्रैकिंग नंबर', x.awb]];
+  const btns = hi => (parcel ? k.btn(parcel, hi ? '🚚 मेरा पार्सल ट्रैक करें →' : '🚚 Track my parcel →', true) : '') +
+    k.btn(track, hi ? '📍 मेरी रिक्वेस्ट ट्रैक करें →' : '📍 Track my request →', !parcel);
+  const en = k.P('Hi ' + e(first) + ',') + k.H1(x.spare ? '📦 Your spare part is on its way' : '📦 Your free part is on its way') +
+    k.P(x.spare ? 'Your spare part is packed and sent. It should reach you in 2–5 days.'
+      : "We've sent the part free under warranty. You don't need to send the product back. It should reach you in 2–5 days.", '0') +
+    k.box(info, false) + btns(false) +
+    (x.spare ? '' : k.P("If the part doesn't fix it, WhatsApp us at " + e(SR_HELP_WHATSAPP) + ' and we take the machine in free.', '18px 0 0'));
+  const hiHtml = k.P('नमस्ते ' + e(first) + ',') + k.H1(x.spare ? '📦 आपका स्पेयर पार्ट भेज दिया गया है' : '📦 आपका मुफ़्त पार्ट भेज दिया गया है') +
+    k.P(x.spare ? 'आपका स्पेयर पार्ट पैक करके भेज दिया गया है। यह 2–5 दिन में पहुँच जाना चाहिए।'
+      : 'वारंटी में पार्ट मुफ़्त भेजा गया है। प्रोडक्ट वापस भेजने की ज़रूरत नहीं है। यह 2–5 दिन में पहुँच जाना चाहिए।', '0') +
+    k.box(info, true) + btns(true) +
+    (x.spare ? '' : k.P('अगर इस पार्ट से ठीक न हो, तो हमें ' + e(SR_HELP_WHATSAPP) + ' पर WhatsApp करें, हम मशीन फ़्री में रिपेयर करेंगे।', '18px 0 0'));
+  const text = ['Hi ' + first + ', ' + (x.spare ? 'your spare part' : 'your free part') + ' for request ' + claim + ' is on its way.', '',
+    'Part    : ' + x.part, 'Courier : ' + x.courier, 'AWB     : ' + x.awb, parcel ? 'Track parcel : ' + parcel : null, 'Track request: ' + track, '',
+    x.spare ? null : "If the part doesn't fix it, WhatsApp us at " + SR_HELP_WHATSAPP + ' and we take the machine in free.',
+    "This is an automated email, please don't reply.", 'Team TOMAHAWK® Tools'].filter(l => l !== null).join('\n');
+  return { subject: "Re: We've received your request · " + (row.prev_claim_id || row.claim_id), text, html: k.shell(en, hiHtml, track) };
+}
+// The warranty-mail look (care/foc_mail.py body()): black header + yellow line, Hindi button, grey box, white card, Hindi below.
+function srMailKit() {
+  const e = x => String(x == null ? '' : x).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const kv = (k, v) => "<tr><td style='padding:8px 0;color:#6E6E68;font-size:14px;width:45%'>" + k +
+    "</td><td style='padding:8px 0;font-weight:bold;font-size:15px'>" + e(v) + '</td></tr>';
+  return {
+    e,
+    box: (info, hi) => "<table role='presentation' width='100%' style='border-collapse:collapse;background:#F7F6F2;border-radius:10px;margin:18px 0'>" +
+      "<tr><td style='padding:6px 18px'><table width='100%' style='border-collapse:collapse'>" +
+      info.map(x => kv(hi ? x[1] : x[0], x[2])).join('') + '</table></td></tr></table>',
+    btn: (href, t, primary) => "<table role='presentation' width='100%' style='border-collapse:collapse;margin:12px 0 0'><tr><td align='center' style='background:" +
+      (primary === false ? '#FFFFFF' : '#F7A600') + ";border:1.5px solid #F7A600;border-radius:10px'>" +
+      "<a href='" + e(href) + "' style='display:block;padding:16px 18px;color:#111;font-size:17px;font-weight:bold;text-decoration:none'>" + t + '</a></td></tr></table>',
+    H1: t => "<p style='margin:0 0 6px;font-size:19px;font-weight:bold'>" + t + '</p>',
+    P: (t, m) => "<p style='margin:" + (m || '0 0 14px') + "'>" + t + '</p>',
+    shell: (en, hi, track) => "<div style='background:#F2F1EC;padding:20px 0'><table role='presentation' width='100%' " +
+      "style='max-width:600px;margin:0 auto;border-collapse:collapse;font-family:Arial,Helvetica,sans-serif;color:#181818'>" +
+      "<tr><td style='background:#111;padding:26px 28px;border-radius:12px 12px 0 0;border-bottom:4px solid #F7A600'>" +
+      "<table width='100%' style='border-collapse:collapse'><tr><td style='color:#fff;font-size:26px;font-weight:bold;" +
+      "line-height:1.15'>TOMAHAWK&reg;<br>Tools</td><td align='right'><a href='#hi' style='display:inline-block;" +
+      "border:1.5px solid #F7A600;color:#F7A600;padding:8px 14px;border-radius:8px;text-decoration:none;" +
+      "font-weight:bold;font-size:15px'>हिंदी में पढ़ें</a></td></tr></table></td></tr>" +
+      "<tr><td style='background:#fff;padding:28px;border-radius:0 0 12px 12px;font-size:16px;line-height:1.55'>" +
+      en + "<hr style='border:none;border-top:1px solid #E5E3DC;margin:28px 0' id='hi'><a name='hi'></a>" + hi +
+      "<p style='margin:26px 0 0;color:#888;font-size:12px;border-top:1px solid #eee;padding-top:14px'>This is an automated email, " +
+      "please don't reply. Need help? WhatsApp us at " + e(SR_HELP_WHATSAPP) + '.<br>Team TOMAHAWK® Tools · ' +
+      "<a href='" + e(track) + "' style='color:#888'>Track your request</a></p></td></tr></table></div>"
+  };
 }
 
 // ══ INVOICE RE-UPLOAD (29-Oct-2026) ═══════════════════════════════
