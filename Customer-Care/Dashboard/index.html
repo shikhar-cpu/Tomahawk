@@ -1302,6 +1302,14 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
 .one-edit:hover { color: var(--accent); }
 #case-body-modal .muted { padding: 0; }
 .one-col .rq-cust .cm-k + div { overflow-wrap: anywhere; }
+/* Customer + Order as compact label | value tables, read in one glance (30-Dec-2026) */
+.kv-tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.kv-tbl td { padding: 6px 0; border-bottom: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; }
+.kv-tbl tr:last-child td { border-bottom: 0; }
+.kv-tbl td.kv-k { width: 34%; padding-right: 10px; color: var(--text2); font-size: 12px; white-space: nowrap; }
+.kv-tbl .rq-wty { padding: 2px 10px; font-size: 12px; }
+.kv-tbl .pay-hint, .kv-tbl .rq-warn { margin-top: 2px; }
+.kv-tbl .co-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 /* 4 main sections: one box each; the parts inside are flat, with a line between them */
 .one-sec { border: 1px solid var(--border); border-radius: 14px; background: var(--surface); box-shadow: var(--cr-shadow); overflow: hidden; }
 .one-sec + .one-sec { margin-top: 20px; }
@@ -6516,6 +6524,26 @@ window.TMSku = (function () {
   }
 
   // Customer: the request's details. What the courier booking has different is shown under it.
+  // label | value table (30-Dec-2026). rows: [label, html] — html is already escaped; falsy rows are skipped
+  function kvTable(rows) {
+    return '<table class="kv-tbl"><tbody>' + rows.filter(Boolean).map(function (x) {
+      return '<tr><td class="kv-k">' + x[0] + '</td><td>' + (x[1] || '&#8212;') + '</td></tr>';
+    }).join('') + '</tbody></table>';
+  }
+  function wtyPill(r, until) {   // green / red pill + "till <date>"
+    var st = r && r.warranty_status, today = new Date().toISOString().slice(0, 10);
+    var under = st ? st === 'Under warranty' : !!until && until >= today;
+    var v = '<span class="rq-wty ' + (under ? 'ok' : 'out') + '">' + (under ? '&#10003; Under warranty' : '&#10007; Out of warranty') + '</span>';
+    if (st && st !== 'Under warranty' && st !== 'Out of warranty') v = esc(st);
+    return v + (until ? ' <span class="muted">till ' + esc(fmtDay(until)) + '</span>' : '');
+  }
+  function deliveredVal(r) {   // date + "N days ago", filled later for website orders (#rq-delivered)
+    return '<span id="rq-delivered">' + (r.delivered_at ? esc(fmtDay(String(r.delivered_at).slice(0, 10))) + agoText(r.delivered_at) : delHtml[r.claim_id] || '<span class="muted">Checking…</span>') + '</span>';
+  }
+  function asinOf(r, d) {   // only from data the page already has; no extra fetch
+    var a = (r && r.asin) || ''; ((d && d.items) || []).forEach(function (x) { if (!a && x && x.asin) a = x.asin; });
+    return a;
+  }
   function oneCustomerHtml(r, sh) {
     var bAddr = [sh.add, sh.city, sh.state, sh.pin].filter(Boolean).join(', ');
     var cell = function (k, v, booked, cls) {
@@ -6526,10 +6554,11 @@ window.TMSku = (function () {
     var tel = function (v) { return String(v || '').replace(/\D/g, '').slice(-10); };
     var r0 = r || { name: sh.name, phone: sh.phone, city: sh.city };
     var addr = r ? [r.address, r.city, r.state, r.pincode].filter(Boolean).join(', ') : bAddr;
-    return '<div class="cm-sec"><div class="cm-sec-title">Customer</div></div><div class="rq-card rq-order rq-cust">' +
-      cell('Name', r0.name, diff(r0.name, sh.name)) + cell('Mobile', r0.phone, diff(tel(r0.phone), tel(sh.phone))) +
-      (r ? cell('Email', r.email) : '') + cell('City', r0.city) +
-      cell(r ? 'Pickup address' : 'Address', addr, r && sh.add && (key36(r.address) !== key36(sh.add) || String(r.pincode || '') !== String(sh.pin || '')) ? bAddr : '', 'span-all') + '</div>';
+    var v = function (x, booked) { return (x ? esc(x) : '') + (booked ? '<div class="pay-hint">Booked with: ' + esc(booked) + '</div>' : ''); };
+    return '<div class="cm-sec"><div class="cm-sec-title">Customer</div></div><div class="rq-card">' + kvTable([
+      ['Name', v(r0.name, diff(r0.name, sh.name))], ['Mobile', v(r0.phone, diff(tel(r0.phone), tel(sh.phone)))],
+      r ? ['Email', v(r.email)] : null, ['City', v(r0.city)],
+      [r ? 'Pickup address' : 'Address', v(addr, r && sh.add && (key36(r.address) !== key36(sh.add) || String(r.pincode || '') !== String(sh.pin || '')) ? bAddr : '')]]) + '</div>';
   }
 
   // Product & problem
@@ -6649,7 +6678,7 @@ window.TMSku = (function () {
     if (!isDRN(r) && !r.delivered_at && !delHtml[r.claim_id]) {
       var put = function (html) { delHtml[r.claim_id] = html; var el = document.getElementById('rq-delivered'); if (el && openReqId === r.claim_id) el.innerHTML = html; };
       api('ccDeliveredDate&claim_id=' + encodeURIComponent(r.claim_id)).then(function (res) {
-        if (res && res.ok && res.delivered_at) { r.delivered_at = res.delivered_at; put(esc(fmtDay(String(res.delivered_at).slice(0, 10)))); }
+        if (res && res.ok && res.delivered_at) { r.delivered_at = res.delivered_at; put(esc(fmtDay(String(res.delivered_at).slice(0, 10))) + agoText(res.delivered_at)); }
         else if (res && res.ok && res.about)
           put(esc(fmtDay(res.about)) + (res.about_source === 'delivered' ? '' : '<div class="pay-hint">' + (res.about_source === 'estimate' ? 'estimated by ' + esc(r.platform) : 'estimated from the order date') + '</div>'));
         else if (res && res.ok && res.status === 'Delivered')
@@ -6724,16 +6753,23 @@ window.TMSku = (function () {
     var same = function (a, b) { return key36(a) === key36(b); };
     var edit = canEditOrder() ? '<button class="co-edit" data-co="edit">' + (mid ? 'Change' : '+ Add Order ID') + '</button>' : '';
     var oidWarn = r ? orderIdWarning(r.order_id, r.platform, r.phone) : '';
-    var html = '<div class="span2"><div class="cm-k">Order ID</div><div class="co-row" id="co-head">' +
-      (mid ? '<span class="mono">' + esc(mid) + '</span>' : '<span class="cm-muted" style="font-style:italic">Not added</span>') + edit + '</div>' +
-      (r && r.order_id && !same(r.order_id, mid) ? '<div class="pay-hint">On the request: ' + esc(r.order_id) + '</div>' : '') +
-      (oidWarn ? '<div class="rq-warn">&#9888; ' + esc(oidWarn) + '</div>' : '') + '</div>';
-    html += cell('Bought on', esc((ok && d.platform) || (r && r.platform) || ''));
+    // One compact table (30-Dec-2026): Bought on · Order ID · Purchased · Delivered · Warranty · SKU · ASIN
     var bought = (ok && d.order_date) || (r && r.order_date) || '';
-    html += cell('Purchase date', bought ? esc(fmtDay(bought)) + agoText(bought) +
-      (ok && d.order_date && r && r.order_date && fmtDay(d.order_date) !== fmtDay(r.order_date) ? '<div class="pay-hint">On the request: ' + esc(fmtDay(r.order_date)) + '</div>' : '') : '');
-    if (r) html += deliveredCell(r, cell);
-    html += cell('Warranty', warrantyText(r, (ok && d.warranty_until) || (r && r.warranty_until) || ''));
+    var skus = (r && r.order_skus) || (ok ? (d.items || []).map(function (x) { return x.sku; }).filter(Boolean).join(', ') : '');
+    var asin = asinOf(r, ok ? d : null);
+    var html = '<div class="span-all">' + kvTable([
+      ['Bought on', esc((ok && d.platform) || (r && r.platform) || '')],
+      ['Order ID', '<div class="co-row" id="co-head">' +
+        (mid ? '<span class="mono">' + esc(mid) + '</span>' : '<span class="cm-muted" style="font-style:italic">Not added</span>') + edit + '</div>' +
+        (r && r.order_id && !same(r.order_id, mid) ? '<div class="pay-hint">On the request: ' + esc(r.order_id) + '</div>' : '') +
+        (oidWarn ? '<div class="rq-warn">&#9888; ' + esc(oidWarn) + '</div>' : '')],
+      ['Purchased', bought ? esc(fmtDay(bought)) + agoText(bought) +
+        (ok && d.order_date && r && r.order_date && fmtDay(d.order_date) !== fmtDay(r.order_date) ? '<div class="pay-hint">On the request: ' + esc(fmtDay(r.order_date)) + '</div>' : '') : ''],
+      r ? (isDRN(r) ? [dlvLabel(r), esc(r.delivered_at ? fmtDay(String(r.delivered_at).slice(0, 10)) : '\u2014') + (r.delivered_at ? '<div class="pay-hint">reported ' + drnDaysAfter(r) + ' day(s) after delivery</div>' : '')]
+        : ['Delivered', deliveredVal(r)]) : null,
+      ['Warranty', wtyPill(r, (ok && d.warranty_until) || (r && r.warranty_until) || '')],
+      ['SKU', skus ? '<span class="mono">' + esc(skus) + '</span>' : ''],
+      asin ? ['ASIN', '<span class="mono">' + esc(asin) + '</span>'] : null]) + '</div>';
     if (mid && !d) return html + '<div class="span3 cm-muted" id="co-loading">Fetching order details…</div>';
     if (!mid) return html;
     return html + orderDetailsHtml(c, d);
@@ -7373,22 +7409,20 @@ window.TMSku = (function () {
     var prodHtml = prod ? '<span class="mono">' + esc(prod) + '</span>' +
       (conf && ordered && ordered.toUpperCase().indexOf(String(r.confirmed_sku || '').toUpperCase()) === -1
         ? '<div class="pay-hint">ordered: ' + esc(ordered) + '</div>' : '') : '—';
+    // One compact table (30-Dec-2026): Bought on · Order ID · Purchased · Delivered · Warranty · SKU · ASIN
+    var asin = asinOf(r, null);
     return '<div class="cm-sec"><div class="cm-sec-title">Order</div></div>' +
-      '<div class="rq-card rq-order rq-order5">' +
-        cell('Bought on', esc(r.platform || '—')) +
-        cell('Order ID', '<span class="mono">' + esc(r.order_id || '—') + '</span>' +
-          (oidWarn ? '<div class="rq-warn">&#9888; ' + esc(oidWarn) + '</div>' : '')) +
-        cell('Purchase date', r.order_date ? esc(fmtDay(r.order_date)) + agoText(r.order_date) : '—') +
-        // Badge only — the end date is just purchase date + 6 months (03-Nov-2026)
-        (isDRN(r)
-          ? cell(dlvLabel(r), '<span class="rq-wty ok">' + esc(r.delivered_at ? fmtDay(String(r.delivered_at).slice(0, 10)) : '—') + '</span>' +
-              (r.delivered_at ? '<div class="pay-hint">reported ' + drnDaysAfter(r) + ' day(s) after delivery</div>' : ''))
-          : cell('Warranty', '<span class="rq-wty ' + (under ? 'ok' : 'out') + '">' + (under ? '&#10003; Under warranty' : '&#10007; Out of warranty') + '</span>' + (r.warranty_until ? '<div class="pay-hint">till ' + esc(fmtDay(r.warranty_until)) + '</div>' : ''))) +
+      '<div class="rq-card">' + kvTable([
+        ['Bought on', esc(r.platform || '')],
+        ['Order ID', '<span class="mono">' + esc(r.order_id || '\u2014') + '</span>' + (oidWarn ? '<div class="rq-warn">&#9888; ' + esc(oidWarn) + '</div>' : '')],
+        ['Purchased', r.order_date ? esc(fmtDay(r.order_date)) + agoText(r.order_date) : ''],
         // Delivery date (25-Nov-2026) — website orders looked up live, then saved on the request
-        (isDRN(r) ? '' : cell('Delivered', '<span id="rq-delivered">' + (r.delivered_at ? esc(fmtDay(String(r.delivered_at).slice(0, 10))) : delHtml[r.claim_id] || '<span class="muted">Checking…</span>') + '</span>')) +
-        '<div class="span-all">' + cell('Product', prodHtml) + '</div>' +
-        (r.case_id ? '<div class="span-all"><div class="cm-k">Pickup case</div><div><b class="mono">' + esc(r.case_id) + '</b>' +
-          (pickupDead(reqPickupLeg(r)) ? '<div class="rq-warn">' + esc(pickupDeadReason(reqPickupLeg(r))) + '</div>' : '') + '</div></div>' : '') +
+        isDRN(r) ? [dlvLabel(r), esc(r.delivered_at ? fmtDay(String(r.delivered_at).slice(0, 10)) : '\u2014') + (r.delivered_at ? '<div class="pay-hint">reported ' + drnDaysAfter(r) + ' day(s) after delivery</div>' : '')]
+          : ['Delivered', deliveredVal(r)],
+        isDRN(r) ? null : ['Warranty', wtyPill(r, r.warranty_until)],
+        ['SKU', prodHtml === '—' ? '' : prodHtml],
+        asin ? ['ASIN', '<span class="mono">' + esc(asin) + '</span>'] : null,
+        r.case_id ? ['Pickup case', '<b class="mono">' + esc(r.case_id) + '</b>' + (pickupDead(reqPickupLeg(r)) ? '<div class="rq-warn">' + esc(pickupDeadReason(reqPickupLeg(r))) + '</div>' : '')] : null]) +
       '</div>';
   }
 
