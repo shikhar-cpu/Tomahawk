@@ -4648,8 +4648,9 @@ const portalWorker = {
           return json({ ok: true, saved: stmts.length });
         }
         if (request.method === 'GET') {
-          // The old Desk tickets are off the list (Naimuddin, 29-Dec-2026); one comes back if reopened or the customer writes again
-          const rows = ((await env.DB.prepare("SELECT * FROM cc_grievances WHERE NOT (thread_id IS NULL AND COALESCE(desk_status, '') = 'Closed' AND COALESCE(last_in_at, received_at, '') < '2026-12-29 06:00:00') AND NOT (COALESCE(no_ask, '') = 'old' AND desk_status = 'Closed' AND closed_by = 'auto') ORDER BY received_at DESC LIMIT 300").all()) || {}).results || [];
+          // The old Desk tickets are off the list (Naimuddin, 29-Dec-2026); one comes back if reopened or the customer writes again.
+          // Old mails whose request was already closed are sent only to the Grievances page (closed=1), for its Closed card
+          const rows = ((await env.DB.prepare("SELECT * FROM cc_grievances WHERE NOT (thread_id IS NULL AND COALESCE(desk_status, '') = 'Closed' AND COALESCE(last_in_at, received_at, '') < '2026-12-29 06:00:00') AND NOT (COALESCE(no_ask, '') = 'old' AND desk_status = 'Closed' AND closed_by = 'auto' AND ?1 = 0) ORDER BY COALESCE(desk_status, '') = 'Closed', received_at DESC LIMIT 600").bind(url.searchParams.get('closed') === '1' ? 1 : 0).all()) || {}).results || [];
           return json({ ok: true, rows: rows, watch: await grvWatchState(env) });
         }
       }

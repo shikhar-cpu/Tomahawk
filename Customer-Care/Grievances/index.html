@@ -1308,6 +1308,7 @@ body.cc-fit .an-tbl.case-table td { padding-top: 4px; padding-bottom: 4px; verti
 @media (max-width: 700px) { #grv-modal { padding: 0; } #grv-modal .modal { min-height: 100dvh; border: 0; border-radius: 0; padding: 16px; } #grv-modal .cm-acts .case-act { flex: 1 1 100%; min-height: 44px; } }
 
 #grv-panel.panel { border-color: color-mix(in srgb, var(--red) 45%, var(--border)); }
+.ap-card { flex: 1 1 0; min-width: 0; }
 .ap-card.red b { color: var(--red); }
 #grv-stop[hidden], #grv-link-box[hidden] { display: none; }
 #grv-stop { flex-shrink: 0; }
@@ -1333,6 +1334,7 @@ body.cc-fit #grv-panel .case-table td { padding-top: 9px; padding-bottom: 9px; v
   #grv-panel tr.gr-line td { display: block; padding: 24px !important; }
 }
 @media (max-width: 700px) {
+  .ap-cards { gap: 6px; } .ap-card { padding: 8px; } .ap-card b { font-size: 19px; } .ap-card span { display: block; font-size: 11px; line-height: 1.25; }   /* five cards in one line on a phone */
   #grv-panel .panel-head-row { flex-wrap: wrap; } #grv-panel .tools, #gr-q { width: 100%; } #gr-q { min-height: 44px; }
   .an-ranges .an-range { min-height: 40px; display: inline-flex; align-items: center; }
 }
@@ -1351,8 +1353,10 @@ body.cc-fit #grv-panel .case-table td { padding-top: 9px; padding-bottom: 9px; v
 
   <!-- Click a card to list it below -->
   <div class="ap-cards">
-    <button type="button" class="ap-card red on" data-v="new" title="Waiting for us. Reply within 48 hours"><b id="gr-n-new">—</b><span>New grievance</span></button>
+    <button type="button" class="ap-card red on" data-v="new" title="Waiting for us. Reply within 48 hours"><b id="gr-n-new">—</b><span>New</span></button>
+    <button type="button" class="ap-card" data-v="auto" title="Our automatic mail asked for the Order ID and Request ID. The customer has 24 hours to answer"><b id="gr-n-auto">—</b><span>Auto replied</span></button>
     <button type="button" class="ap-card red" data-v="esc" title="Customer wrote after the request was closed. Check what happened"><b id="gr-n-esc">—</b><span>Escalation</span></button>
+    <button type="button" class="ap-card" data-v="closed" title="Closed with the request, or by the team"><b id="gr-n-closed">—</b><span>Closed</span></button>
     <button type="button" class="ap-card" data-v="all" title="Every grievance"><b id="gr-n-all">—</b><span>All</span></button>
   </div>
 
@@ -1360,7 +1364,7 @@ body.cc-fit #grv-panel .case-table td { padding-top: 9px; padding-bottom: 9px; v
   <div id="grv-link-box" style="margin:0 0 10px" hidden><button type="button" class="case-act primary" id="grv-mailbox">Connect grievance@ mailbox</button><span class="muted" id="grv-link-err">Opens the Google sign-in. Choose support@bullet.co.in and allow both permissions.</span></div>
 
   <div class="panel an-sec" id="grv-panel">
-    <div class="panel-head-row"><div class="panel-title" id="gr-title">New grievance</div>
+    <div class="panel-head-row"><div class="panel-title" id="gr-title">New</div>
       <div class="tools"><input type="search" id="gr-q" autocomplete="off" placeholder="Search name, mobile, request ID, subject"></div></div>
     <div class="table-wrap">
       <table class="case-table">
@@ -1445,7 +1449,7 @@ body.cc-fit #grv-panel .case-table td { padding-top: 9px; padding-bottom: 9px; v
   var grievances = [], grvErr = '', grvWatch = {}, loaded = false;
   async function loadGrievances() {
     try {
-      var r = await api('ccGrievanceList');
+      var r = await api('ccGrievanceList&closed=1');
       if (r && r.ok) { grievances = r.rows || []; grvWatch = r.watch || {}; grvErr = ''; loaded = true; } else grvErr = (r && r.error) || 'Could not load grievances.';
     } catch (e) { grvErr = 'Could not load grievances. Check the internet and refresh.'; }
   }
@@ -1454,9 +1458,10 @@ body.cc-fit #grv-panel .case-table td { padding-top: 9px; padding-bottom: 9px; v
   // The Dashboard counts its top button with the same rules: change both together
   function grvState(g) {
     var lin = grvTs(g.last_in_at), lout = grvTs(g.last_out_at), closed = /closed/i.test(g.desk_status || '');
+    if (closed && g.closed_by === 'auto') return { k: 'closed', label: 'Closed with the request', cls: 'b-gray', us: false };
     if (closed && !g.first_out_at && !g.close_note) return { k: 'noreply', label: 'Closed without a reply', cls: 'b-red', us: true };
     if (closed && !g.close_note && lin && lout && lin > lout) return { k: 'closed', label: "Closed, customer's last mail not answered", cls: 'b-amber', us: false };
-    if (closed) return { k: 'closed', label: g.closed_by === 'auto' ? 'Closed with the request' : 'Closed', cls: 'b-gray', us: false };
+    if (closed) return { k: 'closed', label: 'Closed', cls: 'b-gray', us: false };
     // Every grievance belongs to a request (29-Dec-2026). Customer wrote after the request was closed = ESCALATION
     if (g.esc_at) return { k: 'esc', label: 'ESCALATION', cls: 'b-red grv-esc', us: true };
     if (g.thread_id && !g.request_id && !(lout && lin && lout >= lin)) {
@@ -1485,10 +1490,10 @@ body.cc-fit #grv-panel .case-table td { padding-top: 9px; padding-bottom: 9px; v
     }
     return '\u2014';
   }
-  var view = 'new', page = 1, PAGE_SIZE = 10, TITLE = { 'new': 'New grievance', esc: 'Escalation', all: 'All grievances' };
-  function inView(g, v) { var st = grvState(g); return v === 'all' || (v === 'esc' ? st.k === 'esc' : st.us && st.k !== 'esc'); }
+  var view = 'new', page = 1, PAGE_SIZE = 10, TITLE = { 'new': 'New', auto: 'Auto replied', esc: 'Escalation', closed: 'Closed', all: 'All grievances' };
+  function inView(g, v) { var st = grvState(g); return v === 'all' || (v === 'new' ? st.us && st.k !== 'esc' : st.k === (v === 'auto' ? 'asked' : v)); }
   function renderGrievances() {
-    ['new', 'esc', 'all'].forEach(function (v) { document.getElementById('gr-n-' + v).textContent = loaded ? grievances.filter(function (g) { return inView(g, v); }).length : '\u2014'; });
+    ['new', 'auto', 'esc', 'closed', 'all'].forEach(function (v) { document.getElementById('gr-n-' + v).textContent = loaded ? grievances.filter(function (g) { return inView(g, v); }).length : '\u2014'; });
     document.querySelectorAll('.ap-card').forEach(function (c) { var on = c.dataset.v === view; c.classList.toggle('on', on); c.setAttribute('aria-pressed', on); });
     document.getElementById('gr-title').textContent = TITLE[view];
     var body = document.getElementById('grv-body'), stop = document.getElementById('grv-stop'), pager = document.getElementById('pager');
