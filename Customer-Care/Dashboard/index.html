@@ -777,10 +777,10 @@ html:not([data-theme="light"]) .age-amber { color: var(--accent); }
 .tile.urgent:hover, .tile.urgent.active { border-color: var(--red); box-shadow: inset 4px 0 0 var(--red), inset 0 0 0 1px var(--red); }
 #grv-panel { border-color: color-mix(in srgb, var(--red) 45%, var(--border)); box-shadow: inset 4px 0 0 var(--red); }
 #grv-panel .panel-title { color: var(--red); }
-#grv-note { text-align: left; font-size: 12px; line-height: 1.4; }
+#grv-panel .req-head .req-chips .req-card { flex: 0 1 190px; }
+@media (max-width: 700px) { body #grv-panel .req-head .req-chips .req-card { flex: 1 1 0; min-width: 0; } }
+#grv-panel .req-card.red b { color: var(--red); }
 @media (max-width: 1100px) { #grv-panel .req-head .req-chips { flex: 1 1 100%; } }
-#grv-panel .grv-grp { padding: 10px 2px 8px; }
-#grv-panel .grv-grp:first-child { padding-top: 2px; }
 .case-table tr.urg td { background: var(--bad-soft); }
 .case-table tr.urg td:first-child { box-shadow: inset 3px 0 0 var(--red); }
 .case-table tr.urg .badge.b-red { font-weight: 800; text-transform: uppercase; letter-spacing: .03em; }
@@ -1067,7 +1067,7 @@ body .req-head .req-chips { flex: 1; min-width: 0; display: flex; flex-wrap: now
 .grv-files { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .grv-files button { cursor: pointer; background: none; font: inherit; border: 1px solid var(--border); border-radius: 999px; padding: 5px 12px; font-size: 12.5px; color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
 #grv-modal .modal-close { flex: 0 0 auto; width: 40px; height: 40px; }
-@media (max-width: 700px) {   /* list as cards on a phone */
+@media (max-width: 900px) {   /* list as cards on a phone or small tablet */
   #grv-panel table, #grv-panel tbody { display: block; width: 100%; min-width: 0 !important; }
   #grv-panel thead, #grv-panel colgroup { display: none; }
   #grv-panel tr.case-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
@@ -1559,12 +1559,11 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
   <div class="panel" id="grv-panel" style="display:none">
     <div class="panel-head-row req-head">
       <div class="panel-title">Grievances</div>
-      <div class="req-chips"><span class="muted" id="grv-note">Every grievance is tied to a request and closes with it. ESCALATION = the customer wrote after the request was closed.</span></div>
+      <div class="req-chips" id="grv-chips"></div>
     </div>
     <div class="grv-due late" id="grv-stop" role="alert" style="margin:0 0 10px" hidden></div>
     <div class="cm-acts" id="grv-link-box" style="margin:0 0 10px" hidden><button type="button" class="case-act primary" id="grv-mailbox">Connect grievance@ mailbox</button><span class="muted" id="grv-link-err">Opens the Google sign-in. Choose support@bullet.co.in and allow both permissions.</span></div>
     <div class="table-wrap">
-      <div class="grp grv-grp" id="grv-grp-g" style="--gc:var(--red)"><i></i><span class="grp-l">Grievances</span><span class="grp-n" id="grv-n-g">0</span><span class="grp-h">Mail to grievance@ &mdash; reply within 48 hours</span></div>
       <table class="case-table grouped">
         <colgroup><col style="width:9%"><col style="width:14%"><col style="width:33%"><col style="width:11%"><col style="width:17%"><col style="width:16%"></colgroup>
         <thead><tr><th>Grievance</th><th>Customer</th><th>Subject</th><th>Received</th><th>Status</th><th>Deadline</th></tr></thead>
@@ -8753,9 +8752,23 @@ window.TMSku = (function () {
     }
     return '\u2014';
   }
+  // Small cards on top (29-Dec-2026): click one to filter the list
+  var grvFilter = 'all', GRV_CARDS = [
+    ['new', 'New grievance', 'Waiting for us. Reply within 48 hours', 1],
+    ['esc', 'Escalation', 'Customer wrote after the request was closed. Check what happened', 1],
+    ['all', 'All', 'Every grievance']];
+  function grvGroup(g) {
+    var st = grvState(g);
+    return st.k === 'esc' ? 'esc' : st.us ? 'new' : '';
+  }
   function renderGrievances() {
     var body = document.getElementById('grv-body');
-    document.getElementById('grv-n-g').textContent = grievances.filter(grvNeedsUs).length + ' need us · ' + grievances.length + ' total';
+    var chips = document.getElementById('grv-chips');
+    chips.innerHTML = GRV_CARDS.map(function (c) {
+      var n = grievances.filter(function (g) { return c[0] === 'all' || grvGroup(g) === c[0]; }).length;
+      return '<button type="button" class="req-card' + (grvFilter === c[0] ? ' on' : '') + (c[3] && n ? ' red' : '') + '" data-k="' + c[0] + '" aria-pressed="' + (grvFilter === c[0]) + '" title="' + esc(c[2]) + '"><b>' + n + '</b><span>' + c[1] + '</span></button>';
+    }).join('');
+    chips.querySelectorAll('.req-card').forEach(function (b) { b.addEventListener('click', function () { grvFilter = b.dataset.k; renderGrievances(); }); });
     var stop = document.getElementById('grv-stop');
     stop.hidden = !grvWatch.stopped;
     stop.textContent = grvWatch.stopped ? 'New mails are not being read' + (grvWatch.ok_at ? ' since ' + fmtWhen(grvWatch.ok_at) : '') + '. Please check the support@bullet.co.in mailbox directly and tell the admin.' : '';
@@ -8763,9 +8776,10 @@ window.TMSku = (function () {
     document.getElementById('grv-link-box').hidden = !!grvErr || !((window.TM_getSession() || {}).role === 'admin') || (grvWatch.on && !grvWatch.stopped);
     if (grvErr) { body.innerHTML = '<tr><td colspan="6" class="muted">' + esc(grvErr) + '</td></tr>'; return; }
     if (!grievances.length) { body.innerHTML = '<tr><td colspan="6" class="muted">No grievance mails yet.</td></tr>'; return; }
+    if (grvFilter !== 'all' && !grievances.some(function (g) { return grvGroup(g) === grvFilter; })) { body.innerHTML = '<tr><td colspan="6" class="muted">Nothing here now.</td></tr>'; return; }
     // need us first, then still open, closed last (quieter); newest first inside each
     var rank = function (g) { var st = grvState(g); return st.k === 'esc' ? -1 : st.us ? 0 : st.k === 'closed' ? 2 : 1; };
-    var rows = grievances.slice().sort(function (a, b) {
+    var rows = grievances.filter(function (g) { return grvFilter === 'all' || grvGroup(g) === grvFilter; }).sort(function (a, b) {
       return rank(a) - rank(b) || String(b.received_at || '').localeCompare(String(a.received_at || ''));
     });
     body.innerHTML = rows.map(function (g) {
