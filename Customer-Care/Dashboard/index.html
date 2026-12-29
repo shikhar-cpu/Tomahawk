@@ -1131,9 +1131,11 @@ table, .tile-n, .pay-total, .money { font-variant-numeric: tabular-nums; }
 .sb-diff { background: none; border: 0; padding: 4px 0; margin-left: 8px; font: inherit; color: var(--accent); text-decoration: underline; cursor: pointer; }
 @media (max-width: 640px) { #cm-confirm .cm-summary { grid-template-columns: minmax(0, 1fr); } #cm-confirm .cm-summary > div { grid-column: 1 / -1 !important; min-width: 0; } .sb-diff { display: block; margin-left: 0; } }
 /* ↻2 — send-back re-sent after an RTO (attempt no.) */
+.act-2 { display: flex; flex-direction: column; gap: 5px; align-items: stretch; } .act-2 .row-btn { padding-left: 6px; padding-right: 6px; white-space: normal; line-height: 1.25; } #cp-btn { margin-right: 14px; } .rb-dis, .case-act.dis { background: #dc2626; border: 1px solid #dc2626; color: #fff; } .rb-dis:hover, .case-act.dis:hover { background: #b91c1c; }
+.cp-dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 16px; padding: 12px 14px; border-radius: 10px; border: 1px solid #dc262666; } .cp-dl dt { color: var(--text2); } .cp-dl dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 .cp-tag { display: inline-block; margin-top: 5px; padding: 3px 9px; border: 0; border-radius: 7px; background: #dc2626; color: #fff; font: 700 11px/1.35 inherit; font-family: inherit; white-space: normal; text-align: left; cursor: pointer; } .cp-tag.done { background: var(--surface2); color: var(--text2); }
 #cp-btn.cp-due { color: #dc2626; border-color: #dc2626; font-weight: 700; } html:not([data-theme="light"]) #cp-btn.cp-due { color: #f87171; }
-#cp-modal { padding: 24px clamp(8px, 2.5vw, 36px); } #cp-modal .modal { max-width: none; } .cp-it { border: 1px solid var(--border); border-radius: 12px; margin-top: 10px; overflow: hidden; } .cp-it.due { border-color: #dc262666; }
+#cp-modal { z-index: 210; padding: 24px clamp(8px, 2.5vw, 36px); } #cp-modal .modal { max-width: none; } .cp-it { border: 1px solid var(--border); border-radius: 12px; margin-top: 10px; overflow: hidden; } .cp-it.due { border-color: #dc262666; }
 .cp-h { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; width: 100%; min-height: 56px; padding: 10px 14px; border: 0; background: none; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; } .cp-h:hover { background: var(--surface2); } .cp-h > span:first-child { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; } .cp-h .cp-tag { margin: 0; pointer-events: none; } .cp-t { font-size: 13px; font-weight: 600; color: var(--text2); } .cp-t.late { color: #dc2626; } html:not([data-theme="light"]) .cp-t.late { color: #f87171; }
 .cp-b { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 18px 28px; padding: 6px 14px 16px; font-size: 14px; } .cp-b h4 { font-size: 13px; margin: 12px 0 6px; } .cp-b textarea { width: 100%; min-height: 250px; padding: 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface2); color: var(--text); font: 14px/1.5 inherit; font-family: inherit; resize: vertical; }
 .cp-ph { display: flex; flex-wrap: wrap; gap: 8px; } .cp-ph img { width: 104px; height: 104px; object-fit: cover; border-radius: 10px; border: 1px solid var(--border); cursor: zoom-in; } .cp-a { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; } .cp-a .case-act { min-height: 44px; display: inline-flex; align-items: center; font-size: 13px; } .cp-a input { flex: 1 1 170px; min-width: 0; min-height: 44px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; font-size: 14px; } .cp-a .case-act.on { background: #F5A800; border-color: #F5A800; color: #181818; }
@@ -3162,7 +3164,13 @@ window.TMSku = (function () {
       (ticketLine ? '<div class="sub">' + esc(ticketLine) + '</div>' : '') + '</div></div>';
   }
 
+  // Problem reported on Scan Returns and not filed yet → "Raise dispute" next to the normal action (Naimuddin, 29-Dec-2026)
   function actionCellHtml(c) {
+    var x = cpOf(c), h = nextActHtml(c);
+    if (!x || x.status !== 'to_file' || !canEditOrder()) return h;
+    return '<div class="act-2"><button class="row-btn rb-dis" data-act="dispute" data-awb="' + esc(x.awb) + '">Raise dispute</button>' + h + '</div>';
+  }
+  function nextActHtml(c) {
     var e = c.esc;
     if (c.call && (window.TM_ROLE === 'admin' || window.TM_ROLE === 'manager'))
       return '<button class="row-btn rb-amber" data-act="called" title="Mark that the customer has been called">Called &#10003;</button>';
@@ -3180,15 +3188,25 @@ window.TMSku = (function () {
 
   // ── Courier complaints (Naimuddin, 29-Dec-2026): reported on the Scan Returns page with photos ──
   // Neither courier has an API for it, so the office files it by hand: text + photos ready here, number and status saved here.
-  var complaints = [], cpOpen = '', cpFiles = {};
+  var complaints = [], cpOpen = '', cpOnly = '', cpFiles = {};   // cpOnly = opened from one case: only that parcel
   var CP_STATUS = { to_file: 'To file', filed: 'Filed', accepted: 'Accepted', rejected: 'Rejected', not_needed: 'Not needed' };
   var CP_DAYS = { Delhivery: 3 };   // claim within 72 hours of delivery (help.delhivery.com, Lost & Damaged Claims)
   var CP_WHERE = { Delhivery: 'On Delhivery One: Disputes > Lost & Damages Claims > New Claim', Ekart: 'On Ekart Elite: Create New Escalation > Reverse Shipment' };
   async function loadComplaints() {
     try { var r = await post('ccProblemList', {}); if (r && r.ok) complaints = r.rows || []; } catch (e) { /* keep the last list */ }
   }
+  function cpOf(c) {   // the problem reported on this case's parcel
+    var on = complaints.filter(function (k) { return k.status !== 'not_needed' && [c.reverse, c.forward].some(function (o) { return o && o.waybill && String(o.waybill).toUpperCase() === k.awb; }); });
+    return on.filter(function (k) { return k.status === 'to_file'; })[0] || on[0];
+  }
+  // Button in the case popup
+  function cpActLabel(x) { return x.status === 'to_file' && canEditOrder() ? 'Raise dispute' : x.status === 'to_file' ? 'See problem' : 'Dispute: ' + CP_STATUS[x.status]; }
+  function cpActHtml(c) {
+    var x = cpOf(c);
+    return x ? '<button class="case-act' + (x.status === 'to_file' ? ' dis' : '') + '" data-act="dispute" data-awb="' + esc(x.awb) + '">' + esc(cpActLabel(x)) + '</button>' : '';
+  }
   function cpTag(c) {
-    var x = complaints.filter(function (k) { return k.status !== 'not_needed' && [c.reverse, c.forward].some(function (o) { return o && o.waybill && String(o.waybill).toUpperCase() === k.awb; }); })[0];
+    var x = cpOf(c);
     return x ? '<div><button type="button" class="cp-tag' + (x.status === 'to_file' ? '' : ' done') + '" data-awb="' + esc(x.awb) + '" title="Open the courier complaint">Problem: ' + esc(x.kind) + (x.status === 'to_file' ? '' : ' · ' + CP_STATUS[x.status]) + '</button></div>' : '';
   }
   function cpButton() {
@@ -3198,28 +3216,32 @@ window.TMSku = (function () {
   }
   function cpLimit(x) { return CP_DAYS[x.courier] && x.status === 'to_file' ? Date.parse(x.delivered_at) + CP_DAYS[x.courier] * 864e5 : 0; }
   function cpText(x) {
-    return ['Tracking number: ' + x.awb, 'Problem: ' + ({ 'Wrong product': 'Wrong product received', 'Item missing': 'Item missing from the parcel', Damaged: 'Product received damaged', 'Empty box': 'Empty box received' }[x.kind] || 'Problem with the received parcel'),
+    return ['Tracking number: ' + x.awb, 'Our reference: ' + x.request, 'Problem: ' + ({ 'Wrong product': 'Wrong product received', 'Item missing': 'Item missing from the parcel', Damaged: 'Product received damaged', 'Empty box': 'Empty box received' }[x.kind] || 'Problem with the received parcel'),
       'Expected in the parcel: ' + (x.product || 'see order'), 'Received at our warehouse: ' + fmtWhen(x.delivered_at), 'Problem noted: ' + fmtWhen(x.reported_at),
       x.note ? 'Details: ' + x.note : '', 'Photos: ' + x.photos + ' attached', '', 'Please check and settle this claim.', '', OUR_SIGNOFF].filter(function (l, i, a) { return l || a[i - 1]; }).join('\n');
   }
   function cpClose() { document.getElementById('cp-modal').hidden = true; if (document.getElementById('case-panel').style.display !== 'none') renderTable(); }
-  function openComplaints(awb) { cpOpen = awb || ''; cpFiles = {}; document.getElementById('cp-modal').hidden = false; cpDraw(); if (awb) { var e = document.querySelector('.cp-b'); if (e) e.parentNode.scrollIntoView({ block: 'nearest' }); } }
+  function openComplaints(awb) { cpOpen = cpOnly = awb || ''; cpFiles = {}; document.getElementById('cp-modal').hidden = false; cpDraw(); }
   function cpDraw() {
     var rank = { to_file: 0, filed: 1, accepted: 2, rejected: 2, not_needed: 3 }, may = canEditOrder();
     var rows = complaints.slice().sort(function (a, b) { return rank[a.status] - rank[b.status] || (a.status === 'to_file' ? a.delivered_at.localeCompare(b.delivered_at) : b.reported_at.localeCompare(a.reported_at)); });
+    if (cpOnly) rows = rows.filter(function (x) { return x.awb === cpOnly; });
+    document.querySelector('#cp-modal .modal-title').textContent = cpOnly ? 'Raise dispute with ' + ((rows[0] || {}).courier || 'the courier') : 'Courier complaints';
+    document.querySelector('#cp-modal .modal-sub').textContent = cpOnly ? 'Copy the text, add the photos on the courier\'s page, then save the complaint number here.' : 'Problems found when a parcel came back. File each one on the courier\'s page, then save its number here.';
     document.getElementById('cp-list').innerHTML = rows.map(function (x) {
       var lim = cpLimit(x), left = lim - Date.now(), on = x.awb === cpOpen;
       return '<div class="cp-it' + (x.status === 'to_file' ? ' due' : '') + '"><button type="button" class="cp-h" data-awb="' + esc(x.awb) + '" aria-expanded="' + on + '"><span><b>' + esc(x.request) + '</b> · ' + esc(x.product || '') + '<br><span class="sub">' + esc([x.customer, x.courier + ' ' + x.awb].filter(Boolean).join(' · ')) + '</span></span>' +
         '<span class="cp-tag' + (x.status === 'to_file' ? '' : ' done') + '">' + esc(x.kind) + '</span><span class="cp-t' + (lim && left < 864e5 ? ' late' : '') + '">' +
         esc(lim ? (left > 0 ? 'File before ' + fmtWhen(new Date(lim).toISOString()) : 'Over 72 hours old: the courier may refuse') : CP_STATUS[x.status] + (x.complaint_no ? ' · ' + x.complaint_no : '')) + '</span></button>' +
-        (on ? '<div class="cp-b"><div><h4>Text for the courier</h4><textarea id="cp-text" spellcheck="false">' + esc(cpText(x)) + '</textarea></div><div><h4>Photos by ' + esc(x.reported_by || '') + ', ' + esc(fmtWhen(x.reported_at)) + '</h4><div class="cp-ph" id="cp-ph"><span class="sk-block" style="width:104px;height:104px"></span></div>' +
+        (on ? '<div class="cp-b"><div><h4>Entered by the scanner</h4><dl class="cp-dl"><dt>Problem</dt><dd>' + esc(x.kind) + '</dd><dt>Note</dt><dd>' + esc(x.note || 'No note') + '</dd><dt>By</dt><dd>' + esc(x.reported_by || 'Not known') + ', ' + esc(fmtWhen(x.reported_at)) + '</dd><dt>Parcel</dt><dd>' + esc(x.type || '') + '</dd></dl><h4>Text for the courier</h4><textarea id="cp-text" spellcheck="false">' + esc(cpText(x)) + '</textarea></div><div><h4>Photos</h4><div class="cp-ph" id="cp-ph"><span class="sk-block" style="width:104px;height:104px"></span></div>' +
           '<div class="cp-a"><button type="button" class="case-act" id="cp-copy">Copy text</button><button type="button" class="case-act" id="cp-dl" disabled>Download photos</button>' + (ESC_PORTAL[x.courier] ? '<a class="case-act on" target="_blank" rel="noopener" href="' + ESC_PORTAL[x.courier] + '">Open ' + esc(x.courier) + '</a>' : '') + '</div>' +
           '<p class="sub" style="margin-top:8px">' + esc(CP_WHERE[x.courier] || 'Send the text and photos to ' + x.courier + '.') + '</p>' +
           '<h4>Complaint number</h4>' + (may ? '<div class="cp-a" style="margin:0"><input id="cp-no" maxlength="60" aria-label="Complaint number" placeholder="Paste it here after filing" value="' + esc(x.complaint_no || '') + '"><button type="button" class="case-act" id="cp-save">Save</button></div>' : '<p>' + esc(x.complaint_no || 'Not filed yet') + '</p>') +
           '<h4>Status</h4><div class="cp-a" style="margin:0">' + (may ? Object.keys(CP_STATUS).map(function (k) { return '<button type="button" class="case-act' + (x.status === k ? ' on' : '') + '" data-st="' + k + '" aria-pressed="' + (x.status === k) + '">' + CP_STATUS[k] + '</button>'; }).join('') : esc(CP_STATUS[x.status])) + '</div>' +
           '<p class="sub" id="cp-msg" role="status" style="margin-top:8px">' + (x.status_by ? 'Last change by ' + esc(x.status_by) + ', ' + esc(fmtWhen(x.status_at)) : '') + '</p></div></div>' : '') + '</div>';
     }).join('') || '<p class="muted">No complaints.</p>';
-    document.querySelectorAll('.cp-h').forEach(function (b) { b.addEventListener('click', function () { cpOpen = cpOpen === b.dataset.awb ? '' : b.dataset.awb; cpDraw(); }); });
+    if (cpOnly && complaints.length > 1) { document.getElementById('cp-list').insertAdjacentHTML('beforeend', '<div class="cp-a"><button type="button" class="case-act" id="cp-all">See all courier complaints (' + complaints.length + ')</button></div>'); document.getElementById('cp-all').addEventListener('click', function () { cpOnly = ''; cpDraw(); }); }
+    document.querySelectorAll('.cp-h').forEach(function (b) { b.addEventListener('click', function () { if (cpOnly) return; cpOpen = cpOpen === b.dataset.awb ? '' : b.dataset.awb; cpDraw(); }); });
     var x = complaints.filter(function (k) { return k.awb === cpOpen; })[0];
     if (x && document.getElementById('cp-ph')) cpBind(x);
   }
@@ -3232,6 +3254,7 @@ window.TMSku = (function () {
         var r = await post('ccProblemUpdate', Object.assign({ awb: x.awb }, body));
         if (!r.ok) throw new Error(r.error || 'Try again.');
         x.status = r.status; x.complaint_no = r.complaint_no; x.status_by = window.TM_USER || ''; x.status_at = new Date().toISOString(); cpDraw();
+        document.querySelectorAll('#cm-main-acts [data-act="dispute"]').forEach(function (b) { if (b.dataset.awb === x.awb) { b.textContent = cpActLabel(x); b.classList.toggle('dis', x.status === 'to_file'); } });   // case popup underneath
       } catch (e) { document.querySelectorAll('.cp-b button').forEach(function (b) { b.disabled = false; }); $('cp-msg').textContent = 'Not saved. ' + e.message; }
     };
     if ($('cp-save')) $('cp-save').addEventListener('click', function () { save({ complaint_no: $('cp-no').value }); });
@@ -3612,8 +3635,7 @@ window.TMSku = (function () {
         '<td>' + tatCellHtml(c.tat) + '</td>' +
         '<td class="act-cell">' + actionCellHtml(c) + '</td>';
       tr.addEventListener('click', function () { openCase(c); });
-      var cpT = tr.querySelector('.cp-tag');
-      if (cpT) cpT.addEventListener('click', function (ev) { ev.stopPropagation(); openComplaints(cpT.dataset.awb); });
+      tr.querySelectorAll('.cp-tag, [data-act="dispute"]').forEach(function (b) { b.addEventListener('click', function (ev) { ev.stopPropagation(); openComplaints(b.dataset.awb); }); });
       var ab = tr.querySelector('[data-act="esc"]');
       if (ab) ab.addEventListener('click', function (ev) { ev.stopPropagation(); openEsc(c); });
       var cb = tr.querySelector('[data-act="called"]');
@@ -3667,6 +3689,11 @@ window.TMSku = (function () {
   });
 
   // One courier leg: section header (+ Track now) and courier facts only.
+  // What Scan Returns reported for this parcel
+  function cpLeg(o) {
+    var x = complaints.filter(function (k) { return k.awb === String(o.waybill || '').toUpperCase(); })[0];
+    return x ? '<div><div class="cm-k">Problem found</div><div style="color:var(--red);font-weight:700">' + esc(x.kind) + '</div><div class="cm-muted">' + esc([x.note, 'by ' + (x.reported_by || 'unknown'), CP_STATUS[x.status]].filter(Boolean).join(' · ')) + '</div></div>' : '';
+  }
   // Customer/product details live once in the summary strip above.
   function legHtml(o, title, idx, trackBtn) {
     var st = legStage(o);
@@ -3683,7 +3710,7 @@ window.TMSku = (function () {
           '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>' : '') +
         f('Courier status', esc(stLabel), showRaw ? esc(raw) : '') +
         f('Booked by', esc(o.created_by || ''), esc(fmtWhen(o.created_at))) +
-        (o.arrived_at ? f('Scanned in', esc(fmtWhen(o.arrived_at)), esc(o.arrived_by || '')) : '') +   // Scan Returns page
+        (o.arrived_at ? f('Scanned in', esc(fmtWhen(o.arrived_at)), esc(o.arrived_by || '')) + cpLeg(o) : '') +   // Scan Returns page
         // RTO leg back with us / closed (06-Nov-2026)
         (o.direction !== 'reverse' && o.received_at ? f('Back with us', esc(fmtWhen(o.received_at)), esc(o.received_by || '')) : '') +
         (o.direction !== 'reverse' && o.rto_closed_at ? f('Case closed', esc(o.rto_close_reason || 'No reason given'), esc([o.rto_closed_by, fmtWhen(o.rto_closed_at)].filter(Boolean).join(' · '))) : '') +
@@ -5573,6 +5600,7 @@ window.TMSku = (function () {
   }
 
   async function caseAction(c, btn) {
+    if (btn.dataset.act === 'dispute') return openComplaints(btn.dataset.awb);
     if (btn.dataset.act === 'repairdone') return repairDoneAction(c, btn, false);
     if (btn.dataset.act === 'repairundo') return repairDoneAction(c, btn, true);
     if (btn.dataset.act === 'replace' || btn.dataset.act === 'replaceundo') return replaceSwitchPanel(c, btn, btn.dataset.act === 'replaceundo');
@@ -6608,7 +6636,7 @@ window.TMSku = (function () {
       var fl = c.forward;
       if (fl && fl.delhivery_ok && fl.waybill && !isOtherCourier(fl) && ['Cancelled', 'Delivered', 'RTO Delivered', 'Lost'].indexOf(legStage(fl)) === -1)
         h += '<button class="case-act primary" data-act="label">&#11015; Download Label</button>';
-      h += actionsHtml(c);
+      h += actionsHtml(c) + cpActHtml(c);
       if (ticketLeg(c)) h += '<button class="case-act" data-act="ticket">Not received &#8211; raise ticket</button>';
       else {
         // Courier escalation ticket. Raised < 48h ago: still allow "Raise again" (e.g. the courier closed it).
