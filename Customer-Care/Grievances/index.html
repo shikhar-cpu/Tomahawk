@@ -1747,7 +1747,7 @@ body.cc-fit #grv-panel .case-table td { padding-top: 9px; padding-bottom: 9px; v
     if (shut) shut.addEventListener('click', function () {
       if (box && box.value.trim()) { err('You typed a reply but did not send it. Send it or clear it first.'); return; }
       if (found) {
-        if (found.value.trim().length < 10) { err('Write the final verdict first.'); found.focus(); return; }
+        if (found.value.trim().length < 3) { err('Write the final verdict first.'); found.focus(); return; }
         if (/not solved yet/i.test(found.value)) { err('The verdict still says "Not solved yet". Write how it was solved.'); found.focus(); return; }
         act(shut, 'ccGrievanceClose', { note: found.value.trim() }); return;
       }

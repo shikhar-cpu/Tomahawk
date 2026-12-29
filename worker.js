@@ -12733,7 +12733,7 @@ async function grvMakeRequest(env, user, b) {
 }
 async function grvClose(env, user, b) {
   const g = await grvRow(env, b.id), note = String(b.note || '').replace(/\s+/g, ' ').trim().slice(0, 600);
-  if (g.esc_at ? note.length < 10 : note.length < 3) return { ok: false, error: g.esc_at ? 'Write the final verdict first.' : 'Write why it is not a grievance.' };
+  if (note.length < 3) return { ok: false, error: g.esc_at ? 'Write the final verdict first.' : 'Write why it is not a grievance.' };
   if (!g.esc_at && b.not_grievance !== true) return { ok: false, error: g.request_id ? 'It closes by itself when request ' + g.request_id + ' is closed.' : 'Connect it with a request first.' };
   const r = await env.DB.prepare("UPDATE cc_grievances SET desk_status = 'Closed', closed_at = datetime('now'), closed_by = ?, close_note = ?, updated_at = datetime('now') WHERE ticket_no = ? AND desk_status <> 'Closed'")
     .bind(user.username || '', note, g.ticket_no).run();
