@@ -12376,7 +12376,7 @@ async function grvReply(env, user, b) {
 }
 // Sends one mail as grievance@ in the grievance's own mail talk and saves it. Throws when it did not go.
 // Signature of every mail from grievance@, typed or automatic (Naimuddin, 29-Dec-2026)
-const GRV_SIGN = ['Thanks & Regards,', 'Grievance Officer', 'TOMAHAWK\u00AE Tools', 'Website: https://tomahawk.tools', 'WhatsApp: ' + SR_HELP_WHATSAPP, 'Email: ' + GRV_ADDRESS];
+const GRV_SIGN = ['Thanks & Regards,', 'Grievance Officer', 'TOMAHAWK\u00AE Tools', 'Website: https://tomahawk.tools', 'WhatsApp: ' + SR_HELP_WHATSAPP, 'Email: support@tomahawk.tools'];
 // The customer's mobile in a mail. Our own number is in the signature and comes back in quoted mails: never the customer's
 function grvPhoneIn(text) {
   const all = [...String(text || '').replace(/(\d)[ -](?=\d)/g, '$1').matchAll(/(?:^|\D)(?:\+?91|0)?([6-9]\d{9})(?!\d)/g)].map(m => m[1]);
