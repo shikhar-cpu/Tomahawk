@@ -1292,6 +1292,13 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
 #case-body-modal { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 22px var(--pad) 0; display: flex; flex-direction: column; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
 #case-body-modal .stp { margin-bottom: 14px; flex: 0 0 auto; }
 /* "At a glance" strip under the step bar (30-Dec-2026): the whole case in one row of chips */
+.mcf-bar { display: flex; gap: 14px; align-items: center; margin: 0 0 14px; padding: 16px 20px; border-radius: 12px; background: #1D4ED8; color: #fff; font-size: 16px; line-height: 1.45; flex: 0 0 auto; box-shadow: var(--cr-shadow); }
+.mcf-bar b { font-size: 19px; }
+.mcf-bar .mcf-ico { font-size: 30px; line-height: 1; }
+.mcf-bar .mcf-next { display: block; margin-top: 2px; font-size: 14px; opacity: .92; }
+.badge.b-mcf { background: #1D4ED8; color: #fff; }
+.case-act.soft-lock { opacity: .45; }
+.mk-grid { display: flex; flex-wrap: wrap; gap: 8px; }
 .gl { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; flex: 0 0 auto; }
 .gl-c { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 7px 11px; font-size: 13.5px; min-width: 0; max-width: 100%; }
 .gl-c .cm-k { margin-bottom: 1px; }
@@ -4870,6 +4877,7 @@ window.TMSku = (function () {
   }
 
   function post(action, body) {
+    if (action === 'ccClaimAction' && body && body.kind === 'approve' && sendAnotherFor && body.claim_id === sendAnotherFor) body = Object.assign({ send_another: true }, body);
     var s = window.TM_getSession(), h = { 'Content-Type': 'application/json' };
     if (s && s.token) h['X-Tomahawk-Session'] = s.token;
     return fetch(window.TM_WORKER + '?action=' + action, {
@@ -6291,6 +6299,8 @@ window.TMSku = (function () {
     // the request waits at Pending Dispatch until the part is paid and booked.
     var spareMode = !rvOk && ((fw && /spare/i.test(fw.job_type || '')) || (!fw && !!r && !!r.spare_only));
     if (spareMode) for (var sj = 1; sj <= 4; sj++) done[sj] = true;
+    var mcf = !rvOk && !fwOk && mcfEv(r);   // free part sent outside the portal (MCF / warehouse), 30-Dec-2026
+    if (mcf) for (var mj = 1; mj <= 5; mj++) done[mj] = true;
     var fwCancelled = fwdCancelled(c);   // free part cancelled by the courier → Dispatch step is open again
     if (fwCancelled) for (var fj = 1; fj <= 4; fj++) done[fj] = true;
     for (var i = 6; i > 0; i--) if (done[i]) done[i - 1] = true;   // older cases: a later step proves the earlier ones
@@ -6363,6 +6373,9 @@ window.TMSku = (function () {
       if (outcome && !d) st = 'skip';
       if (focOnly && i >= 1 && i <= 4) return { state: 'skip', note: 'Not needed · FOC', redo: '', label: STEP_DEFS[i][2] };
       if (spareMode && i >= 1 && i <= 4) return { state: 'skip', note: 'Not needed · Spare part', redo: '', label: STEP_DEFS[i][2] };
+      if (mcf && i >= 1 && i <= 4) return { state: 'skip', note: 'Not needed · sent by ' + (mcf.how || 'MCF'), redo: '', label: STEP_DEFS[i][2] };
+      if (mcf && i === 5) return { state: 'done', note: (mcf.part || 'Part') + ' · ' + (mcf.how || 'MCF'), redo: '', label: 'Part sent' };
+      if (mcf && i === 6 && !d) return { state: st, note: mcf.eta ? 'Arriving by ' + fmtDay(mcf.eta) : 'On its way', redo: '', label: 'Arriving' };
       // Re-sent after an RTO → Dispatched card turns red/black (06-Nov-2026)
       var redo = i === 5 && d && c && c.attempt > 1 ? ordinal(c.attempt) + ' attempt — sent again after an RTO or courier cancel' : '';
       // Step 7 while pending follows the send-back's live courier stage (08-Dec-2026)
@@ -6483,7 +6496,7 @@ window.TMSku = (function () {
     stepsCtx = { c: c, r: r, pay: null };
     var pays = casePaysShown(r), refund = c ? refundInfoHtml(c) : '';
     var box = document.getElementById('case-body-modal');
-    box.innerHTML = '<div id="cc-steps"></div>' + glanceHtml(c, r, sh, computeSteps(c, r, null)) +
+    box.innerHTML = '<div id="cc-steps"></div>' + (r ? mcfBannerHtml(r) : '') + glanceHtml(c, r, sh, computeSteps(c, r, null)) +
       // The form of the button just clicked opens here, on top
       '<div class="one-task"><div id="cm-confirm" hidden></div><div id="req-close-box" hidden></div><div id="req-compose" hidden></div><div id="req-fix-box" hidden></div></div>' +
       '<div class="one-grid">' +
@@ -6549,6 +6562,23 @@ window.TMSku = (function () {
   }
 
   // Customer: the request's details. What the courier booking has different is shown under it.
+  // ── Sent outside the portal (30-Dec-2026): free part by Amazon MCF / warehouse, recorded by Care (ccCaseMark) ──
+  function mcfEv(r) {
+    if (!r || r.foc_state !== 'sent_mcf') return null;
+    var ev = ((r.events) || []).filter(function (e) { return e.kind === 'sent_outside'; }).pop();
+    return ev || { how: 'Amazon MCF', part: r.foc_part || 'part', ref: '', eta: '' };
+  }
+  function mcfBannerHtml(r) {
+    var m = mcfEv(r); if (!m || r.case_id || ['closed', 'not_covered'].indexOf(r.status) !== -1) return '';
+    return '<div class="mcf-bar" role="status"><span class="mcf-ico">&#9989;</span><div><b>No action needed</b> — free ' + esc(m.part || 'part') + ' sent by ' + esc(m.how || 'Amazon MCF') +
+      (m.ref ? ' · order <span class="mono">' + esc(m.ref) + '</span>' : '') + (m.eta ? ' · arriving by ' + esc(fmtDay(m.eta)) : '') +
+      (m.next ? '<span class="mcf-next">If it doesn’t fix it → next: ' + esc(m.next) + '</span>' : '') + '</div></div>';
+  }
+  function mcfChip(r) {
+    var m = mcfEv(r); if (!m || r.case_id || ['closed', 'not_covered'].indexOf(r.status) !== -1) return '';
+    return ' <span class="badge b-mcf rep-chip" title="' + esc('Free ' + (m.part || 'part') + ' sent by ' + (m.how || 'MCF') + (m.ref ? ' · ' + m.ref : '')) + '">' + (/mcf/i.test(m.how || '') ? 'MCF' : 'Part') + ' sent · no action</span>';
+  }
+  var sendAnotherFor = null;   // claim the team confirmed "send another" for (worker needs send_another)
   // ── At a glance (30-Dec-2026) ──
   // Long Amazon titles → a short product name: no "Tomahawk", nothing after | or " - " or ",", first 6 words.
   function shortTitle(t) {
@@ -6700,7 +6730,8 @@ window.TMSku = (function () {
         '<button type="button" class="case-act" id="req-drn-refund" title="Pick it up, then refund (Start refund after Received)">Return &amp; Refund</button>';
       if (r.spare_only && open) q += '<button type="button" class="case-act primary" id="req-spare" title="Unlocks once the spare part payment is paid">Dispatch spare part</button>';
       // Out of warranty: unlocks once pickup + delivery is paid (setApproveLock)
-      if (!drn && open && !nv && !r.spare_only) q += '<button type="button" class="case-act primary' + (oow ? ' locked' : '') + '" id="req-approve">' + (oow ? '&#128274; Book pickup after payment' : 'Book Pickup') + '</button>';
+      var mcfT = mcfEv(r) ? ' title="Already sent by ' + esc(mcfEv(r).how || 'MCF') + ' — use ‘Send another’ only if Shikhar says"' : '';
+      if (!drn && open && !nv && !r.spare_only) q += '<button type="button" class="case-act' + (mcfT ? ' soft-lock' : ' primary') + (oow ? ' locked' : '') + '" id="req-approve"' + mcfT + '>' + (oow ? '&#128274; Book pickup after payment' : 'Book Pickup') + '</button>';
       // The courier cancelled / lost / returned the pickup before it reached us
       if (dead && !fin) q += '<button type="button" class="case-act primary" id="req-rebook" title="' + esc('Last pickup ' + r.case_id + ' was ' + pickupDeadReason(reqPickupLeg(r))) + '">Re-book pickup</button>';
       // 2nd pickup cancelled too → ask the customer to send it by their own courier (27-Dec-2026)
@@ -6708,8 +6739,8 @@ window.TMSku = (function () {
         .replace(/^/, '<button type="button" class="case-act primary" id="req-askself">' + (selfAsked(r) ? 'Ask for self ship again' : 'Ask for self ship') + '</button>') +
         '<button type="button" class="case-act" id="req-self">Customer self-shipped</button>';
       // Free part: under warranty and delivery issues, also instead of re-booking a cancelled pickup
-      if ((open || (dead && !fin)) && !nv && !oow) q += '<button type="button" class="case-act" id="req-foc"' +
-        (r.case_id ? ' title="Send the part instead of re-booking the cancelled pickup ' + esc(r.case_id) + '"' : '') + '>Send FOC part</button>';
+      if ((open || (dead && !fin)) && !nv && !oow) q += '<button type="button" class="case-act' + (mcfT ? ' soft-lock' : '') + '" id="req-foc"' +
+        (mcfT || (r.case_id ? ' title="Send the part instead of re-booking the cancelled pickup ' + esc(r.case_id) + '"' : '')) + '>Send FOC part</button>';
       // Out of warranty: "Customer self-shipped" sits in Payments beside "Get quote & send link"
       if (open && !nv && !oow && !drn) q += '<button type="button" class="case-act" id="req-self">Customer self-shipped</button>';
       // Approve with choices (30-Dec-2026): one approval mail with the customer's options (spare part / courier / pickup)
@@ -6729,8 +6760,14 @@ window.TMSku = (function () {
     });
     wireMediaAsk(r);
     wireClose(r);
-    on('req-approve', function (b) { if (!b.classList.contains('locked') && noteGate()) startPickup(r, b); });
-    on('req-foc', function (b) { if (noteGate() && resGate()) startFoc(r, b); });
+    // Part already sent outside the portal: a confirm step, not a hard block (the worker checks send_another)
+    var another = function () {
+      var m = mcfEv(r); if (!m) return true;
+      if (!confirm('A free ' + (m.part || 'part') + ' was already sent by ' + (m.how || 'MCF') + (m.ref ? ' (' + m.ref + ')' : '') + '.\n\nSend another only if Shikhar says. Continue?')) return false;
+      sendAnotherFor = r.claim_id; return true;
+    };
+    on('req-approve', function (b) { if (!b.classList.contains('locked') && another() && noteGate()) startPickup(r, b); });
+    on('req-foc', function (b) { if (another() && noteGate() && resGate()) startFoc(r, b); });
     on('req-spare', function (b) { if (noteGate() && resGate()) startFoc(r, b, true); });
     on('req-drn-replace', function (b) { startPickup(r, b, 'replace'); });
     on('req-drn-refund', function (b) { startPickup(r, b, 'refund'); });
@@ -7309,7 +7346,7 @@ window.TMSku = (function () {
   // Free battery / charger the form asked for (27-Dec-2026): booked by itself, or why it was not
   function focChip(r) {
     if (autoFoc(r)) return ' <span class="badge b-green" title="Free part booked by itself, from the customer\u2019s form">Auto free part</span>';
-    if (!r || !r.foc_state || r.case_id || ['closed', 'not_covered'].indexOf(r.status) !== -1) return '';
+    if (!r || !r.foc_state || r.foc_state === 'sent_mcf' || r.case_id || ['closed', 'not_covered'].indexOf(r.status) !== -1) return '';   // sent_mcf: mcfChip
     var part = r.foc_part === 'charger' ? 'charger' : 'battery', late = false;
     if (r.foc_state === 'ready' && !/^TEST-/.test(r.claim_id || '')) {
       var t = Date.parse(String(r.updated_at || r.created_at || '').replace(' ', 'T') + 'Z');
@@ -7468,7 +7505,7 @@ window.TMSku = (function () {
           ' · ' + esc(grpStatus(o)) + ' · ' + esc(shortTitle(o.confirmed_product || o.product || '')) + ' <span class="grp-of">grouped with ' + esc(r.claim_id) + '</span></td></tr>';
       }).join('');
       return '<tr class="case-row' + (isFreshReq(r) ? ' attn' : '') + '" data-id="' + esc(r.claim_id) + '">' +
-        '<td class="mono">' + esc(r.claim_id) + repeatChip(r) + againChip(r) + issueChip(r) + (isMarketDRN(r) ? ' <span class="badge b-blue">' + esc(r.platform) + '</span>' : '') +
+        '<td class="mono">' + esc(r.claim_id) + repeatChip(r) + againChip(r) + mcfChip(r) + issueChip(r) + (isMarketDRN(r) ? ' <span class="badge b-blue">' + esc(r.platform) + '</span>' : '') +
           '<div class="sub">' + esc(fmtWhen(r.created_at)) + (r.prev_claim_id ? ' · was ' + esc(r.prev_claim_id) : '') + '</div>' +
           (newer ? '<div class="grp-of">&#8627; grouped with ' + esc(newer.claim_id) + '</div>' : '') +
           (older.length || back ? '<div class="grp-line">' +

@@ -2013,7 +2013,8 @@ const ACTION_TIERS = {
   ccCaseSummary: 'viewer_read',   // case popup: AI summary (status, who handled it, resolution) — same data the viewer can already open; AI runs capped like AI READ
   ccCaseInterpret: 'viewer_read', // Customer Care popups: AI READ of the customer's words (23-Dec-2026) — same data the viewer can already open; AI runs are capped (cache + 2-min ↻ gap + daily cap)
   ccClaimAction: 'manager_up',
-  ccFixChoice: 'manager_up',   // Customer Care: approve with choices (spare part / must come back) + approval mail (30-Dec-2026)
+  ccFixChoice: 'manager_up',
+  ccCaseMark: 'manager_up',   // Customer Care: sent outside the portal (MCF) / move to Technical questions / waiting on… / hold (30-Dec-2026)   // Customer Care: approve with choices (spare part / must come back) + approval mail (30-Dec-2026)
   ccPaymentInfo: 'manager_up', ccPaymentCreate: 'manager_up', ccPaymentVoid: 'manager_up', ccPaymentGet: 'viewer_read', ccPaymentFinal: 'manager_up', ccPaymentSkipRepair: 'manager_up', ccPaymentWaive: 'manager_up', ccCouponGet: 'viewer_read', ccCouponSend: 'manager_up', ccCouponCancel: 'manager_up',
   ccVersion: 'viewer_read', // Customer Care Dashboard: tiny "anything changed?" check (every 15 s) // Repair payments (Zoho Books)
   ccLogisticsQuote: 'manager_up', // Out-of-warranty pickup + delivery quote (Delhivery + Ekart rates, Amazon dimensions)
@@ -2342,7 +2343,7 @@ const ACTION_TIERS = {
 
 // Actions that need a valid session + role even when enforce_auth = '0'.
 // Only add actions whose frontend already sends X-Tomahawk-Session.
-const ALWAYS_GATED = new Set(['fbrLoad', 'fbrGet', 'fbrArrive', 'fbrReceive', 'fbrClose', 'fbrReopen', 'fbrTask', 'fbrPutaway', 'fbrPoPlan', 'fbrPoCreate', 'fbrPoCancel', 'fbrSkuSet', 'fbrExtraOk', 'fbrApprove', 'fbrPhotoAdd', 'fbrPhotoDel', 'ccDeliveredDate', 'mailBotList', 'mailBotZohoOpen', 'mailBotThread', 'mailBotRefine', 'mailBotRedraft', 'mailBotLearn', 'mailBotLessons', 'mailBotLessonDelete', 'mailBotRate', 'mailBotTest', 'mailBotSend', 'mailBotTemplates', 'ccNotesList', 'ccNoteAdd', 'ccCallTry', 'ccCallStart', 'ccCallList', 'ccApprovalPending', 'ccApprovalCreate', 'ccApprovalList', 'ccApprovalGet', 'ccApprovalDraftGet', 'ccApprovalDraftSave', 'ccApprovalDraftDelete', 'ccResolutionGet', 'ccResolutionSave', 'ccRemarkDraft', 'ccSlipPrints', 'ccSlipPrinted', 'otherCourierCreate', 'otherCourierUpdate', 'ccDrnToWrn', 'ccClaimsList', 'ccClaimGet', 'ccClaimFiles', 'ccCaseInterpret', 'ccCaseSummary', 'ccInvoiceRead', 'ccClaimAction', 'ccFixChoice', 'ccInvoiceRequest', 'ccMediaRequest', 'ccCloseRequest', 'ccAnalyticsData',
+const ALWAYS_GATED = new Set(['fbrLoad', 'fbrGet', 'fbrArrive', 'fbrReceive', 'fbrClose', 'fbrReopen', 'fbrTask', 'fbrPutaway', 'fbrPoPlan', 'fbrPoCreate', 'fbrPoCancel', 'fbrSkuSet', 'fbrExtraOk', 'fbrApprove', 'fbrPhotoAdd', 'fbrPhotoDel', 'ccDeliveredDate', 'mailBotList', 'mailBotZohoOpen', 'mailBotThread', 'mailBotRefine', 'mailBotRedraft', 'mailBotLearn', 'mailBotLessons', 'mailBotLessonDelete', 'mailBotRate', 'mailBotTest', 'mailBotSend', 'mailBotTemplates', 'ccNotesList', 'ccNoteAdd', 'ccCallTry', 'ccCallStart', 'ccCallList', 'ccApprovalPending', 'ccApprovalCreate', 'ccApprovalList', 'ccApprovalGet', 'ccApprovalDraftGet', 'ccApprovalDraftSave', 'ccApprovalDraftDelete', 'ccResolutionGet', 'ccResolutionSave', 'ccRemarkDraft', 'ccSlipPrints', 'ccSlipPrinted', 'otherCourierCreate', 'otherCourierUpdate', 'ccDrnToWrn', 'ccClaimsList', 'ccClaimGet', 'ccClaimFiles', 'ccCaseInterpret', 'ccCaseSummary', 'ccInvoiceRead', 'ccClaimAction', 'ccFixChoice', 'ccCaseMark', 'ccInvoiceRequest', 'ccMediaRequest', 'ccCloseRequest', 'ccAnalyticsData',
   'ccPaymentInfo', 'ccPaymentCreate', 'ccPaymentGet', 'ccPaymentVoid', 'ccPaymentFinal', 'ccPaymentSkipRepair', 'ccPaymentWaive', 'ccCouponGet', 'ccCouponSend', 'ccCouponCancel', 'ccLogisticsQuote', 'ccVersion',
   'shopShipList', 'shopShipRefresh', 'shopShipReceived', 'amzClaimList', 'amzClaimSet',
   'dsProducts', 'dsList', 'dsCreate', 'dsCancel', 'dsHandover',
@@ -5029,6 +5030,13 @@ const portalWorker = {
         const user = authResult.user || (await resolveSession(request, env.DB));
         if (!user) return json({ ok: false, error: 'Please log in again' }, 401);
         const r = await srAction(env, user, body || {});
+        return json(r, r.ok ? 200 : 400);
+      }
+      // ── Case marks (30-Dec-2026) — see srCaseMark ──
+      if (request.method === 'POST' && act === 'ccCaseMark') {
+        const user = authResult.user || (await resolveSession(request, env.DB));
+        if (!user || !roleAllowed(user.role, 'manager_up')) return json({ ok: false, error: 'Please log in again' }, 401);
+        const r = await srCaseMark(env, user, body || {});
         return json(r, r.ok ? 200 : 400);
       }
       // ── Approve with choices (30-Dec-2026) — see srFixChoice ──
@@ -11807,6 +11815,13 @@ async function srAction(env, user, b) {
   const row = await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ? OR prev_claim_id = ?').bind(claimId, claimId).first();
   if (!row) return { ok: false, error: 'No such request' };
   if (kind === 'approve' && isTestId(row.claim_id)) return { ok: false, error: TEST_NO_BOOKING };
+  // ⛔ Hold by Shikhar (30-Dec-2026): only notes go through until he (or an admin) releases it
+  const held = srMarkWaitNow(row);
+  if (held && held.on === 'hold' && kind !== 'note' && !(user && (user.role === 'admin' || String(user.username || '').toLowerCase() === 'shikhar')))
+    return { ok: false, error: 'On hold by Shikhar — only notes until he releases it' };
+  // Part already sent outside the portal (Amazon MCF / warehouse): a booking needs an explicit "send another"
+  if (kind === 'approve' && row.foc_state === 'sent_mcf' && b.send_another !== true)
+    return { ok: false, error: 'A free ' + (row.foc_part || 'part') + ' was already sent (' + (row.foc_why || 'outside the portal') + '). Use "Send another" only if Shikhar says.' };
   if (kind === 'approve' && /^NV-/.test(row.claim_id)) return { ok: false, error: 'Verify the order first (Verify order tab)' };
   let rebookOf = null;   // set when this approve re-books a courier-cancelled pickup
   let focInsteadOf = null;   // set when an FOC part goes out instead of re-booking a cancelled pickup (10-Dec-2026)
@@ -11923,6 +11938,9 @@ async function srFixChoice(env, user, b) {
   if (!row) return { ok: false, error: 'No such request' };
   if (/^(TEST-)?NV-/.test(row.claim_id)) return { ok: false, error: 'Verify the order first (Verify order tab)' };
   if (SR_FINAL.includes(row.status)) return { ok: false, error: 'This request is closed' };
+  const held = srMarkWaitNow(row);
+  if (held && held.on === 'hold' && !(user && (user.role === 'admin' || String(user.username || '').toLowerCase() === 'shikhar')))
+    return { ok: false, error: 'On hold by Shikhar' };
   if (row.warranty_status !== 'Under warranty') return { ok: false, error: 'Only for requests under warranty' };
   if (row.case_id) return { ok: false, error: 'This request already has a case (' + row.case_id + ')' };
   if (!row.email || !validEmail(String(row.email).trim())) return { ok: false, error: 'The request has no valid customer email' };
@@ -12120,6 +12138,71 @@ function srMailKit() {
       "please don't reply. Need help? WhatsApp us at " + e(SR_HELP_WHATSAPP) + '.<br>Team TOMAHAWK® Tools · ' +
       "<a href='" + e(track) + "' style='color:#888'>Track your request</a></p></td></tr></table></div>"
   };
+}
+
+// ══ CASE MARKS (30-Dec-2026): sent outside the portal · move to tab · waiting on… ══════════
+// One staff/Care endpoint (ccCaseMark, manager_up, ALWAYS_GATED — same tier as ccNoteAdd).
+// Everything is an event on the request (events_json); no new columns. Only "sent outside"
+// also sets foc_state = 'sent_mcf' (+ foc_part, foc_why = "how · ref · eta") so the robot that
+// books foc_state 'ready' never books a second part. Never messages the customer.
+//   mark 'sent_outside' { how: 'Amazon MCF'|'Warehouse', ref, part, eta (YYYY-MM-DD), next }
+//   mark 'recat'        { to: 'tech'|'normal' }  — display tab only; WRN/SRN/DRN type is not changed
+//   mark 'waiting'      { on: 'factory'|'staff'|'call'|'customer'|'hold', who, due (ISO), note }
+//   mark 'waiting_clear'
+// 'hold' (⛔ Hold by Shikhar) and clearing a hold: admin or the user 'shikhar' only.
+const SR_MARK_WAIT = { factory: 'Factory', staff: 'Staff', call: 'Call later', customer: 'Customer', hold: 'Hold by Shikhar' };
+function srMarkWaitNow(row) {   // the open "waiting" mark, or null
+  const evs = srEvents(row);
+  for (let i = evs.length - 1; i >= 0; i--) {
+    if (evs[i].kind === 'waiting_clear') return null;
+    if (evs[i].kind === 'waiting') return evs[i];
+  }
+  return null;
+}
+async function srCaseMark(env, user, b) {
+  await ensureServiceRequestCols(env.DB);
+  const claimId = String(b.claim_id || '').trim(), mark = String(b.mark || '');
+  const row = claimId ? await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ? OR prev_claim_id = ?').bind(claimId, claimId).first() : null;
+  if (!row) return { ok: false, error: 'No such request' };
+  const by = (user && user.username) || 'unknown';
+  const boss = !!user && (user.role === 'admin' || String(user.username || '').toLowerCase() === 'shikhar');
+  const t = (v, n) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
+  if (mark === 'sent_outside') {
+    const how = ['Amazon MCF', 'Warehouse'].includes(b.how) ? b.how : '';
+    const part = t(b.part, 60), ref = t(b.ref, 60), eta = /^\d{4}-\d{2}-\d{2}$/.test(String(b.eta || '')) ? b.eta : '', next = t(b.next, 120);
+    if (!how || !part) return { ok: false, error: 'how (Amazon MCF / Warehouse) and part are required' };
+    await srAddEvent(env.DB, row.claim_id, { by, kind: 'sent_outside', how, part, ref: ref || null, eta: eta || null, next: next || null,
+      note: 'Free ' + part + ' sent by ' + how + (ref ? ' · ' + ref : '') + (eta ? ' · arriving by ' + eta : '') + (next ? ' · if not fixed: ' + next : '') },
+      { foc_state: 'sent_mcf', foc_part: part, foc_why: [how, ref, eta ? 'eta ' + eta : ''].filter(Boolean).join(' · ').slice(0, 200) });
+    return { ok: true };
+  }
+  if (mark === 'recat') {
+    const to = ['tech', 'normal'].includes(b.to) ? b.to : '';
+    if (!to) return { ok: false, error: "to must be 'tech' or 'normal'" };
+    await srAddEvent(env.DB, row.claim_id, { by, kind: 'recat', to, note: to === 'tech' ? 'Moved to Technical questions' : 'Moved back to its normal tab' }, {});
+    return { ok: true };
+  }
+  if (mark === 'waiting') {
+    const on = SR_MARK_WAIT[b.on] ? b.on : '';
+    if (!on) return { ok: false, error: 'Choose what it is waiting on' };
+    if (on === 'hold' && !boss) return { ok: false, error: 'Only Shikhar or an admin can put a hold' };
+    const cur = srMarkWaitNow(row);
+    if (cur && cur.on === 'hold' && !boss) return { ok: false, error: 'On hold by Shikhar — only he can change it' };
+    const due = b.due && !isNaN(Date.parse(b.due)) ? new Date(b.due).toISOString() : null;
+    if (on === 'call' && !due) return { ok: false, error: 'Pick the date and time to call back' };
+    const who = t(b.who, 40), note = t(b.note, 200);
+    await srAddEvent(env.DB, row.claim_id, { by, kind: 'waiting', on, who: who || null, due,
+      note: 'Waiting on ' + SR_MARK_WAIT[on] + (who ? ' (' + who + ')' : '') + (due ? ' · due ' + due.slice(0, 16).replace('T', ' ') + ' UTC' : '') + (note ? ' — ' + note : '') }, {});
+    return { ok: true };
+  }
+  if (mark === 'waiting_clear') {
+    const cur = srMarkWaitNow(row);
+    if (!cur) return { ok: true, already: true };
+    if (cur.on === 'hold' && !boss) return { ok: false, error: 'On hold by Shikhar — only he can release it' };
+    await srAddEvent(env.DB, row.claim_id, { by, kind: 'waiting_clear', note: 'No longer waiting on ' + (SR_MARK_WAIT[cur.on] || cur.on) }, {});
+    return { ok: true };
+  }
+  return { ok: false, error: 'Unknown mark' };
 }
 
 // ══ INVOICE RE-UPLOAD (29-Oct-2026) ═══════════════════════════════
