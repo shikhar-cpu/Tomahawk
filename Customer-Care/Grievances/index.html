@@ -1466,8 +1466,15 @@ body.cc-fit #grv-panel .case-table td { padding-top: 9px; padding-bottom: 9px; v
   async function loadGrievances() {
     try {
       var r = await api('ccGrievanceList&closed=1');
-      if (r && r.ok) { grievances = r.rows || []; grvWatch = r.watch || {}; grvErr = ''; loaded = true; } else grvErr = (r && r.error) || 'Could not load grievances.';
+      if (r && r.ok) { grievances = r.rows || []; grvWatch = r.watch || {}; grvErr = ''; loaded = true; firstView(); } else grvErr = (r && r.error) || 'Could not load grievances.';
     } catch (e) { grvErr = 'Could not load grievances. Check the internet and refresh.'; }
+  }
+  // Opens on New; when New is empty, on Escalation. A card the person pressed stays
+  var picked = false;
+  function firstView() {
+    if (picked) return;
+    var has = function (v) { return grievances.some(function (g) { return inView(g, v); }); }, v = !has('new') && has('esc') ? 'esc' : 'new';
+    if (v !== view) { view = v; page = 1; }
   }
   function grvTs(v) { if (!v) return null; var t = Date.parse(String(v).replace(' ', 'T') + 'Z'); return isNaN(t) ? null : t; }   // Desk times are UTC
   // Where it stands: we owe a reply / closed without any reply = needs us
@@ -1812,7 +1819,7 @@ body.cc-fit #grv-panel .case-table td { padding-top: 9px; padding-bottom: 9px; v
   });
 
   // Cards, search, pages
-  document.querySelectorAll('.ap-card').forEach(function (c) { c.addEventListener('click', function () { view = c.dataset.v; page = 1; document.getElementById('gr-q').value = ''; renderGrievances(); }); });
+  document.querySelectorAll('.ap-card').forEach(function (c) { c.addEventListener('click', function () { picked = true; view = c.dataset.v; page = 1; document.getElementById('gr-q').value = ''; renderGrievances(); }); });
   document.getElementById('gr-q').addEventListener('input', function () { page = 1; renderGrievances(); });
   document.getElementById('pager-prev').addEventListener('click', function () { page--; renderGrievances(); });
   document.getElementById('pager-next').addEventListener('click', function () { page++; renderGrievances(); });
