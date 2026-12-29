@@ -1055,6 +1055,7 @@ body .req-head .req-chips { flex: 1; min-width: 0; display: flex; flex-wrap: now
 .grv-due.late { background: var(--bad-soft); color: var(--red); }
 .grv-due.ok { background: var(--ok-soft); color: var(--green); }
 #grv-panel .badge.grv-esc, #grv-modal .badge.grv-esc { background: #C62F12; color: #fff; }
+#grv-link-box[hidden] { display: none; }
 .grv-req { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 10px; margin-top: 10px; align-items: end; }
 .grv-req label { display: grid; gap: 4px; font-size: 12px; color: var(--text2); min-width: 0; }
 .grv-req .sb-input { width: 100%; min-width: 0; }
@@ -1561,6 +1562,7 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
       <div class="req-chips"><span class="muted" id="grv-note">Every grievance is tied to a request and closes with it. ESCALATION = the customer wrote after the request was closed.</span></div>
     </div>
     <div class="grv-due late" id="grv-stop" role="alert" style="margin:0 0 10px" hidden></div>
+    <div class="cm-acts" id="grv-link-box" style="margin:0 0 10px" hidden><button type="button" class="case-act primary" id="grv-mailbox">Connect grievance@ mailbox</button><span class="muted" id="grv-link-err">Opens the Google sign-in. Choose support@bullet.co.in and allow both permissions.</span></div>
     <div class="table-wrap">
       <div class="grp grv-grp" id="grv-grp-g" style="--gc:var(--red)"><i></i><span class="grp-l">Grievances</span><span class="grp-n" id="grv-n-g">0</span><span class="grp-h">Mail to grievance@ &mdash; reply within 48 hours</span></div>
       <table class="case-table grouped">
@@ -8757,6 +8759,8 @@ window.TMSku = (function () {
     var stop = document.getElementById('grv-stop');
     stop.hidden = !grvWatch.stopped;
     stop.textContent = grvWatch.stopped ? 'New mails are not being read' + (grvWatch.ok_at ? ' since ' + fmtWhen(grvWatch.ok_at) : '') + '. Please check the support@bullet.co.in mailbox directly and tell the admin.' : '';
+    // One Google sign-in by an admin starts (or restarts) the mailbox
+    document.getElementById('grv-link-box').hidden = !!grvErr || !((window.TM_getSession() || {}).role === 'admin') || (grvWatch.on && !grvWatch.stopped);
     if (grvErr) { body.innerHTML = '<tr><td colspan="6" class="muted">' + esc(grvErr) + '</td></tr>'; return; }
     if (!grievances.length) { body.innerHTML = '<tr><td colspan="6" class="muted">No grievance mails yet.</td></tr>'; return; }
     // need us first, then still open, closed last (quieter); newest first inside each
@@ -8920,6 +8924,15 @@ window.TMSku = (function () {
     });
   }
   document.getElementById('grv-close').addEventListener('click', closeGrievance);
+  document.getElementById('grv-mailbox').addEventListener('click', async function () {
+    var btn = this, note = document.getElementById('grv-link-err');
+    btn.disabled = true;
+    try {
+      var r = await post('ccGrievanceMailbox', {});
+      if (!r || !r.ok || !/^https:\/\/accounts\.google\.com\//.test(r.url || '')) throw new Error((r && r.error) || 'Could not start. Please try again.');
+      window.location.href = r.url;
+    } catch (e) { btn.disabled = false; note.textContent = e.message; }
+  });
 
   var queries = [], qryFilter = 'open', qryPage = 1, openQryId = null, qryDraft = {}, qryLoadErr = '';
   var QRY_STATUS = { open: ['Open', 'b-amber'], replied: ['Replied', 'b-green'], closed: ['Closed', 'b-gray'] };

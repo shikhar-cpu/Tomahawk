@@ -2261,7 +2261,7 @@ const ACTION_TIERS = {
   ccNotesList: 'viewer_read', ccNoteAdd: 'manager_up',
   ccShareAdd: 'manager_up', ccWaSharesList: 'viewer_read', ccClaimAddsList: 'viewer_read',
   ccGrievanceSync: 'manager_up', ccGrievanceList: 'viewer_read',
-  ccGrievanceMails: 'viewer_read', ccGrievanceFile: 'viewer_read', ccGrievanceReply: 'manager_up', ccGrievanceClose: 'manager_up', ccGrievanceReopen: 'manager_up', ccGrievanceConnect: 'manager_up', ccGrievanceMakeRequest: 'manager_up', // grievance@ read directly (29-Dec-2026)
+  ccGrievanceMails: 'viewer_read', ccGrievanceFile: 'viewer_read', ccGrievanceReply: 'manager_up', ccGrievanceClose: 'manager_up', ccGrievanceReopen: 'manager_up', ccGrievanceConnect: 'manager_up', ccGrievanceMakeRequest: 'manager_up', ccGrievanceMailbox: 'admin_only', // grievance@ read directly (29-Dec-2026)
   perfLoad: 'viewer_read', perfOpen: 'viewer_read', perfWorkAdd: 'viewer_read', perfWorkDecide: 'viewer_read', perfSettingSave: 'admin_only', perfZohoSync: 'manager_up', // Customer Care Performance — each person sees only their own work, admins see all
   ccCaseAddSilent: 'manager_up', // Care adds an emailed case (SR/DRN/QRY) without messaging the customer (23-Dec-2026)
   ccClaimShare: 'viewer_read',   // factory share page data, no customer fields (23-Dec-2026)   // Grievance officer mails on the portal (23-Dec-2026)   // WhatsApp-to-team + Add to factory claims (23-Dec-2026)
@@ -2347,7 +2347,7 @@ const ALWAYS_GATED = new Set(['fbrLoad', 'fbrGet', 'fbrArrive', 'fbrReceive', 'f
   'shopShipList', 'shopShipRefresh', 'shopShipReceived', 'amzClaimList', 'amzClaimSet',
   'dsProducts', 'dsList', 'dsCreate', 'dsCancel', 'dsHandover',
   'qryList', 'qryFiles', 'qryReply', 'qryClose', 'qryReopen',
-  'ccShareAdd', 'ccWaSharesList', 'ccClaimAddsList', 'ccGrievanceSync', 'ccGrievanceList', 'ccGrievanceMails', 'ccGrievanceFile', 'ccGrievanceReply', 'ccGrievanceClose', 'ccGrievanceReopen', 'ccGrievanceConnect', 'ccGrievanceMakeRequest', 'ccClaimShare', 'ccCaseAddSilent',
+  'ccShareAdd', 'ccWaSharesList', 'ccClaimAddsList', 'ccGrievanceSync', 'ccGrievanceList', 'ccGrievanceMails', 'ccGrievanceFile', 'ccGrievanceReply', 'ccGrievanceClose', 'ccGrievanceReopen', 'ccGrievanceConnect', 'ccGrievanceMakeRequest', 'ccGrievanceMailbox', 'ccClaimShare', 'ccCaseAddSilent',
   'perfLoad', 'perfOpen', 'perfWorkAdd', 'perfWorkDecide', 'perfSettingSave', 'perfZohoSync',
   'ccScanParcel', 'ccScanArrive', 'ccScanToday', 'ccScanRead']);  // 23-Dec-2026: Care actions need a login
 
@@ -3490,6 +3490,7 @@ const portalWorker = {
 
     const url = new URL(request.url);
     const action = url.searchParams.get('action');
+    if (request.method === 'GET' && url.pathname === GRV_BACK_PATH) return grvConnectBack(env, url, ctx);   // Google brings the admin back here after the grievance@ sign-in
 
     let body = null;
     if (request.method === 'POST') {
@@ -4624,7 +4625,7 @@ const portalWorker = {
         await ensureCcGrievances(env.DB);
         if (request.method === 'POST' && act === 'ccGrievanceSync') {
           let rows = Array.isArray(body && body.rows) ? body.rows.slice(0, 100) : [];
-          if (env.GMAIL_GRIEVANCE_REFRESH_TOKEN) {   // mails now come straight from grievance@ (29-Dec-2026): Desk only updates tickets already here
+          if (await grvKey(env)) {   // mails now come straight from grievance@ (29-Dec-2026): Desk only updates tickets already here
             const have = new Set((((await env.DB.prepare('SELECT ticket_no FROM cc_grievances WHERE thread_id IS NULL').all()) || {}).results || []).map(x => String(x.ticket_no)));
             rows = rows.filter(x => x && have.has(String(x.ticket_no)));
           }
@@ -4652,6 +4653,7 @@ const portalWorker = {
           return json({ ok: true, rows: rows, watch: await grvWatchState(env) });
         }
       }
+      if (request.method === 'POST' && act === 'ccGrievanceMailbox') return json(await grvConnectStart(env, url.origin));
       // Mails of grievance@ read and answered here (29-Dec-2026) — see GRIEVANCE MAILBOX below
       if ((request.method === 'GET' && ['ccGrievanceMails', 'ccGrievanceFile'].includes(action)) || (request.method === 'POST' && ['ccGrievanceReply', 'ccGrievanceClose', 'ccGrievanceReopen', 'ccGrievanceConnect', 'ccGrievanceMakeRequest'].includes(act))) {
         const user = authResult.user || (await resolveSession(request, env.DB));
@@ -12012,16 +12014,76 @@ const ensureCcGrievances = onceEnsure('ensureCcGrievances', async function (DB) 
 
 // ══ GRIEVANCE MAILBOX (29-Dec-2026, Naimuddin: "dont use zoho directly get the mail from grievance@") ══
 // grievance@tomahawk.tools is an alias of the mailbox support@bullet.co.in (Naimuddin, 29-Dec-2026).
-// Read and answered with the Gmail API and that mailbox's key (Worker secret
-// GMAIL_GRIEVANCE_REFRESH_TOKEN, scopes gmail.readonly + gmail.send). No label, filter, forward or
+// Read and answered with the Gmail API and that mailbox's key (see grvKey, scopes
+// gmail.readonly + gmail.send). No label, filter, forward or
 // script is used. The key must belong to support@bullet.co.in (checked on every run), and only mails
 // addressed to grievance@ are asked for and saved: the other support@ mails never come here.
-// Without the secret everything here is off and the Desk sync keeps filling the tile as before.
+// Without the key everything here is off and the Desk sync keeps filling the tile as before.
 const GRV_ADDRESS = 'grievance@tomahawk.tools', GRV_ACCOUNT = 'support@bullet.co.in';
 const GRV_MAX_PER_RUN = 25;
 async function grvToken(env) {
-  if (!env.GMAIL_GRIEVANCE_REFRESH_TOKEN) throw new Error('The grievance@ mailbox is not connected yet.');
-  return getGmailAccessToken({ GMAIL_CLIENT_ID: env.GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET: env.GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN: env.GMAIL_GRIEVANCE_REFRESH_TOKEN });
+  const key = await grvKey(env);
+  if (!key) throw new Error('The grievance@ mailbox is not connected yet.');
+  return getGmailAccessToken({ GMAIL_CLIENT_ID: env.GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET: env.GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN: key });
+}
+// The key comes from one Google sign-in (Dashboard > Grievances > Connect, admin only). It is kept in D1
+// table cc_grv_key, locked (AES-GCM) with the Worker secret GMAIL_CLIENT_SECRET, never shown or logged.
+// If that secret changes, sign in once more.
+const GRV_BACK_PATH = '/grievance-connect', GRV_SCOPES = ['https://www.googleapis.com/auth/gmail.readonly', 'https://www.googleapis.com/auth/gmail.send'];
+const ensureGrvKey = onceEnsure('ensureGrvKey', async function (DB) {
+  await DB.prepare('CREATE TABLE IF NOT EXISTS cc_grv_key (id INTEGER PRIMARY KEY CHECK (id = 1), key_enc TEXT, saved_at TEXT, state_hash TEXT, state_until TEXT)').run();
+  await DB.prepare('INSERT OR IGNORE INTO cc_grv_key (id) VALUES (1)').run();
+});
+const grvB64 = u8 => btoa(String.fromCharCode(...u8)), grvUnB64 = t => Uint8Array.from(atob(t), c => c.charCodeAt(0));
+async function grvLock(env) {
+  if (!env.GMAIL_CLIENT_SECRET) throw new Error('GMAIL_CLIENT_SECRET is missing');
+  const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('grievance-mailbox-key:' + env.GMAIL_CLIENT_SECRET));
+  return crypto.subtle.importKey('raw', h, 'AES-GCM', false, ['encrypt', 'decrypt']);
+}
+async function grvKey(env) {
+  if (env.GMAIL_GRIEVANCE_REFRESH_TOKEN) return env.GMAIL_GRIEVANCE_REFRESH_TOKEN;
+  await ensureGrvKey(env.DB);
+  const row = await env.DB.prepare('SELECT key_enc FROM cc_grv_key WHERE id = 1').first();
+  if (!row || !row.key_enc) return '';
+  const [iv, data] = row.key_enc.split('.').map(grvUnB64);
+  try { return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, await grvLock(env), data)); }
+  catch (e) { console.error('grievance key cannot be opened, connect the mailbox again'); return ''; }
+}
+async function grvStateHash(v) { return grvB64(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v)))); }
+// Admin pressed Connect: a Google sign-in link that works once, for 15 minutes
+async function grvConnectStart(env, origin) {
+  if (!env.GMAIL_CLIENT_ID || !env.GMAIL_CLIENT_SECRET) return { ok: false, error: 'The Google app keys are missing in Cloudflare.' };
+  await ensureGrvKey(env.DB);
+  const state = [...crypto.getRandomValues(new Uint8Array(32))].map(x => x.toString(16).padStart(2, '0')).join('');
+  await env.DB.prepare("UPDATE cc_grv_key SET state_hash = ?, state_until = datetime('now', '+15 minutes') WHERE id = 1").bind(await grvStateHash(state)).run();
+  return { ok: true, url: 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({ client_id: env.GMAIL_CLIENT_ID, redirect_uri: origin + GRV_BACK_PATH, response_type: 'code',
+    scope: GRV_SCOPES.join(' '), access_type: 'offline', prompt: 'consent', login_hint: GRV_ACCOUNT, state }) };
+}
+async function grvConnectBack(env, url, ctx) {
+  const page = (good, title, text) => new Response('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + title + '</title>' +
+    '<body style="font:17px/1.5 system-ui,sans-serif;padding:clamp(20px,6vw,60px);margin:0"><h1 style="color:' + (good ? '#157347' : '#C62F12') + ';font-size:26px">' + title + '</h1><p>' + String(text).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';') + '</p>' +
+    '<p><a href="https://team.tomahawk.tools/Tomahawk/Customer-Care/Dashboard/">Back to the Dashboard</a></p></body>', { status: good ? 200 : 400, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
+  try {
+    await ensureGrvKey(env.DB);
+    const q = url.searchParams;
+    const mine = await env.DB.prepare("UPDATE cc_grv_key SET state_hash = NULL, state_until = NULL WHERE id = 1 AND state_hash = ? AND state_until > datetime('now') RETURNING id").bind(await grvStateHash(q.get('state') || '')).first();
+    if (!mine) return page(false, 'Not connected', 'This link is old or already used. Press Connect in the Dashboard again.');
+    if (!q.get('code')) return page(false, 'Not connected', 'Google did not give the permission. Press Connect in the Dashboard again and choose Allow.');
+    const res = await fetch(GMAIL_TOKEN_URL, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_id: env.GMAIL_CLIENT_ID, client_secret: env.GMAIL_CLIENT_SECRET, code: q.get('code'), redirect_uri: url.origin + GRV_BACK_PATH, grant_type: 'authorization_code' }) });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok || !d.access_token || !d.refresh_token) return page(false, 'Not connected', 'Google refused the sign-in' + (d.error ? ' (' + String(d.error).slice(0, 60) + ')' : '') + '. Press Connect in the Dashboard again.');
+    const has = String(d.scope || '').split(' ');
+    if (GRV_SCOPES.some(x => !has.includes(x))) return page(false, 'Not connected', 'Both permissions are needed: read mails and send mails. Press Connect again and tick both boxes.');
+    try { await grvCheckAccount(d.access_token); } catch (e) { return page(false, 'Not connected', 'You must sign in with ' + GRV_ACCOUNT + '. ' + e.message); }
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const enc = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await grvLock(env), new TextEncoder().encode(d.refresh_token)));
+    await env.DB.prepare("UPDATE cc_grv_key SET key_enc = ?, saved_at = datetime('now') WHERE id = 1").bind(grvB64(iv) + '.' + grvB64(enc)).run();
+    let send = '';
+    try { await grvCheckSender(d.access_token); } catch (e) { send = ' One thing is left: ' + e.message; }
+    if (ctx) ctx.waitUntil(grvCron(env).catch(e => console.error('grievance first read:', e.message)));
+    return page(true, 'Mailbox connected', 'New mails to ' + GRV_ADDRESS + ' now come into the Dashboard every 10 minutes. Mails from before this moment are not read.' + send);
+  } catch (e) { console.error('grievance connect:', e.message); return page(false, 'Not connected', 'Something went wrong. Press Connect in the Dashboard again.'); }
 }
 async function grvGet(token, path) {
   const r = await fetch(GMAIL_API_BASE + path, { headers: { Authorization: 'Bearer ' + token } });
@@ -12112,7 +12174,7 @@ async function grvSaveMail(env, msg) {
 
 // Every 10 minutes (cron). Spam is left out; mails somebody moved to Trash are still read.
 async function grvSync(env) {
-  if (!env.GMAIL_GRIEVANCE_REFRESH_TOKEN) return { off: true };
+  if (!(await grvKey(env))) return { off: true };
   await ensureCcGrievances(env.DB);
   await ensureWaAlertTables(env.DB);   // sa_settings
   const token = await grvToken(env);
@@ -12143,7 +12205,7 @@ async function grvSync(env) {
   return { ...n, left, ...(await grvSweep(env, token)) };
 }
 async function grvCron(env) {
-  if (!env.GMAIL_GRIEVANCE_REFRESH_TOKEN) return;
+  if (!(await grvKey(env))) return;
   const name = 'Grievance mailbox (grievance@, every 10 min)';
   try {
     const r = await grvSync(env);
@@ -12154,7 +12216,7 @@ async function grvCron(env) {
   }
 }
 async function grvWatchState(env) {
-  if (!env.GMAIL_GRIEVANCE_REFRESH_TOKEN) return { on: false };
+  if (!(await grvKey(env))) return { on: false };
   await ensureWaAlertTables(env.DB);
   const okAt = await saGetSetting(env.DB, 'grv_ok_at'), start = Number(await saGetSetting(env.DB, 'grv_start')) || 0, err = await saGetSetting(env.DB, 'grv_err');
   const last = Date.parse(okAt || '') || start * 1000;
