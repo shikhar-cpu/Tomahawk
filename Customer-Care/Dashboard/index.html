@@ -779,6 +779,11 @@ html:not([data-theme="light"]) .age-amber { color: var(--accent); }
 #grv-panel .panel-title { color: var(--red); }
 #grv-panel .req-head .req-chips .req-card { flex: 0 1 190px; }
 @media (max-width: 700px) { body #grv-panel .req-head .req-chips .req-card { flex: 1 1 0; min-width: 0; } }
+/* Title, search and page buttons fit on a phone and tablet */
+@media (max-width: 1100px) { .page > .page-head { flex-wrap: wrap; } .page > .page-head > div:first-child { flex: 1 1 100%; } .page > .page-head .gs { flex: 1 1 100%; max-width: none; margin: 0; } .page > .page-head > .case-act { flex: 1 1 calc(25% - 12px); min-height: 44px; display: inline-flex; align-items: center; justify-content: center; } }
+@media (max-width: 700px) { .page > .page-head > .case-act { flex-basis: calc(50% - 12px); padding-left: 8px; padding-right: 8px; } }
+#grv-top-n { display: inline-block; margin-left: 7px; padding: 1px 8px; border-radius: 999px; background: #C62F12; color: #fff; font-size: 12px; line-height: 1.5; }
+#grv-top-n[hidden] { display: none; }
 #grv-panel .req-card.red b { color: var(--red); }
 @media (max-width: 1100px) { #grv-panel .req-head .req-chips { flex: 1 1 100%; } }
 .case-table tr.urg td { background: var(--bad-soft); }
@@ -1522,6 +1527,7 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
     <a class="case-act" href="../Analysis/" style="text-decoration:none;white-space:nowrap">&#128202; Analysis</a>
     <a class="case-act" href="../Performance/" style="text-decoration:none;white-space:nowrap">&#9201; Performance</a>
     <a class="case-act" href="../Approvals/" style="text-decoration:none;white-space:nowrap">&#9989; Approvals</a>
+    <button type="button" class="case-act" id="grv-top" style="white-space:nowrap">&#128227; Grievances<b id="grv-top-n" hidden></b></button>
   </div>
 
   <!-- Stage tiles — click one to filter the list -->
@@ -3427,6 +3433,9 @@ window.TMSku = (function () {
 
   function renderTiles() {
     var el = document.getElementById('tiles');
+    // Grievances button beside Approvals: how many wait for us
+    var gn = grievances.filter(grvNeedsUs).length, gb = document.getElementById('grv-top-n');
+    gb.textContent = gn; gb.hidden = !gn;
     el.innerHTML = TILES.map(function (t) {
       var n = t.key === 'requests' ? reqToReview().length : t.key === 'queries' ? queries.filter(qryOpen).length : t.key === 'grievance' ? grievances.filter(grvNeedsUs).length : cases.filter(t.test).length;
       var split = '';
@@ -8939,6 +8948,10 @@ window.TMSku = (function () {
     });
   }
   document.getElementById('grv-close').addEventListener('click', closeGrievance);
+  document.getElementById('grv-top').addEventListener('click', function () {
+    tileFilter = 'grievance'; page = 1; renderTiles(); showView('grievance'); renderGrievances();
+    document.getElementById('grv-panel').scrollIntoView({ block: 'nearest' });
+  });
   document.getElementById('grv-mailbox').addEventListener('click', async function () {
     var btn = this, note = document.getElementById('grv-link-err');
     btn.disabled = true;
