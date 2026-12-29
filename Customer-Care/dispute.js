@@ -42,6 +42,9 @@ window.TMDispute = (function () {
     var on = list.filter(function (x) { return x.status !== 'not_needed' && want.indexOf(x.awb) !== -1; });
     return on.filter(function (x) { return x.status === 'to_file'; })[0] || on[0];
   }
+  // Still open (to file, or filed and no answer yet) = the case waits: no Received, no Good / Bad, no next step (Naimuddin, 29-Dec-2026)
+  function held(awbs) { var x = of(awbs); return x && (x.status === 'to_file' || x.status === 'filed') ? x : undefined; }
+  function holdText(x) { return x.status === 'to_file' ? 'Raise dispute' : 'Waiting for ' + (x.courier || 'the courier') + '\u2019s answer'; }
   function label(x) { return x.status !== 'to_file' ? 'Dispute: ' + STATUS[x.status] : may() ? 'Raise dispute' : 'See problem'; }
   function tag(x) {
     return '<button type="button" class="dsp-tag' + (x.status === 'to_file' ? '' : ' done') + '" data-dispute="' + esc(x.awb) + '" title="See what the scanner entered">Problem: ' + esc(x.kind) + (x.status === 'to_file' ? '' : ' · ' + STATUS[x.status]) + '</button>';
@@ -81,6 +84,7 @@ window.TMDispute = (function () {
         (c.url ? '<a class="on" target="_blank" rel="noopener" href="' + (c.back && x.source === 'Customer Care' && x.type === 'Customer return' ? c.back + encodeURIComponent(x.awb) : c.url) + '">Open ' + esc(x.courier) + '</a>' : '') + '</div><p class="dsp-m">' + esc(c.where || 'Send the text and photos to ' + (x.courier || 'the courier') + '.') + '</p>' + (c.proof ? '<ul class="dsp-m" style="padding-left:18px">' + c.proof.map(function (p) { return '<li>' + esc(p) + '</li>'; }).join('') + '</ul>' : '') +
         '<h4>Complaint number</h4>' + (may() ? '<div class="dsp-a"><input id="dsp-no" maxlength="60" aria-label="Complaint number" placeholder="Paste it here after filing" value="' + esc(x.complaint_no || '') + '"><button type="button" id="dsp-save">Save</button></div>' : '<div>' + esc(x.complaint_no || 'Not filed yet') + '</div>') +
         '<h4>Status</h4><div class="dsp-a">' + (may() ? Object.keys(STATUS).map(function (k) { return '<button type="button" data-st="' + k + '" aria-pressed="' + (x.status === k) + '"' + (x.status === k ? ' class="on"' : '') + '>' + STATUS[k] + '</button>'; }).join('') : esc(STATUS[x.status])) + '</div>' +
+        '<p class="dsp-m">The case waits until the courier has answered: Accepted, Rejected or Not needed.</p>' +
         '<p class="dsp-m" id="dsp-msg" role="status">' + (x.status_by ? 'Last change by ' + esc(x.status_by) + ', ' + esc(when(x.status_at)) : '') + '</p></div></div></div>';
     el('dsp-text').value = auto = text(x); due(x);
     el('dsp-x').onclick = close;
@@ -172,5 +176,5 @@ window.TMDispute = (function () {
   }
   // The tag's own style is needed before the screen is opened the first time
   var t = document.createElement('style'); t.textContent = CSS.slice(0, CSS.indexOf('#dsp{')); document.head.appendChild(t);
-  return { load: load, of: of, open: open, label: label, tag: tag, STATUS: STATUS, isOpen: function () { return !!box && !box.hidden; } };
+  return { load: load, of: of, held: held, holdText: holdText, open: open, label: label, tag: tag, STATUS: STATUS, isOpen: function () { return !!box && !box.hidden; } };
 })();

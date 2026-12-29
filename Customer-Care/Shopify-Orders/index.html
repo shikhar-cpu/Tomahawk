@@ -1259,7 +1259,7 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
   </div>
 </div>
 
-<script src="../dispute.js?v=4"></script>
+<script src="../dispute.js?v=5"></script>
 <script>
 (function () {
   // ══════════════════════════════════════════════════════════════════
@@ -1384,8 +1384,8 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
         var act = '';
         if (showRto && canEdit()) act = '<td>' + (r.received_at ? '<button class="so-act" data-undo="' + esc(r.awb) + '">Undo</button>'
           : '<button class="so-act' + (rtoBack(r) ? ' primary' : '') + '" data-recv="' + esc(r.awb) + '">Received</button>') + '</td>';
-        var dx = act && TMDispute.of([r.awb]);
-        if (dx && dx.status === 'to_file') act = act.replace('<td>', '<td><button class="so-act so-dis" data-dispute="' + esc(dx.awb) + '">Raise dispute</button> ');
+        var dx = act && TMDispute.held([r.awb]);   // open dispute: no Received until the courier has answered
+        if (dx) act = '<td><button class="so-act' + (dx.status === 'to_file' ? ' so-dis' : '') + '" data-dispute="' + esc(dx.awb) + '">' + (dx.status === 'to_file' ? 'Raise dispute' : 'Update dispute') + '</button></td>';
         return '<tr class="' + (showRto && rtoBack(r) && !r.received_at ? 'hl' : r.received_at ? 'done' : '') + '">' +
           '<td><a class="so-link" target="_blank" rel="noopener" href="https://admin.shopify.com/store/tomahawk-tools/orders/' + esc(r.order_id) + '"><b>' + esc(r.order_name || r.order_id) + '</b></a></td>' +
           '<td>' + (r.cust_name ? esc(r.cust_name) : '<span class="so-muted">—</span>') + (r.city || r.phone ? '<div class="so-muted">' + esc([r.city, r.phone].filter(Boolean).join(' · ')) + '</div>' : '') + '</td>' +

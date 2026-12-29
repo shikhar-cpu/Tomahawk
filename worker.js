@@ -5098,6 +5098,8 @@ const portalWorker = {
         await ensureShopShipTable(env.DB);
         const awb = String((body || {}).awb || '').trim();
         if (!awb) return json({ ok: false, error: 'awb required' }, 400);
+        const hold = (body || {}).undo ? '' : await disputeHold(env.DB, awb);
+        if (hold) return json({ ok: false, error: hold }, 409);
         const r = (body || {}).undo
           ? await env.DB.prepare('UPDATE shopify_shipments SET received_at = NULL, received_by = NULL WHERE awb = ?').bind(awb).run()
           : await env.DB.prepare('UPDATE shopify_shipments SET received_at = COALESCE(received_at, ?), received_by = COALESCE(received_by, ?) WHERE awb = ?')
@@ -8273,6 +8275,8 @@ const portalWorker = {
           const rcvUser = (await resolveSession(request, env.DB)) || {};
           if (rcvUser.role !== 'admin' && !CC_RECEIVE_USERS.includes(String(rcvUser.username || '').toLowerCase()))
             return json({ ok: false, error: 'Only Admin or Faique can mark a parcel Received' }, 403);
+          const hold = await disputeHold(env.DB, ((await env.DB.prepare("SELECT waybill FROM delhivery_orders WHERE order_id = ? AND delhivery_ok = 1 AND COALESCE(direction, 'forward') = ?").bind(oid, body.rto ? 'forward' : 'reverse').first()) || {}).waybill);
+          if (hold) return json({ ok: false, error: hold }, 409);
           // Check the inward SKU first (16-Dec-2026), so a wrong SKU never leaves a parcel Received without its inward.
           if (!body.rto && body.inward) {
             const jr = await env.DB.prepare("SELECT job_type FROM delhivery_orders WHERE order_id = ? AND direction = 'reverse' AND delhivery_ok = 1").bind(oid).first();
@@ -10262,6 +10266,13 @@ async function problemClaim(env, x) {
     } catch (e) { console.warn('problemClaim', model, e.message); }
   }
   return { error: 'The AI could not write it.' };
+}
+// A dispute with the courier is open (to file, or filed without an answer) = the case waits: no Received, no Good / Bad, whatever
+// page asks (Naimuddin, 29-Dec-2026). Accepted, rejected or not needed opens it again. → the message, or ''
+async function disputeHold(DB, awb) {
+  await ensureCourierComplaints(DB);
+  const x = awb && await DB.prepare("SELECT status FROM courier_complaints WHERE awb = ? AND status IN ('to_file', 'filed')").bind(String(awb).toUpperCase().replace(/[^A-Z0-9]/g, '')).first();
+  return !x ? '' : 'A problem was reported with this parcel. ' + (x.status === 'to_file' ? 'Raise the dispute with the courier first.' : 'The dispute is filed: wait for the courier\'s answer and save it first.');
 }
 async function complaintKinds(DB) {   // { awb: kind } of the last 60 days, for the Scan Returns list
   await ensureCourierComplaints(DB);
@@ -20131,8 +20142,10 @@ function ccInwardCaseType(jobType) {
 async function ccInwardUpsert(DB, orderId, inp, who, env) {
   const oid = String(orderId || '').trim();
   if (!oid) return { ok: false, error: 'order_id required' };
-  const rv = await DB.prepare("SELECT order_id, claim_id, job_type, received_at FROM delhivery_orders WHERE order_id = ? AND direction = 'reverse' AND delhivery_ok = 1").bind(oid).first();
+  const rv = await DB.prepare("SELECT order_id, claim_id, job_type, received_at, waybill FROM delhivery_orders WHERE order_id = ? AND direction = 'reverse' AND delhivery_ok = 1").bind(oid).first();
   if (!rv) return { ok: false, error: 'No reverse pickup with that Order ID', status: 404 };
+  const hold = await disputeHold(DB, rv.waybill);
+  if (hold) return { ok: false, error: hold, status: 409 };
   if (!rv.received_at) return { ok: false, error: 'Mark the parcel Received first', status: 409 };
   const jt = String(rv.job_type || '').toLowerCase();
   if (jt === 'foc' || /^FOC-/i.test(oid)) return { ok: true, skipped: 'FOC — no inward needed' };
