@@ -4647,7 +4647,8 @@ const portalWorker = {
           return json({ ok: true, saved: stmts.length });
         }
         if (request.method === 'GET') {
-          const rows = ((await env.DB.prepare('SELECT * FROM cc_grievances ORDER BY received_at DESC LIMIT 300').all()) || {}).results || [];
+          // The old Desk tickets are off the list (Naimuddin, 29-Dec-2026); one comes back if reopened or the customer writes again
+          const rows = ((await env.DB.prepare("SELECT * FROM cc_grievances WHERE NOT (thread_id IS NULL AND COALESCE(desk_status, '') = 'Closed' AND COALESCE(last_in_at, received_at, '') < '2026-12-29 06:00:00') ORDER BY received_at DESC LIMIT 300").all()) || {}).results || [];
           return json({ ok: true, rows: rows, watch: await grvWatchState(env) });
         }
       }
