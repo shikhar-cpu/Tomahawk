@@ -1402,7 +1402,7 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
     return M[action] || 'Saving…';
   }
   function showMsg() { msgEl.textContent = live.length ? live[live.length - 1].t : ''; }
-  var SKIP = /[?&]action=(ccVersion|validateSession|ccSkuList|perfOpen)\b/;
+  var SKIP = /[?&]action=(ccVersion|validateSession|ccSkuList|perfOpen|ccProblemList|ccProblemFiles|ccProblemUpdate)\b/;
   window.ccQuiet = function (fn) { quiet++; var p; try { p = fn(); } catch (e) { quiet--; throw e; }
     return Promise.resolve(p).finally(function () { quiet--; }); };
   function up() { if (++n === 1) timer = setTimeout(function () { el.classList.add('on'); }, 200); }
@@ -1692,7 +1692,7 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
 })();
 </script>
 
-<script src="../dispute.js?v=1"></script>
+<script src="../dispute.js?v=2"></script>
 <script>
 // ══════════════════════════════════════════════════════════════════
 // SHIPPING LABEL HELPERS — copied from Create-Pickup/index.html so the
@@ -3120,6 +3120,7 @@ window.TMSku = (function () {
       else if (e.followup) sub = 'Ticket raised ' + dayLabel(e.raisedMs) + ' · still not resolved';
       ico = ndIcon(e.code, muted ? 'grey' : 'red');
     }
+    else if (toDispute(c)) { h = 'Raise dispute'; ico = ndIcon('NDR', 'red'); }
     else if (c.st.attn === 'verify') {
       var si = scannedIn(c.reverse), dv = tsMs(si ? c.reverse.arrived_at : c.reverse.delivered_at || c.reverse.tracked_at); age = dv ? hrsSince(dv) : 0;
       h = si ? 'Mark Good or Bad' : 'Verify receipt'; sub = si ? 'Scanned in at our warehouse' : 'Delivered to our warehouse'; ico = ndIcon('verify', 'green');
@@ -3148,10 +3149,14 @@ window.TMSku = (function () {
       (ticketLine ? '<div class="sub">' + esc(ticketLine) + '</div>' : '') + '</div></div>';
   }
 
-  // Problem reported on Scan Returns and not filed yet → "Raise dispute" next to the normal action (Naimuddin, 29-Dec-2026)
+  // Problem reported on Scan Returns and not filed yet → "Raise dispute" in place of Verify, which comes back once the complaint is filed or not needed.
+  // A call or a courier ticket stays next to it. Mark Good / Bad stays in the popup (Naimuddin, 29-Dec-2026)
+  function toVerify(c) { return c.st.attn === 'verify' || c.st.label === 'Arrived'; }
+  function toDispute(c) { var x = cpOf(c); return !!x && x.status === 'to_file' && toVerify(c); }
   function actionCellHtml(c) {
     var x = cpOf(c), h = nextActHtml(c);
     if (!x || x.status !== 'to_file' || !canEditOrder()) return h;
+    if (/data-act="open"/.test(h)) h = '';
     return '<div class="act-2"><button class="row-btn rb-dis" data-act="dispute" data-awb="' + esc(x.awb) + '">Raise dispute</button>' + h + '</div>';
   }
   function nextActHtml(c) {
@@ -3159,7 +3164,7 @@ window.TMSku = (function () {
     if (c.call && (window.TM_ROLE === 'admin' || window.TM_ROLE === 'manager'))
       return '<button class="row-btn rb-amber" data-act="called" title="Mark that the customer has been called">Called &#10003;</button>';
     if (e && !e.raised) return '<button class="row-btn rb-red" data-act="esc">' + (e.followup ? 'Re-escalate' : 'Raise ticket') + '</button>';
-    if (c.st.attn === 'verify' || c.st.label === 'Arrived') return '<button class="row-btn rb-amber" data-act="open">Verify</button>';
+    if (toVerify(c)) return '<button class="row-btn rb-amber" data-act="open">Verify</button>';
     return '';
   }
 
@@ -3571,7 +3576,17 @@ window.TMSku = (function () {
   // ── Case popup: both legs + live tracking per leg ──
   // User 26 Dec 2026: popups on this page close only with the X, not by an outside click or Esc.
   var modal = document.getElementById('case-modal');
-  function closeCase() { modal.hidden = true; }
+  // The address always names the request on screen (?req=ID), nothing when no popup is open: a refresh or a copied
+  // link never opens an old one (29-Dec-2026)
+  function reqUrl(id) {
+    try {
+      var u = new URL(location.href);
+      if ((u.searchParams.get('req') || '') === (id || '')) return;
+      if (id) u.searchParams.set('req', id); else u.searchParams.delete('req');
+      history.replaceState(history.state, '', u);
+    } catch (e) { /* the address stays as it is */ }
+  }
+  function closeCase() { modal.hidden = true; reqUrl(''); }
   document.getElementById('case-close').addEventListener('click', closeCase);
   // J / K (SK 23 Dec 2026: "shorcut j and ke should take is between cases too"): with the popup open,
   // J = next and K = previous in the list behind it (same order as the screen, across pages).
@@ -6426,6 +6441,7 @@ window.TMSku = (function () {
       '</div>' +
       (acts ? '<div class="cm-acts one-acts" id="cm-main-acts">' + acts + '</div>' : '');
     modal.hidden = false;
+    reqUrl(r ? r.claim_id : c.claim);
     if (!redraw) box.scrollTop = 0;
     // A form opened by a button → bring it into view
     box.querySelectorAll('.one-task > div').forEach(function (el) {
@@ -8752,12 +8768,12 @@ window.TMSku = (function () {
     document.getElementById('qry-prev').disabled = qryPage <= 1;
     document.getElementById('qry-next').disabled = qryPage >= pages;
   }
-  function closeQuery() { document.getElementById('qry-modal').hidden = true; openQryId = null; }
+  function closeQuery() { document.getElementById('qry-modal').hidden = true; openQryId = null; reqUrl(''); }
   function openQuery(id) {
     var x = queries.filter(function (y) { return y.query_id === id; })[0];
     if (!x) return;
     if (openQryId !== id) perfOpened(id);
-    openQryId = id;
+    openQryId = id; reqUrl(id);
     var can = canEditOrder(), st = QRY_STATUS[x.status] || [x.status, 'b-gray'];
     function cell(k, v) { return '<div><div class="cm-k">' + k + '</div>' + esc(v || '\u2014') + '</div>'; }
     document.getElementById('qry-title').innerHTML = esc(x.query_id) + ' <span class="badge ' + st[1] + '">' + esc(st[0]) + '</span>';
@@ -8977,7 +8993,7 @@ window.TMSku = (function () {
         } else if (want && queries.some(function (x) { return x.query_id === want; })) {   // from the Grievances page
           tileFilter = 'queries'; renderTiles(); showView('queries'); renderQueries(); openQuery(want);
         } else if (want) {
-          var gs = document.getElementById('gs-q'); gs.value = want; gs.focus(); gs.dispatchEvent(new Event('input', { bubbles: true }));
+          var gs = document.getElementById('gs-q'); gs.value = want; gs.focus(); gs.dispatchEvent(new Event('input', { bubbles: true })); reqUrl('');
         }
       }
     } catch (e) {

@@ -62,11 +62,11 @@ window.TMDispute = (function () {
     }
     box.hidden = false; draw(); box.scrollTop = 0; el('dsp-x').focus();
   }
-  function draw(typed) {
-    var x = now, c = COURIER[x.courier] || {}, end = c.days && x.status === 'to_file' ? Date.parse(x.delivered_at) + c.days * 864e5 : 0, left = end - Date.now();
+  function draw() {
+    var x = now, c = COURIER[x.courier] || {};
     var row = function (k, v) { return '<dt>' + k + '</dt><dd>' + esc(v) + '</dd>'; };
     box.innerHTML = '<div class="dsp-c"><div class="dsp-h"><div><h3 id="dsp-t">Raise dispute with ' + esc(x.courier || 'the courier') + '</h3><p class="dsp-m"><b>' + esc(x.request) + '</b> · ' + esc([x.customer, x.product, x.awb].filter(Boolean).join(' · ')) + '</p></div><button type="button" class="dsp-x" id="dsp-x" aria-label="Close">&#10005;</button></div>' +
-      (end ? '<div class="dsp-due' + (left < 864e5 ? ' late' : '') + '">' + (left > 0 ? 'File before ' + esc(when(new Date(end).toISOString())) : 'Over 72 hours old: the courier may refuse') + '</div>' : '') +
+      '<div id="dsp-due" hidden></div>' +
       '<div class="dsp-g"><div><h4>Entered by the scanner</h4><dl class="dsp-l">' + row('Problem', x.kind) + row('Note', x.note || 'No note') + row('By', (x.reported_by || 'Not known') + ', ' + when(x.reported_at)) + row('Parcel', x.type || '') + '</dl>' +
         '<h4>Text for the courier</h4><textarea id="dsp-text" spellcheck="false" aria-label="Text for the courier"></textarea></div>' +
       '<div><h4>Photos</h4><div class="dsp-p" id="dsp-p">Loading photos…</div><div class="dsp-a" style="margin-top:10px"><button type="button" id="dsp-copy">Copy text</button><button type="button" id="dsp-dl" disabled>Download photos</button>' +
@@ -74,7 +74,7 @@ window.TMDispute = (function () {
         '<h4>Complaint number</h4>' + (may() ? '<div class="dsp-a"><input id="dsp-no" maxlength="60" aria-label="Complaint number" placeholder="Paste it here after filing" value="' + esc(x.complaint_no || '') + '"><button type="button" id="dsp-save">Save</button></div>' : '<div>' + esc(x.complaint_no || 'Not filed yet') + '</div>') +
         '<h4>Status</h4><div class="dsp-a">' + (may() ? Object.keys(STATUS).map(function (k) { return '<button type="button" data-st="' + k + '" aria-pressed="' + (x.status === k) + '"' + (x.status === k ? ' class="on"' : '') + '>' + STATUS[k] + '</button>'; }).join('') : esc(STATUS[x.status])) + '</div>' +
         '<p class="dsp-m" id="dsp-msg" role="status">' + (x.status_by ? 'Last change by ' + esc(x.status_by) + ', ' + esc(when(x.status_at)) : '') + '</p></div></div></div>';
-    el('dsp-text').value = typed || text(x);   // a text the person changed stays after Save
+    el('dsp-text').value = text(x); due(x);
     el('dsp-x').onclick = close;
     el('dsp-copy').onclick = function () { var b = this; navigator.clipboard.writeText(el('dsp-text').value).then(function () { b.textContent = 'Copied \u2713'; setTimeout(function () { b.textContent = 'Copy text'; }, 1500); }); };
     if (may()) {
@@ -83,15 +83,41 @@ window.TMDispute = (function () {
     }
     photos(x);
   }
-  async function save(body) {
-    var x = now, typed = el('dsp-text').value, bs = box.querySelectorAll('button:not(.dsp-x)');
-    bs.forEach(function (b) { b.disabled = true; }); el('dsp-msg').textContent = 'Saving…';
-    try {
-      var r = await post('ccProblemUpdate', Object.assign({ awb: x.awb }, body));
-      if (!r.ok) throw new Error(r.error || 'Try again.');
-      x.status = r.status; x.complaint_no = r.complaint_no; x.status_by = window.TM_USER || ''; x.status_at = new Date().toISOString();
-      if (now === x) draw(typed);
-    } catch (e) { if (now === x) { bs.forEach(function (b) { b.disabled = b.id === 'dsp-dl' && !files[x.awb]; }); el('dsp-msg').textContent = 'Not saved. ' + e.message; } }
+  // Saves in the background (Naimuddin, 29-Dec-2026): the screen stays usable, only the line under the status buttons
+  // speaks. One after the other, so two quick clicks arrive in order. Not saved = shown in red, typed text stays.
+  var queue = Promise.resolve(), waiting = 0;
+  function say(t, bad) { var m = el('dsp-msg'); if (!m) return; m.textContent = t; m.style.color = bad ? '#dc2626' : ''; m.style.fontWeight = bad ? '700' : ''; }
+  function mark(st) { box.querySelectorAll('[data-st]').forEach(function (b) { var on = b.dataset.st === st; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); }
+  function lost(x, why) {   // the screen is already closed: a red note that stays until it is pressed
+    var d = document.createElement('button'); d.type = 'button'; d.setAttribute('role', 'alert');
+    d.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:220;max-width:92vw;padding:12px 18px;border:0;border-radius:10px;background:#dc2626;color:#fff;font:inherit;font-weight:700;cursor:pointer';
+    d.textContent = 'Dispute for ' + x.request + ' was not saved. ' + why + ' \u2715'; d.onclick = function () { d.remove(); }; document.body.appendChild(d);
+  }
+  function save(body) {
+    var x = now, done = after;
+    if (body.status) mark(body.status);
+    waiting++; say('Saving\u2026');
+    queue = queue.then(async function () {
+      try {
+        var r = await post('ccProblemUpdate', Object.assign({ awb: x.awb }, body));
+        if (!r.ok) throw new Error(r.error || 'Try again.');
+        list.concat(x).forEach(function (y) { if (y.awb === x.awb) { y.status = r.status; y.complaint_no = r.complaint_no; y.status_by = window.TM_USER || ''; y.status_at = new Date().toISOString(); } });
+        waiting--;
+        if (now !== x) { if (done) try { done(); } catch (e) { console.warn('dispute', e); } return; }   // closed meanwhile: the page behind shows the new status
+        var no = el('dsp-no');
+        if (no.value === body.complaint_no) no.value = r.complaint_no || '';   // not when the person typed on
+        if (!waiting) { mark(x.status); due(x); say('Saved \u2713 ' + when(x.status_at)); }
+      } catch (e) {
+        waiting--;
+        var why = /fetch|network|json/i.test(e.message) ? 'Check the internet and try again.' : e.message;
+        if (now === x) { if (!waiting) mark(x.status); say('Not saved. ' + why, true); } else lost(x, why);
+      }
+    });
+  }
+  function due(x) {   // the "File before" line, gone once it is filed
+    var c = COURIER[x.courier] || {}, end = c.days && x.status === 'to_file' ? Date.parse(x.delivered_at) + c.days * 864e5 : 0, left = end - Date.now(), d = el('dsp-due');
+    d.hidden = !end; d.className = 'dsp-due' + (left < 864e5 ? ' late' : '');
+    d.textContent = left > 0 ? 'File before ' + when(new Date(end).toISOString()) : 'Over 72 hours old: the courier may refuse';
   }
   async function photos(x) {
     try {
