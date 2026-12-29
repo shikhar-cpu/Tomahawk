@@ -11896,10 +11896,14 @@ async function srAction(env, user, b) {
 // 'fix_choice' event; the request's status is not changed.
 const SR_FIX_WA = '918928949415';
 const SR_FIX_BCC = 'shikhar@bullet.co.in';
+// OFF until SK gives a named yes for this new customer mail (same idea as SR_CUSTOMER_EMAILS).
+// While off, the buttons answer "switched off" and nothing is sent or saved.
+const SR_FIX_MAIL_ON = false;
 async function srFixChoice(env, user, b) {
   await ensureServiceRequestCols(env.DB);
   const claimId = String(b.claim_id || '').trim();
   const mode = String(b.mode || '');
+  if (!SR_FIX_MAIL_ON) return { ok: false, error: 'The approval mail is switched off until Shikhar turns it on.' };
   if (!claimId || !['part', 'return'].includes(mode)) return { ok: false, error: 'claim_id and mode (part / return) are required' };
   const part = String(b.part || '').replace(/\s+/g, ' ').trim().slice(0, 60);
   const inside = mode === 'part' && b.inside === true;

@@ -4292,8 +4292,9 @@ window.TMSku = (function () {
         var res = await post('ccFixChoice', body);
         if (!res || !res.ok) throw new Error((res && res.error) || 'failed');
         if (res.warning) alert(res.warning);
-        await load(false); openRequest(r.claim_id);
-      } catch (e) { alert("Couldn't send: " + e.message); btn.disabled = false; btn.textContent = 'Send approval mail'; }
+      } catch (e) { alert("Couldn't send: " + e.message); btn.disabled = false; btn.textContent = 'Send approval mail'; return; }
+      btn.textContent = 'Sent \u2713';
+      try { await load(false); openRequest(r.claim_id); } catch (e) { alert('Mail sent. The page did not refresh, press Refresh.'); }
     });
     box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
@@ -6575,7 +6576,7 @@ window.TMSku = (function () {
       (r ? chip('Problem', '<span class="gl-t">' + (words ? '\u201c' + esc(words) + '\u201d' : '<span class="muted">(no message)</span>') + '</span>' +
         (words.length > 60 ? '<button type="button" class="gl-more" id="gl-more">more</button>' : ''), 'gl-prob') : '') +
       (r ? chip('Purchased', bought ? esc(fmtDay(bought)) + agoText(bought) : '') : '') +
-      (r && !isDRN(r) ? chip('Delivered', r.delivered_at ? esc(fmtDay(String(r.delivered_at).slice(0, 10))) + agoText(r.delivered_at) : '<span class="muted">not yet / checking</span>') : '') +
+      (r && !isDRN(r) ? chip('Delivered', '<span id="gl-delivered">' + (r.delivered_at ? esc(fmtDay(String(r.delivered_at).slice(0, 10))) + agoText(r.delivered_at) : delHtml[r.claim_id] || '<span class="muted">Checking\u2026</span>') + '</span>') : '') +
       (r && !isDRN(r) ? chip('Warranty', wtyPill(r, r.warranty_until)) : '') +
       '<div class="gl-c gl-next"><div><div class="cm-k">Next step</div><div><b>' + esc(stage) + '</b></div></div><span id="gl-go"></span></div>' +
       (r ? sameCustHtml(r) : '') +
@@ -6600,6 +6601,7 @@ window.TMSku = (function () {
   }
   function wtyPill(r, until) {   // green / red pill + "till <date>"
     var st = r && r.warranty_status, today = new Date().toISOString().slice(0, 10);
+    if (!st && !until) return '<span class="muted">not known yet</span>';
     var under = st ? st === 'Under warranty' : !!until && until >= today;
     var v = '<span class="rq-wty ' + (under ? 'ok' : 'out') + '">' + (under ? '&#10003; Under warranty' : '&#10007; Out of warranty') + '</span>';
     if (st && st !== 'Under warranty' && st !== 'Out of warranty') v = esc(st);
@@ -6744,7 +6746,7 @@ window.TMSku = (function () {
     if (isNV(r)) { if (document.getElementById('vf-box')) { wireVerify(r); invPrefill(r); } return; }
     // Delivered date (website orders): fetched once, then saved on the request
     if (!isDRN(r) && !r.delivered_at && !delHtml[r.claim_id]) {
-      var put = function (html) { delHtml[r.claim_id] = html; var el = document.getElementById('rq-delivered'); if (el && openReqId === r.claim_id) el.innerHTML = html; };
+      var put = function (html) { delHtml[r.claim_id] = html; ['rq-delivered', 'gl-delivered'].forEach(function (id) { var el = document.getElementById(id); if (el && openReqId === r.claim_id) el.innerHTML = html; }); };
       api('ccDeliveredDate&claim_id=' + encodeURIComponent(r.claim_id)).then(function (res) {
         if (res && res.ok && res.delivered_at) { r.delivered_at = res.delivered_at; put(esc(fmtDay(String(res.delivered_at).slice(0, 10))) + agoText(res.delivered_at)); }
         else if (res && res.ok && res.about)
@@ -6753,7 +6755,7 @@ window.TMSku = (function () {
           put('<span class="co-ok">&#10003; Delivered</span><div class="pay-hint">date not shared by ' + esc(r.platform || 'the marketplace') + '</div>');
         else put('<span class="muted" title="' + esc((res && (res.reason || res.error)) || '') + '">' +
           (res && res.status ? esc(String(res.status).replace(/_/g, ' ').toLowerCase()) : 'Not delivered yet') + '</span>');
-      }).catch(function () { var el = document.getElementById('rq-delivered'); if (el) el.textContent = '—'; });
+      }).catch(function () { ['rq-delivered', 'gl-delivered'].forEach(function (id) { var el = document.getElementById(id); if (el) el.textContent = '—'; }); });
     }
   }
 
@@ -7439,12 +7441,13 @@ window.TMSku = (function () {
     // High-priority repeats first (still open), then the usual order
     var hp = function (r) { return (r.repeat_kind === 'priority' || isDRN(r)) && ['closed', 'not_covered'].indexOf(r.status) === -1 ? 0 : 1; };
     rows = rows.map(function (r, i) { return [r, i]; }).sort(function (a, b) { return hp(a[0]) - hp(b[0]) || a[1] - b[1]; }).map(function (x) { return x[0]; });
-    // Same customer (30-Dec-2026): one main row per customer — the newest; the older ones fold under it
-    var shown = {};
+    // Same customer (30-Dec-2026): closed older requests fold under the customer's newer row on screen.
+    // Open ones are never hidden: they keep their own row with "grouped with <newest>".
+    var onScreen = {}; rows.forEach(function (r) { onScreen[r.claim_id] = 1; });
     rows = rows.filter(function (r) {
-      var g = reqGroup(r), lead = g.filter(function (o) { return rows.indexOf(o) !== -1; })[0] || r;
-      if (shown[lead.claim_id]) return false;
-      shown[lead.claim_id] = 1; return lead === r;
+      if (!isClosedReq(r)) return true;
+      var g = reqGroup(r);
+      return !g.slice(0, g.indexOf(r)).some(function (o) { return onScreen[o.claim_id]; });
     });
     navReqs = rows.map(function (r) { return r.claim_id; });   // J/K (SK 23 Dec)
     var total = rows.length, totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -7458,6 +7461,7 @@ window.TMSku = (function () {
       var st = reqBadge(r) || [r.status, 'b-gray'];
       var cs = reqCaseStatus(r), wf = waitingFor(r);
       var g = reqGroup(r), older = g.slice(g.indexOf(r) + 1), newer = g[0] !== r ? g[0] : null, back = cameBackAfter(r);
+      older = older.filter(function (o) { return !(onScreen[o.claim_id] && !isClosedReq(o)); });   // open ones already have their own row
       var openOld = older.filter(function (o) { return !isClosedReq(o); }).length;
       var sub = older.map(function (o) {
         return '<tr class="grp-sub" data-grp="' + esc(r.claim_id) + '" data-id="' + esc(o.claim_id) + '" hidden><td colspan="9">&#8627; <b class="mono">' + esc(o.claim_id) + '</b> · ' + esc(fmtDay(o.created_at)) +
