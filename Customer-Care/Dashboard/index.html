@@ -390,6 +390,17 @@ body.cc-fit .pager { padding: 6px 0 4px; margin-top: 0; }
 .b-blue { background: color-mix(in srgb, var(--text) 15%, transparent); color: var(--text); }
 .b-gray { background: var(--surface2); color: var(--text2); }
 .b-red { background: color-mix(in srgb, var(--red) 15%, transparent); color: var(--red); }
+.grp-chip { font-family: inherit; font-size: 11px; font-weight: 700; margin-top: 4px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface2); color: var(--text); cursor: pointer; }
+.grp-line { white-space: normal; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 3px; }
+.grp-line .grp-chip { margin-top: 0; white-space: nowrap; }
+.grp-line .rep-chip { margin-left: 0; }
+.grp-chip.has-open { border-color: var(--warn); color: var(--warn); }
+.grp-sub td { background: var(--surface2); font-size: 12.5px; padding-left: 28px !important; cursor: pointer; }
+.grp-of { color: var(--text2); font-size: 11.5px; margin-top: 2px; }
+.same-cust { flex: 1 1 100%; }
+.same-cust table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.same-cust td { padding: 4px 8px 4px 0; border-top: 1px solid var(--border); vertical-align: top; }
+.same-cust tr:first-child td { border-top: 0; }
 .rep-chip { font-family: inherit; font-size: 10px; padding: 2px 7px; margin-left: 4px; vertical-align: middle; white-space: nowrap; }
 /* Ticket TAT cell: days number + priority/SLA pill (reuses badge colours) */
 .tat-d { font-family: var(--font-display); font-weight: 800; font-size: 14px; white-space: nowrap; }
@@ -6567,6 +6578,7 @@ window.TMSku = (function () {
       (r && !isDRN(r) ? chip('Delivered', r.delivered_at ? esc(fmtDay(String(r.delivered_at).slice(0, 10))) + agoText(r.delivered_at) : '<span class="muted">not yet / checking</span>') : '') +
       (r && !isDRN(r) ? chip('Warranty', wtyPill(r, r.warranty_until)) : '') +
       '<div class="gl-c gl-next"><div><div class="cm-k">Next step</div><div><b>' + esc(stage) + '</b></div></div><span id="gl-go"></span></div>' +
+      (r ? sameCustHtml(r) : '') +
     '</div>';
   }
   function wireGlance() {   // the one primary button of the bottom bar, repeated in the strip
@@ -6576,6 +6588,7 @@ window.TMSku = (function () {
       if (main.classList.contains('locked')) b.classList.add('locked');
       b.addEventListener('click', function () { main.click(); }); go.appendChild(b);
     }
+    wireSameCust();
     var more = document.getElementById('gl-more');
     if (more) more.addEventListener('click', function () { var p = more.closest('.gl-prob'); p.classList.toggle('open'); more.textContent = p.classList.contains('open') ? 'less' : 'more'; });
   }
@@ -7320,6 +7333,73 @@ window.TMSku = (function () {
     if (ev.slice(i + 1).some(function (e) { return e.by !== 'customer' && e.by !== 'system'; })) return '';
     return ' <span class="badge b-amber rep-chip" title="' + esc(ev[i].note || '') + '">Customer wrote again</span>';
   }
+  // ══ SAME CUSTOMER GROUPS (30-Dec-2026, SK: "Ticket grouping is very important") ══
+  // Requests from one customer = same mobile (last 10 digits) OR same order ID OR linked by
+  // repeat_of. Worked out on read from the loaded list (last 90 days); nothing is saved.
+  var grpCache = { src: null, n: -1, map: {} };
+  function grpPhone(v) { var d = String(v || '').replace(/\D/g, '').slice(-10); return d.length === 10 ? d : ''; }
+  function grpOrder(v) { var k = key36(v); return k.length >= 6 ? k : ''; }
+  function reqGroups() {
+    if (grpCache.src === requests && grpCache.n === requests.length) return grpCache.map;
+    var up = requests.map(function (_, i) { return i; });
+    var find = function (i) { while (up[i] !== i) { up[i] = up[up[i]]; i = up[i]; } return i; };
+    var join = function (a, b) { a = find(a); b = find(b); if (a !== b) up[a] = b; };
+    var seen = {};
+    requests.forEach(function (r, i) {
+      [['p', grpPhone(r.phone)], ['o', grpOrder(r.order_id)], ['c', r.claim_id], ['c', r.prev_claim_id], ['c', r.repeat_of]].forEach(function (k) {
+        if (!k[1]) return; var id = k[0] + ':' + k[1];
+        if (seen[id] === undefined) seen[id] = i; else join(i, seen[id]);
+      });
+    });
+    var by = {}, map = {};
+    requests.forEach(function (r, i) { var g = find(i); (by[g] = by[g] || []).push(r); });
+    Object.keys(by).forEach(function (g) {
+      var list = by[g].slice().sort(function (a, b) { return String(b.created_at).localeCompare(String(a.created_at)); });
+      list.forEach(function (r) { map[r.claim_id] = list; });
+    });
+    grpCache = { src: requests, n: requests.length, map: map };
+    return map;
+  }
+  function reqGroup(r) { return (r && reqGroups()[r.claim_id]) || (r ? [r] : []); }
+  function isClosedReq(r) { return ['closed', 'not_covered'].indexOf(r.status) !== -1; }
+  function closedAt(r) {
+    if (r.closed_at) return r.closed_at;
+    var ev = (r.events || []).filter(function (e) { return e.kind === 'closed' || e.kind === 'resolve' || e.kind === 'not_covered'; });
+    return ev.length ? ev[ev.length - 1].at : r.updated_at;
+  }
+  // An earlier request of this customer was closed before this one came in
+  function cameBackAfter(r) {
+    var t = Date.parse(String(r.created_at || '').replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(r.created_at || '') ? '' : 'Z'));
+    return reqGroup(r).filter(function (o) {
+      if (o === r || !isClosedReq(o)) return false;
+      var c = closedAt(o); if (!c) return false;
+      var ct = Date.parse(String(c).replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(c) ? '' : 'Z'));
+      return !isNaN(t) && !isNaN(ct) && ct < t;
+    })[0] || null;
+  }
+  function sameOrderOr30(r, o) {
+    if (grpOrder(r.order_id) && grpOrder(r.order_id) === grpOrder(o.order_id)) return true;
+    var a = Date.parse(String(r.created_at || '').replace(' ', 'T')), b = Date.parse(String(o.created_at || '').replace(' ', 'T'));
+    return !isNaN(a) && !isNaN(b) && Math.abs(a - b) <= 30 * 86400000;
+  }
+  function grpStatus(o) { return (reqBadge(o) || [o.status])[0]; }
+  // Case page box: every other request of this customer, newest first
+  function sameCustHtml(r) {
+    var others = reqGroup(r).filter(function (o) { return o !== r; });
+    if (!others.length) return '';
+    var rep = others.some(function (o) { return sameOrderOr30(r, o); }), back = cameBackAfter(r);
+    return '<div class="gl-c same-cust"><div class="cm-k">Same customer · ' + others.length + ' other request' + (others.length > 1 ? 's' : '') +
+      (rep ? ' <span class="badge b-red rep-chip" title="Same order, or within 30 days">Repeat</span>' : '') +
+      (back ? ' <span class="badge b-amber rep-chip" title="' + esc(back.claim_id + ' was closed before this came in') + '">Came back after close</span>' : '') + '</div>' +
+      '<table><tbody>' + others.map(function (o) {
+        return '<tr><td><button type="button" class="linkish mono" data-same="' + esc(o.claim_id) + '">' + esc(o.claim_id) + '</button></td>' +
+          '<td>' + esc(fmtDay(o.created_at)) + '</td><td title="' + esc(o.product || '') + '">' + esc(shortTitle(o.confirmed_product || o.product || '')) + '</td>' +
+          '<td>' + esc(grpStatus(o)) + (sameOrderOr30(r, o) ? ' <span class="badge b-red rep-chip">Repeat</span>' : '') + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+  }
+  function wireSameCust() {
+    document.querySelectorAll('[data-same]').forEach(function (b) { b.addEventListener('click', function () { openRequest(b.dataset.same); }); });
+  }
   function renderRequests() {
     var chips = document.getElementById('req-chips');
     // Slim cards (04-Nov-2026): the 4 working filters, then Closed (greyed). No "All" card —
@@ -7359,6 +7439,13 @@ window.TMSku = (function () {
     // High-priority repeats first (still open), then the usual order
     var hp = function (r) { return (r.repeat_kind === 'priority' || isDRN(r)) && ['closed', 'not_covered'].indexOf(r.status) === -1 ? 0 : 1; };
     rows = rows.map(function (r, i) { return [r, i]; }).sort(function (a, b) { return hp(a[0]) - hp(b[0]) || a[1] - b[1]; }).map(function (x) { return x[0]; });
+    // Same customer (30-Dec-2026): one main row per customer — the newest; the older ones fold under it
+    var shown = {};
+    rows = rows.filter(function (r) {
+      var g = reqGroup(r), lead = g.filter(function (o) { return rows.indexOf(o) !== -1; })[0] || r;
+      if (shown[lead.claim_id]) return false;
+      shown[lead.claim_id] = 1; return lead === r;
+    });
     navReqs = rows.map(function (r) { return r.claim_id; });   // J/K (SK 23 Dec)
     var total = rows.length, totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
     if (reqPage > totalPages) reqPage = totalPages;
@@ -7370,8 +7457,20 @@ window.TMSku = (function () {
     body.innerHTML = rows.map(function (r) {
       var st = reqBadge(r) || [r.status, 'b-gray'];
       var cs = reqCaseStatus(r), wf = waitingFor(r);
+      var g = reqGroup(r), older = g.slice(g.indexOf(r) + 1), newer = g[0] !== r ? g[0] : null, back = cameBackAfter(r);
+      var openOld = older.filter(function (o) { return !isClosedReq(o); }).length;
+      var sub = older.map(function (o) {
+        return '<tr class="grp-sub" data-grp="' + esc(r.claim_id) + '" data-id="' + esc(o.claim_id) + '" hidden><td colspan="9">&#8627; <b class="mono">' + esc(o.claim_id) + '</b> · ' + esc(fmtDay(o.created_at)) +
+          ' · ' + esc(grpStatus(o)) + ' · ' + esc(shortTitle(o.confirmed_product || o.product || '')) + ' <span class="grp-of">grouped with ' + esc(r.claim_id) + '</span></td></tr>';
+      }).join('');
       return '<tr class="case-row' + (isFreshReq(r) ? ' attn' : '') + '" data-id="' + esc(r.claim_id) + '">' +
-        '<td class="mono">' + esc(r.claim_id) + repeatChip(r) + againChip(r) + issueChip(r) + (isMarketDRN(r) ? ' <span class="badge b-blue">' + esc(r.platform) + '</span>' : '') + '<div class="sub">' + esc(fmtWhen(r.created_at)) + (r.prev_claim_id ? ' · was ' + esc(r.prev_claim_id) : '') + '</div>' + stepsMini(computeSteps(reqCase(r), r, null)) + '</td>' +
+        '<td class="mono">' + esc(r.claim_id) + repeatChip(r) + againChip(r) + issueChip(r) + (isMarketDRN(r) ? ' <span class="badge b-blue">' + esc(r.platform) + '</span>' : '') +
+          '<div class="sub">' + esc(fmtWhen(r.created_at)) + (r.prev_claim_id ? ' · was ' + esc(r.prev_claim_id) : '') + '</div>' +
+          (newer ? '<div class="grp-of">&#8627; grouped with ' + esc(newer.claim_id) + '</div>' : '') +
+          (older.length || back ? '<div class="grp-line">' +
+            (older.length ? '<button type="button" class="grp-chip' + (openOld ? ' has-open' : '') + '" data-grp-toggle="' + esc(r.claim_id) + '" title="' + older.length + ' earlier request(s) from this customer — click to show">&#8627; ' + older.length + ' earlier' + (openOld ? ' · ' + openOld + ' open' : '') + '</button>' : '') +
+            (back ? '<span class="badge b-amber rep-chip" title="' + esc(back.claim_id + ' was closed before this came in') + '">Back after close</span>' : '') + '</div>' : '') +
+          stepsMini(computeSteps(reqCase(r), r, null)) + '</td>' +
         '<td class="name-cell" title="' + esc(r.name) + '">' + esc(r.name) + '</td>' +
         '<td class="name-cell">' + esc(reqKindLabel(r)) + '</td>' +
         '<td class="prod-cell req-prod" title="' + esc(r.confirmed_product || r.product) + '">' + prodCell(r.confirmed_product || r.product, r.confirmed_sku || (r.confirmed_product ? '' : r.order_skus)) + '</td>' +
@@ -7380,7 +7479,7 @@ window.TMSku = (function () {
           : '<span class="badge ' + st[1] + '">' + esc(st[0]) + '</span>') + (wf && wf.label === 'Payment' ? facChip(r) : payChip(r)) + (st[0] === 'Pickup cancelled' ? '<div class="sub req-why" title="' + esc(pickupWhy(reqPickupLeg(r))) + '">' + esc(pickupWhy(reqPickupLeg(r))) + (selfAsked(r) ? ' \u00b7 self ship asked ' + esc(shortWhen(selfAsked(r).at)) : pickupFails(r) >= 2 ? ' \u00b7 2nd time' : '') + '</div>' : '') + (cs ? '<div class="sub">' + esc(r.case_id + ' · ' + cs) + '</div>' : '') + '</td>' +
         '<td class="need-cell" title="' + esc(r.issue_type + (r.issue_detail ? ' — ' + r.issue_detail : '')) + '">' + noteLineHtml(latestNote(r)) + esc(r.issue_type) + (wf && wf.note ? '<div class="sub" title="' + esc(wf.note) + '">Asked: ' + esc(wf.note) + '</div>' : (isDRN(r) && r.issue_detail ? '<div class="sub">' + esc(r.issue_detail) + '</div>' : '')) + '</td>' +
         '<td>' + reqAgeHtml(r) + '</td>' +
-        '<td class="act-cell muted">' + (r.file_count || 0) + ' file(s)</td></tr>';
+        '<td class="act-cell muted">' + (r.file_count || 0) + ' file(s)</td></tr>' + sub;
     }).join('');
     // Pad any page with fewer than 10 requests up to 10 invisible rows, so row height stays fixed
     for (var i = rows.length; i < PAGE_SIZE; i++) {
@@ -7389,6 +7488,13 @@ window.TMSku = (function () {
     renderReqPager(total, totalPages);
     body.querySelectorAll('tr[data-id]').forEach(function (tr) {
       tr.addEventListener('click', function () { openRequest(tr.dataset.id); });
+    });
+    body.querySelectorAll('[data-grp-toggle]').forEach(function (b) {
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var subs = body.querySelectorAll('tr.grp-sub[data-grp="' + b.dataset.grpToggle + '"]'), show = subs.length && subs[0].hidden;
+        subs.forEach(function (t) { t.hidden = !show; });
+      });
     });
   }
 
