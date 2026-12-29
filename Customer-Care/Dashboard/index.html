@@ -8741,7 +8741,7 @@ window.TMSku = (function () {
     document.getElementById('grv-n-g').textContent = grievances.filter(grvNeedsUs).length + ' need us · ' + grievances.length + ' total';
     var stop = document.getElementById('grv-stop');
     stop.hidden = !grvWatch.stopped;
-    stop.textContent = grvWatch.stopped ? 'New mails are not being read' + (grvWatch.ok_at ? ' since ' + fmtWhen(grvWatch.ok_at) : '') + '. Please check the grievance@ mailbox directly and tell the admin.' : '';
+    stop.textContent = grvWatch.stopped ? 'New mails are not being read' + (grvWatch.ok_at ? ' since ' + fmtWhen(grvWatch.ok_at) : '') + '. Please check the support@bullet.co.in mailbox directly and tell the admin.' : '';
     if (grvErr) { body.innerHTML = '<tr><td colspan="6" class="muted">' + esc(grvErr) + '</td></tr>'; return; }
     if (!grievances.length) { body.innerHTML = '<tr><td colspan="6" class="muted">No grievance mails yet.</td></tr>'; return; }
     // need us first, then still open, closed last (quieter); newest first inside each

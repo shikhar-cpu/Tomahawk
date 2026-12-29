@@ -12008,12 +12008,13 @@ const ensureCcGrievances = onceEnsure('ensureCcGrievances', async function (DB) 
 });
 
 // ══ GRIEVANCE MAILBOX (29-Dec-2026, Naimuddin: "dont use zoho directly get the mail from grievance@") ══
-// Reads and answers grievance@tomahawk.tools with the Gmail API and that mailbox's OWN key
-// (Worker secret GMAIL_GRIEVANCE_REFRESH_TOKEN, scopes gmail.readonly + gmail.send). No label,
-// filter, forward or script is used, so nothing in the mailbox settings can hide a mail.
-// The key must belong to grievance@ itself (checked on every run): no other mailbox can feed this list.
+// grievance@tomahawk.tools is an alias of the mailbox support@bullet.co.in (Naimuddin, 29-Dec-2026).
+// Read and answered with the Gmail API and that mailbox's key (Worker secret
+// GMAIL_GRIEVANCE_REFRESH_TOKEN, scopes gmail.readonly + gmail.send). No label, filter, forward or
+// script is used. The key must belong to support@bullet.co.in (checked on every run), and only mails
+// addressed to grievance@ are asked for and saved: the other support@ mails never come here.
 // Without the secret everything here is off and the Desk sync keeps filling the tile as before.
-const GRV_ADDRESS = 'grievance@tomahawk.tools';
+const GRV_ADDRESS = 'grievance@tomahawk.tools', GRV_ACCOUNT = 'support@bullet.co.in';
 const GRV_MAX_PER_RUN = 25;
 async function grvToken(env) {
   if (!env.GMAIL_GRIEVANCE_REFRESH_TOKEN) throw new Error('The grievance@ mailbox is not connected yet.');
@@ -12026,7 +12027,13 @@ async function grvGet(token, path) {
 }
 async function grvCheckAccount(token) {
   const p = await grvGet(token, '/profile');
-  if (String(p.emailAddress || '').toLowerCase() !== GRV_ADDRESS) throw new Error('The saved key belongs to another mailbox, not ' + GRV_ADDRESS + '. Nothing was read.');
+  if (String(p.emailAddress || '').toLowerCase() !== GRV_ACCOUNT) throw new Error('The saved key belongs to another mailbox, not ' + GRV_ACCOUNT + '. Nothing was read.');
+}
+// Gmail quietly puts the main address on a mail when the alias is not set up for sending, so check first
+async function grvCheckSender(token) {
+  const a = ((await grvGet(token, '/settings/sendAs')).sendAs || []).find(x => String(x.sendAsEmail || '').toLowerCase() === GRV_ADDRESS);
+  if (!a || (a.verificationStatus && a.verificationStatus !== 'accepted'))
+    throw new Error('Gmail of ' + GRV_ACCOUNT + ' may not send as ' + GRV_ADDRESS + ' yet. Add it there: Settings > Accounts > Send mail as.');
 }
 function grvSqlTime(ms) { return new Date(ms).toISOString().slice(0, 19).replace('T', ' '); }
 function grvHeader(msg, name) {
@@ -12069,10 +12076,11 @@ async function grvSaveMail(env, msg) {
     .bind(msg.id, ticket, dir, at, from.name, from.email, dir === 'skip' ? null : text, dir === 'skip' ? null : JSON.stringify(files), grvHeader(msg, 'Message-ID').slice(0, 500), grvHeader(msg, 'References').slice(-1500));
   let g = await DB.prepare('SELECT * FROM cc_grievances WHERE thread_id = ?').bind(msg.threadId).first();
   const bounce = /^(mailer-daemon|postmaster)@/.test(from.email);
+  // Only mails somebody sent TO grievance@ (the mailbox also gets support@ mails)
+  const toGrv = ['To', 'Cc', 'Delivered-To', 'X-Original-To'].map(h => grvHeader(msg, h)).join(' ').toLowerCase().includes(GRV_ADDRESS);
+  if (g && !out && !bounce && !toGrv) { await save(null, 'skip').run(); return 'skip'; }
   if (!g) {
-    // A new grievance starts only with a mail somebody sent TO grievance@
-    const to = ['To', 'Cc', 'Delivered-To', 'X-Original-To'].map(h => grvHeader(msg, h)).join(' ').toLowerCase();
-    if (out || labels.includes('DRAFT') || bounce || !from.email || from.email === GRV_ADDRESS || !to.includes(GRV_ADDRESS) || /(^|[-.])no-?reply@(accounts\.)?google\.com$/.test(from.email)) {
+    if (out || labels.includes('DRAFT') || bounce || !from.email || from.email === GRV_ADDRESS || from.email === GRV_ACCOUNT || !toGrv || /(^|[-.])no-?reply@(accounts\.)?google\.com$/.test(from.email)) {
       await save(null, 'skip').run(); return 'skip';
     }
     const reply = grvAddress(grvHeader(msg, 'Reply-To')).email || from.email;
@@ -12106,7 +12114,7 @@ async function grvSync(env) {
   let start = Number(await saGetSetting(env.DB, 'grv_start'));
   if (!start) { start = Math.floor(Date.now() / 1000); await saSetSetting(env.DB, 'grv_start', start); }   // older mails are already in the list as Desk tickets
   const okAt = Date.parse((await saGetSetting(env.DB, 'grv_ok_at')) || '') / 1000 || start;
-  const q = encodeURIComponent('in:anywhere -in:spam -in:drafts after:' + Math.floor(Math.max(start, okAt - 7 * 86400)));
+  const q = encodeURIComponent('in:anywhere -in:spam -in:drafts {to:' + GRV_ADDRESS + ' cc:' + GRV_ADDRESS + ' deliveredto:' + GRV_ADDRESS + ' from:' + GRV_ADDRESS + ' from:mailer-daemon@googlemail.com} after:' + Math.floor(Math.max(start, okAt - 7 * 86400)));
   const ids = [];
   let page = '';
   do {
@@ -12181,6 +12189,7 @@ async function grvReply(env, user, b) {
   try {
     const token = await grvToken(env);
     await grvCheckAccount(token);
+    await grvCheckSender(token);
     const last = (await env.DB.prepare("SELECT msg_id, refs FROM cc_grv_mails WHERE ticket_no = ? AND dir <> 'skip' AND COALESCE(msg_id, '') <> '' ORDER BY at DESC, rowid DESC LIMIT 1").bind(g.ticket_no).first()) || {};
     const subject = /^re:/i.test(g.subject || '') ? g.subject : 'Re: ' + (g.subject || 'Your grievance');
     full = ['Hi ' + (String(g.customer || '').split(/\s+/)[0] || 'Customer') + ',', '', text, '', 'Grievance no: ' + g.ticket_no, '', 'Thanks & Regards,', 'Grievance Officer', 'TOMAHAWK\u00AE Tools'].join('\n');
