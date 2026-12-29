@@ -8662,7 +8662,9 @@ window.TMSku = (function () {
       var late = Date.now() - lin > 48 * 3600 * 1000;
       return { k: 'owe', label: late ? 'Reply overdue' : 'Waiting for our reply', cls: late ? 'b-red' : 'b-amber', us: true };
     }
-    return { k: 'replied', label: 'Replied, still open', cls: 'b-blue', us: false };
+    // Answered: with a request it is In process until that request is closed; without one the customer has to write again
+    if (g.request_id) return { k: 'process', label: 'In process', cls: 'b-blue', us: false };
+    return { k: 'replied', label: 'Waiting for customer', cls: 'b-blue', us: false };
   }
   function grvNeedsUs(g) { return grvState(g).us; }
 
