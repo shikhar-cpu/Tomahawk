@@ -3382,7 +3382,9 @@ window.TMSku = (function () {
       c.type = caseType(c);
       // Website request cases: the request ID (WRN-/SRN-…) is the case ID shown
       // everywhere; c.id stays the lead order ID (internal key). 29-Oct-2026.
-      c.claim = (c.reverse && c.reverse.claim_id) || (c.forward && c.forward.claim_id) || '';
+      c.claim = (c.reverse && c.reverse.claim_id) || (c.forward && c.forward.claim_id) ||
+        // Booked but not saved on its request yet: the request number is inside the order number (29-Dec-2026)
+        (/^[RF]((?:WRN|SRN|DRN)-\d{6}-\d+)(?:-R?\d+)?$/.exec((lead && lead.order_id) || '') || [])[1] || '';
       c.caseNo = c.claim || c.id;
       c.attempt = c.prev.length + 1;   // send-back attempt no. (2+ = re-sent after an RTO)
       c.search = [c.claim, c.id, c.forward && c.forward.order_id, c.prev.map(function (p) { return p.order_id; }).join(' '), c.reverse && c.reverse.waybill, c.forward && c.forward.waybill, c.customer, c.product, sh.phone, (c.reverse || c.forward).market_order_id].join(' ').toLowerCase();

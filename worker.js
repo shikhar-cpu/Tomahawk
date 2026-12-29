@@ -8655,6 +8655,8 @@ const portalWorker = {
           if (!pdc.ok) return json({ ok: false, error: pdc.error }, 400);
           const second = await ccSecondOutward(env.DB, o, await resolveSession(request, env.DB));   // one free outward per order (21-Dec-2026)
           if (second) return json(second, 409);
+          const livePk = isReverse && await srLivePickup(env.DB, o.order);
+          if (livePk) return json({ ok: false, error: livePk }, 409);
           if (!ekartConfigured(env)) return json({ ok: false, error: 'EKART_CLIENT_ID / EKART_USERNAME / EKART_PASSWORD are not set in Worker secrets' }, 500);
 
           let result;
@@ -8883,6 +8885,8 @@ const portalWorker = {
           if (!pdc.ok) return json({ ok: false, error: pdc.error }, 400);
           const second = await ccSecondOutward(env.DB, o, await resolveSession(request, env.DB));   // one free outward per order (21-Dec-2026)
           if (second) return json(second, 409);
+          const livePk = isReverse && await srLivePickup(env.DB, o.order);
+          if (livePk) return json({ ok: false, error: livePk }, 409);
           if (!env.DELHIVERY_API_TOKEN) return json({ ok: false, error: 'DELHIVERY_API_TOKEN is not set in Worker secrets' }, 500);
           if (!env.DELHIVERY_PICKUP_LOCATION) return json({ ok: false, error: 'DELHIVERY_PICKUP_LOCATION is not set in Worker secrets' }, 500);
 
@@ -11997,10 +12001,21 @@ async function srPickupCancelSweep(env) {
 async function srJoinNow(env, orderId) {
   try { await srJoinLostBookings(env, orderId); } catch (e) { console.error('join booking:', orderId, e.message); }   // never fails a booking
 }
+// A request with a pickup still on its way never gets a second one (29-Dec-2026). An old open page
+// booked RWRN-261221-04-2 while RWRN-261221-04 was live. Checked before the courier is called.
+async function srLivePickup(DB, orderId) {
+  const m = /^R((?:WRN|SRN|DRN)-\d{6}-\d+)(?:-\d+)?$/.exec(String(orderId || ''));
+  if (!m) return null;
+  const rows = (await DB.prepare(`SELECT order_id, waybill, courier, track_stage, received_at, delhivery_ok, cancelled_at FROM delhivery_orders
+    WHERE direction = 'reverse' AND delhivery_ok = 1 AND cancelled_at IS NULL AND received_at IS NULL AND (claim_id = ? OR order_id = ? OR order_id LIKE ?)`)
+    .bind(m[1], 'R' + m[1], 'R' + m[1] + '-%').all()).results || [];
+  const o = rows.find(x => !srPickupDead(x));
+  return o ? 'Not booked: ' + m[1] + ' has a live pickup, ' + o.order_id + ' (' + (o.courier || 'Delhivery') + ' ' + (o.waybill || 'no tracking no.') + '). Refresh the page. Book again only after that pickup is cancelled.' : null;
+}
 async function srJoinLostBookings(env, orderId) {
   await ensureServiceRequestCols(env.DB);
   await ensureDelhiveryTable(env.DB);
-  const rows = (await env.DB.prepare(`SELECT order_id, created_by, created_at, courier, job_type, direction FROM delhivery_orders
+  const rows = (await env.DB.prepare(`SELECT order_id, created_by, created_at, courier, job_type, direction, track_stage, received_at, delhivery_ok, cancelled_at FROM delhivery_orders
     WHERE claim_id IS NULL AND delhivery_ok = 1 AND cancelled_at IS NULL AND linked_order_id IS NULL
       AND ${orderId ? 'order_id = ?' : "created_at > datetime('now', '-60 days') AND created_at < datetime('now', '-3 minutes')"}
       AND (order_id LIKE 'R%RN-%' OR order_id LIKE 'F%RN-%') ORDER BY created_at LIMIT 20`).bind(...(orderId ? [orderId] : [])).all()).results || [];
@@ -12010,10 +12025,20 @@ async function srJoinLostBookings(env, orderId) {
     if (!m) continue;
     // F… is a request's own parcel only when it is a free / spare part; other F… are send-backs
     if (m[1] === 'F' && !/^(foc|spare part)$/i.test(o.job_type || '')) continue;
-    const row = await env.DB.prepare("SELECT claim_id FROM warranty_claims WHERE claim_id = ? AND COALESCE(case_id, '') = '' AND COALESCE(status, 'new') NOT IN ('closed', 'not_covered')").bind(m[2]).first();
+    const row = await env.DB.prepare("SELECT claim_id, case_id FROM warranty_claims WHERE claim_id = ? AND COALESCE(status, 'new') NOT IN ('closed', 'not_covered')").bind(m[2]).first();
     if (!row) continue;
-    await srAddEvent(env.DB, row.claim_id, { by: orderId ? (o.created_by || 'system') : 'system', kind: 'approve', case_id: o.order_id, emailed: false, auto: 1,
-      note: orderId ? null : 'Joined by the portal: ' + o.order_id + ' was booked by ' + (o.created_by || 'unknown') + ' but not saved on this request' }, { status: 'approved', case_id: o.order_id });
+    let old = null;
+    if (row.case_id) {
+      // Re-booked pickup whose save was lost: only the backup joins it, and only once the old one is dead.
+      // The booking itself leaves it to the browser, which also saves a changed address.
+      if (orderId || m[1] !== 'R' || srPickupDead(o)) continue;
+      old = await env.DB.prepare('SELECT order_id, claim_id, courier, track_stage, track_status, scan_info, received_at, delhivery_ok, cancelled_at, created_at FROM delhivery_orders WHERE order_id = ? ORDER BY id DESC LIMIT 1').bind(row.case_id).first();
+      if (!old || !srPickupDead(old) || String(old.created_at) >= String(o.created_at)) continue;
+      await srLogPickupCancel(env.DB, row.claim_id, old);
+    }
+    await srAddEvent(env.DB, row.claim_id, { by: orderId ? (o.created_by || 'system') : 'system', kind: old ? 'rebooked' : 'approve', case_id: o.order_id, emailed: false, auto: 1,
+      note: orderId ? null : 'Joined by the portal: ' + o.order_id + ' was booked by ' + (o.created_by || 'unknown') + (old ? ' and replaces cancelled ' + old.order_id : ' but not saved on this request') }, { status: 'approved', case_id: o.order_id });
+    if (old) await env.DB.prepare('UPDATE delhivery_orders SET prev_order_id = ? WHERE order_id = ?').bind(old.order_id, o.order_id).run();
     await setOrderClaimId(env.DB, o.order_id, row.claim_id);
     n++;
   }
