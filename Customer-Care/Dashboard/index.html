@@ -1131,6 +1131,12 @@ table, .tile-n, .pay-total, .money { font-variant-numeric: tabular-nums; }
 .sb-diff { background: none; border: 0; padding: 4px 0; margin-left: 8px; font: inherit; color: var(--accent); text-decoration: underline; cursor: pointer; }
 @media (max-width: 640px) { #cm-confirm .cm-summary { grid-template-columns: minmax(0, 1fr); } #cm-confirm .cm-summary > div { grid-column: 1 / -1 !important; min-width: 0; } .sb-diff { display: block; margin-left: 0; } }
 /* ↻2 — send-back re-sent after an RTO (attempt no.) */
+.cp-tag { display: inline-block; margin-top: 5px; padding: 3px 9px; border: 0; border-radius: 7px; background: #dc2626; color: #fff; font: 700 11px/1.35 inherit; font-family: inherit; white-space: normal; text-align: left; cursor: pointer; } .cp-tag.done { background: var(--surface2); color: var(--text2); }
+#cp-btn.cp-due { color: #dc2626; border-color: #dc2626; font-weight: 700; } html:not([data-theme="light"]) #cp-btn.cp-due { color: #f87171; }
+#cp-modal { padding: 24px clamp(8px, 2.5vw, 36px); } #cp-modal .modal { max-width: none; } .cp-it { border: 1px solid var(--border); border-radius: 12px; margin-top: 10px; overflow: hidden; } .cp-it.due { border-color: #dc262666; }
+.cp-h { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; width: 100%; min-height: 56px; padding: 10px 14px; border: 0; background: none; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; } .cp-h:hover { background: var(--surface2); } .cp-h > span:first-child { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; } .cp-h .cp-tag { margin: 0; pointer-events: none; } .cp-t { font-size: 13px; font-weight: 600; color: var(--text2); } .cp-t.late { color: #dc2626; } html:not([data-theme="light"]) .cp-t.late { color: #f87171; }
+.cp-b { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 18px 28px; padding: 6px 14px 16px; font-size: 14px; } .cp-b h4 { font-size: 13px; margin: 12px 0 6px; } .cp-b textarea { width: 100%; min-height: 250px; padding: 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface2); color: var(--text); font: 14px/1.5 inherit; font-family: inherit; resize: vertical; }
+.cp-ph { display: flex; flex-wrap: wrap; gap: 8px; } .cp-ph img { width: 104px; height: 104px; object-fit: cover; border-radius: 10px; border: 1px solid var(--border); cursor: zoom-in; } .cp-a { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; } .cp-a .case-act { min-height: 44px; display: inline-flex; align-items: center; font-size: 13px; } .cp-a input { flex: 1 1 170px; min-width: 0; min-height: 44px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; font-size: 14px; } .cp-a .case-act.on { background: #F5A800; border-color: #F5A800; color: #181818; }
 .att-chip { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 999px; font-size: 10px; font-weight: 700; line-height: 16px; vertical-align: 1px; background: color-mix(in srgb, var(--red) 14%, transparent); color: var(--red); }
 .b-green, .badge.created { background: var(--ok-soft); color: var(--green); }
 .b-amber { background: var(--warn-soft); color: var(--warn); }
@@ -1540,7 +1546,7 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
       <div class="panel-title" id="panel-title">All cases</div>
       <div class="tools">
         <input type="search" id="q" placeholder="Search order ID, customer, waybill, product…">
-        <span class="log-refresh cc-upd" title="Updates by itself while this tab is open"></span><span class="log-refresh" id="rs-btn" title="Print 4×6 repair slips for the Repair cases with us" hidden>&#128424; Print Repair Slip</span><span class="log-refresh" id="refresh-btn">&#8635; Refresh</span><span id="cc-cache-note" class="muted" hidden style="font-size:12px;margin-left:8px"></span>
+        <span class="log-refresh cc-upd" title="Updates by itself while this tab is open"></span><span class="log-refresh" id="cp-btn" role="button" tabindex="0" title="Problems found on parcels that came back: file them with the courier" hidden></span><span class="log-refresh" id="rs-btn" title="Print 4×6 repair slips for the Repair cases with us" hidden>&#128424; Print Repair Slip</span><span class="log-refresh" id="refresh-btn">&#8635; Refresh</span><span id="cc-cache-note" class="muted" hidden style="font-size:12px;margin-left:8px"></span>
       </div>
     </div>
     <div class="table-wrap">
@@ -1571,6 +1577,16 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
 </div>
 
 <!-- Raise courier escalation ticket -->
+<!-- Courier complaints: problems reported on the Scan Returns page (29-Dec-2026) -->
+<div class="modal-backdrop" id="cp-modal" hidden>
+  <div class="modal">
+    <div class="modal-head">
+      <div><div class="modal-title">Courier complaints</div><div class="modal-sub">Problems found when a parcel came back. File each one on the courier's page, then save its number here.</div></div>
+      <button class="modal-close" id="cp-close" title="Close">&#10005;</button>
+    </div>
+    <div id="cp-list"></div>
+  </div>
+</div>
 <div class="modal-backdrop" id="esc-modal" hidden>
   <div class="modal" style="max-width:640px">
     <div class="modal-head">
@@ -3098,7 +3114,7 @@ window.TMSku = (function () {
     if (st.label === 'Arrived') sub = fmtMs(tsMs((scannedIn(c.reverse) ? c.reverse : c.forward).arrived_at));
     // Same badge as before: truck facing left = coming to us, right = going to the customer.
     // Payment chip (SRN cases) from the request behind the case — same as New requests
-    return badgeHtml(st) + payChip(caseRequest(c)) + (sub ? '<div class="sub st-sub">' + esc(sub) + '</div>' : '');
+    return badgeHtml(st) + payChip(caseRequest(c)) + (sub ? '<div class="sub st-sub">' + esc(sub) + '</div>' : '') + cpTag(c);
   }
 
   // What's needed: the one thing to do about this case right now —
@@ -3161,6 +3177,88 @@ window.TMSku = (function () {
     var leg = !c.reverse ? 'Forward' : (o.direction === 'reverse' ? 'Pickup' : 'Send-back');
     return '<div class="mono">' + esc(o.waybill || '—') + '</div><div class="sub">' + esc(courierName(o)) + ' · ' + leg + '</div>';
   }
+
+  // ── Courier complaints (Naimuddin, 29-Dec-2026): reported on the Scan Returns page with photos ──
+  // Neither courier has an API for it, so the office files it by hand: text + photos ready here, number and status saved here.
+  var complaints = [], cpOpen = '', cpFiles = {};
+  var CP_STATUS = { to_file: 'To file', filed: 'Filed', accepted: 'Accepted', rejected: 'Rejected', not_needed: 'Not needed' };
+  var CP_DAYS = { Delhivery: 3 };   // claim within 72 hours of delivery (help.delhivery.com, Lost & Damaged Claims)
+  var CP_WHERE = { Delhivery: 'On Delhivery One: Disputes > Lost & Damages Claims > New Claim', Ekart: 'On Ekart Elite: Create New Escalation > Reverse Shipment' };
+  async function loadComplaints() {
+    try { var r = await post('ccProblemList', {}); if (r && r.ok) complaints = r.rows || []; } catch (e) { /* keep the last list */ }
+  }
+  function cpTag(c) {
+    var x = complaints.filter(function (k) { return k.status !== 'not_needed' && [c.reverse, c.forward].some(function (o) { return o && o.waybill && String(o.waybill).toUpperCase() === k.awb; }); })[0];
+    return x ? '<div><button type="button" class="cp-tag' + (x.status === 'to_file' ? '' : ' done') + '" data-awb="' + esc(x.awb) + '" title="Open the courier complaint">Problem: ' + esc(x.kind) + (x.status === 'to_file' ? '' : ' · ' + CP_STATUS[x.status]) + '</button></div>' : '';
+  }
+  function cpButton() {
+    var b = document.getElementById('cp-btn'), due = complaints.filter(function (x) { return x.status === 'to_file'; }).length;
+    b.hidden = !complaints.length; b.classList.toggle('cp-due', due > 0);
+    b.textContent = 'Courier complaints' + (due ? ' (' + due + ' to file)' : '');
+  }
+  function cpLimit(x) { return CP_DAYS[x.courier] && x.status === 'to_file' ? Date.parse(x.delivered_at) + CP_DAYS[x.courier] * 864e5 : 0; }
+  function cpText(x) {
+    return ['Tracking number: ' + x.awb, 'Problem: ' + ({ 'Wrong product': 'Wrong product received', 'Item missing': 'Item missing from the parcel', Damaged: 'Product received damaged', 'Empty box': 'Empty box received' }[x.kind] || 'Problem with the received parcel'),
+      'Expected in the parcel: ' + (x.product || 'see order'), 'Received at our warehouse: ' + fmtWhen(x.delivered_at), 'Problem noted: ' + fmtWhen(x.reported_at),
+      x.note ? 'Details: ' + x.note : '', 'Photos: ' + x.photos + ' attached', '', 'Please check and settle this claim.', '', OUR_SIGNOFF].filter(function (l, i, a) { return l || a[i - 1]; }).join('\n');
+  }
+  function cpClose() { document.getElementById('cp-modal').hidden = true; if (document.getElementById('case-panel').style.display !== 'none') renderTable(); }
+  function openComplaints(awb) { cpOpen = awb || ''; cpFiles = {}; document.getElementById('cp-modal').hidden = false; cpDraw(); if (awb) { var e = document.querySelector('.cp-b'); if (e) e.parentNode.scrollIntoView({ block: 'nearest' }); } }
+  function cpDraw() {
+    var rank = { to_file: 0, filed: 1, accepted: 2, rejected: 2, not_needed: 3 }, may = canEditOrder();
+    var rows = complaints.slice().sort(function (a, b) { return rank[a.status] - rank[b.status] || (a.status === 'to_file' ? a.delivered_at.localeCompare(b.delivered_at) : b.reported_at.localeCompare(a.reported_at)); });
+    document.getElementById('cp-list').innerHTML = rows.map(function (x) {
+      var lim = cpLimit(x), left = lim - Date.now(), on = x.awb === cpOpen;
+      return '<div class="cp-it' + (x.status === 'to_file' ? ' due' : '') + '"><button type="button" class="cp-h" data-awb="' + esc(x.awb) + '" aria-expanded="' + on + '"><span><b>' + esc(x.request) + '</b> · ' + esc(x.product || '') + '<br><span class="sub">' + esc([x.customer, x.courier + ' ' + x.awb].filter(Boolean).join(' · ')) + '</span></span>' +
+        '<span class="cp-tag' + (x.status === 'to_file' ? '' : ' done') + '">' + esc(x.kind) + '</span><span class="cp-t' + (lim && left < 864e5 ? ' late' : '') + '">' +
+        esc(lim ? (left > 0 ? 'File before ' + fmtWhen(new Date(lim).toISOString()) : 'Over 72 hours old: the courier may refuse') : CP_STATUS[x.status] + (x.complaint_no ? ' · ' + x.complaint_no : '')) + '</span></button>' +
+        (on ? '<div class="cp-b"><div><h4>Text for the courier</h4><textarea id="cp-text" spellcheck="false">' + esc(cpText(x)) + '</textarea></div><div><h4>Photos by ' + esc(x.reported_by || '') + ', ' + esc(fmtWhen(x.reported_at)) + '</h4><div class="cp-ph" id="cp-ph"><span class="sk-block" style="width:104px;height:104px"></span></div>' +
+          '<div class="cp-a"><button type="button" class="case-act" id="cp-copy">Copy text</button><button type="button" class="case-act" id="cp-dl" disabled>Download photos</button>' + (ESC_PORTAL[x.courier] ? '<a class="case-act on" target="_blank" rel="noopener" href="' + ESC_PORTAL[x.courier] + '">Open ' + esc(x.courier) + '</a>' : '') + '</div>' +
+          '<p class="sub" style="margin-top:8px">' + esc(CP_WHERE[x.courier] || 'Send the text and photos to ' + x.courier + '.') + '</p>' +
+          '<h4>Complaint number</h4>' + (may ? '<div class="cp-a" style="margin:0"><input id="cp-no" maxlength="60" aria-label="Complaint number" placeholder="Paste it here after filing" value="' + esc(x.complaint_no || '') + '"><button type="button" class="case-act" id="cp-save">Save</button></div>' : '<p>' + esc(x.complaint_no || 'Not filed yet') + '</p>') +
+          '<h4>Status</h4><div class="cp-a" style="margin:0">' + (may ? Object.keys(CP_STATUS).map(function (k) { return '<button type="button" class="case-act' + (x.status === k ? ' on' : '') + '" data-st="' + k + '" aria-pressed="' + (x.status === k) + '">' + CP_STATUS[k] + '</button>'; }).join('') : esc(CP_STATUS[x.status])) + '</div>' +
+          '<p class="sub" id="cp-msg" role="status" style="margin-top:8px">' + (x.status_by ? 'Last change by ' + esc(x.status_by) + ', ' + esc(fmtWhen(x.status_at)) : '') + '</p></div></div>' : '') + '</div>';
+    }).join('') || '<p class="muted">No complaints.</p>';
+    document.querySelectorAll('.cp-h').forEach(function (b) { b.addEventListener('click', function () { cpOpen = cpOpen === b.dataset.awb ? '' : b.dataset.awb; cpDraw(); }); });
+    var x = complaints.filter(function (k) { return k.awb === cpOpen; })[0];
+    if (x && document.getElementById('cp-ph')) cpBind(x);
+  }
+  async function cpBind(x) {
+    var $ = function (id) { return document.getElementById(id); };
+    $('cp-copy').addEventListener('click', function () { var b = this; navigator.clipboard.writeText($('cp-text').value).then(function () { b.textContent = 'Copied \u2713'; setTimeout(function () { b.textContent = 'Copy text'; }, 1500); }); });
+    var save = async function (body) {
+      document.querySelectorAll('.cp-b button').forEach(function (b) { b.disabled = true; }); $('cp-msg').textContent = 'Saving\u2026';
+      try {
+        var r = await post('ccProblemUpdate', Object.assign({ awb: x.awb }, body));
+        if (!r.ok) throw new Error(r.error || 'Try again.');
+        x.status = r.status; x.complaint_no = r.complaint_no; x.status_by = window.TM_USER || ''; x.status_at = new Date().toISOString(); cpDraw();
+      } catch (e) { document.querySelectorAll('.cp-b button').forEach(function (b) { b.disabled = false; }); $('cp-msg').textContent = 'Not saved. ' + e.message; }
+    };
+    if ($('cp-save')) $('cp-save').addEventListener('click', function () { save({ complaint_no: $('cp-no').value }); });
+    document.querySelectorAll('.cp-b [data-st]').forEach(function (b) { b.addEventListener('click', function () { save({ status: b.dataset.st, complaint_no: $('cp-no').value }); }); });
+    try {
+      if (!cpFiles[x.awb]) { var r = await post('ccProblemFiles', { awb: x.awb }); if (!r.ok) throw new Error(r.error); cpFiles[x.awb] = r.files; }
+    } catch (e) { if (cpOpen === x.awb && $('cp-ph')) $('cp-ph').textContent = 'Photos could not be loaded.'; return; }
+    if (cpOpen !== x.awb || !$('cp-ph')) return;
+    var fs = cpFiles[x.awb].filter(function (f) { return f.url; });
+    $('cp-ph').innerHTML = fs.map(function (f, i) { return '<img src="' + esc(f.url) + '" data-i="' + i + '" alt="Photo ' + (i + 1) + '">'; }).join('') || 'Photos could not be loaded.';
+    $('cp-ph').querySelectorAll('img').forEach(function (im) { im.addEventListener('click', function () { openLightbox(fs, Number(im.dataset.i)); }); });
+    var dl = $('cp-dl'); dl.disabled = !fs.length;
+    dl.addEventListener('click', async function () {
+      dl.disabled = true;
+      try {
+        for (var i = 0; i < fs.length; i++) {
+          var u = URL.createObjectURL(await (await fetch(fs[i].url)).blob()), a = document.createElement('a');
+          a.href = u; a.download = fs[i].name; a.click(); setTimeout(URL.revokeObjectURL, 5000, u);
+        }
+      } catch (e) { $('cp-msg').textContent = 'The photos were not downloaded. Try again.'; }
+      dl.disabled = false;
+    });
+  }
+  document.getElementById('cp-close').addEventListener('click', cpClose);
+  document.getElementById('cp-modal').addEventListener('click', function (e) { if (e.target === this) cpClose(); });
+  document.getElementById('cp-btn').addEventListener('click', function () { openComplaints(''); });
+  document.getElementById('cp-btn').addEventListener('keydown', function (e) { if (e.key === 'Enter') openComplaints(''); });
 
   // ── Raise-ticket popup ──
   var escModal = document.getElementById('esc-modal');
@@ -3446,6 +3544,7 @@ window.TMSku = (function () {
     var tile = TILES.filter(function (t) { return t.key === tileFilter; })[0];
     document.getElementById('panel-title').textContent = tile ? tile.label : 'All cases';
     document.getElementById('rs-btn').hidden = !(tileFilter === 'inprocess' && canEditOrder());   // Print Repair Slip: In process tab only
+    cpButton();
     var inTile = cases.filter(tileTest(tileFilter));
     colBase.case = inTile; markColFilters('case');
     var rows = inTile.filter(function (c) {
@@ -3513,6 +3612,8 @@ window.TMSku = (function () {
         '<td>' + tatCellHtml(c.tat) + '</td>' +
         '<td class="act-cell">' + actionCellHtml(c) + '</td>';
       tr.addEventListener('click', function () { openCase(c); });
+      var cpT = tr.querySelector('.cp-tag');
+      if (cpT) cpT.addEventListener('click', function (ev) { ev.stopPropagation(); openComplaints(cpT.dataset.awb); });
       var ab = tr.querySelector('[data-act="esc"]');
       if (ab) ab.addEventListener('click', function (ev) { ev.stopPropagation(); openEsc(c); });
       var cb = tr.querySelector('[data-act="called"]');
@@ -8917,7 +9018,7 @@ window.TMSku = (function () {
       }
     }
     try {
-      var reqP = Promise.all([loadRequests(), loadQueries(), loadGrievances()]);
+      var reqP = Promise.all([loadRequests(), loadQueries(), loadGrievances(), loadComplaints()]);
       var res = await api('delhiveryListOrders&limit=500' + (force ? '&refresh=1' : ''));
       await reqP;
       if (!res || !res.ok) throw new Error((res && res.error) || 'failed');
@@ -8973,7 +9074,7 @@ window.TMSku = (function () {
     document.querySelectorAll('.cc-upd').forEach(function (el) { el.textContent = txt; });
   }
   function ccUserBusy() {
-    if (['case-modal', 'esc-modal', 'rs-modal', 'qry-modal'].some(function (id) { var m = document.getElementById(id); return m && !m.hidden; })) return true;
+    if (['case-modal', 'esc-modal', 'cp-modal', 'rs-modal', 'qry-modal'].some(function (id) { var m = document.getElementById(id); return m && !m.hidden; })) return true;
     if (document.querySelector('.rq-lb:not([hidden])')) return true;          // photo viewer
     var a = document.activeElement;                                          // typing in a form (search boxes are fine)
     return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && ['q', 'req-q', 'qry-q', 'gs-q'].indexOf(a.id) === -1);
@@ -8993,7 +9094,7 @@ window.TMSku = (function () {
   }
   setInterval(ccTick, CC_CHECK_MS);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) ccTick(); });   // back on the tab → check now
-  ['case-modal', 'esc-modal', 'rs-modal', 'qry-modal'].forEach(function (id) {   // popup just closed → catch up now
+  ['case-modal', 'esc-modal', 'cp-modal', 'rs-modal', 'qry-modal'].forEach(function (id) {   // popup just closed → catch up now
     var m = document.getElementById(id); if (!m) return;
     new MutationObserver(function () { if (m.hidden) setTimeout(ccTick, 300); }).observe(m, { attributes: true, attributeFilter: ['hidden'] });
   });

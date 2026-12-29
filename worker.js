@@ -2239,7 +2239,8 @@ const ACTION_TIERS = {
   // — Reverse pickup: mark a parcel as received at the warehouse. —
   delhiveryMarkReceived: 'manager_up', delhiveryMarkRefunded: 'manager_up',
   // — Scan Returns page (28-Dec-2026): Field Operations scans a parcel in = "Arrived" only, never Received. —
-  ccScanParcel: 'scanner_app', ccScanArrive: 'scanner_app', ccScanToday: 'scanner_app', ccScanRead: 'scanner_app', ccScanPhotos: 'scanner_app',
+  ccScanParcel: 'scanner_app', ccScanArrive: 'scanner_app', ccScanToday: 'scanner_app', ccScanRead: 'scanner_app', ccScanPhotos: 'scanner_app', ccProblemSave: 'scanner_app',
+  ccProblemList: 'viewer_read', ccProblemFiles: 'viewer_read', ccProblemUpdate: 'manager_up',   // courier complaints (29-Dec-2026)
   // — CC inward (05-Dec-2026): received units → one UC PO a day (CCR/DDMMYY), made by hand from Approvals. —
   ccInwardList: 'viewer_read', ccInwardTrail: 'viewer_read', ccInwardSave: 'manager_up', ccInwardRemove: 'manager_up',
   ccInwardPutawayDone: 'manager_up', ccInwardManualDone: 'manager_up', ccInwardRetry: 'manager_up', ccInwardCreatePo: 'manager_up', ccInwardRunBatch: 'admin_only',
@@ -2349,7 +2350,8 @@ const ALWAYS_GATED = new Set(['fbrLoad', 'fbrGet', 'fbrArrive', 'fbrReceive', 'f
   'qryList', 'qryFiles', 'qryReply', 'qryClose', 'qryReopen',
   'ccShareAdd', 'ccWaSharesList', 'ccClaimAddsList', 'ccGrievanceSync', 'ccGrievanceList', 'ccGrievanceMails', 'ccGrievanceFile', 'ccGrievancePhone', 'ccGrievanceVerdict', 'ccGrievanceReplyDraft', 'ccGrievancePhoneSave', 'ccGrievanceReply', 'ccGrievanceClose', 'ccGrievanceReopen', 'ccGrievanceConnect', 'ccGrievanceMakeRequest', 'ccGrievanceMailbox', 'ccClaimShare', 'ccCaseAddSilent',
   'perfLoad', 'perfOpen', 'perfWorkAdd', 'perfWorkDecide', 'perfSettingSave', 'perfZohoSync',
-  'ccScanParcel', 'ccScanArrive', 'ccScanToday', 'ccScanRead', 'ccScanPhotos']);  // 23-Dec-2026: Care actions need a login
+  'ccScanParcel', 'ccScanArrive', 'ccScanToday', 'ccScanRead', 'ccScanPhotos',
+  'ccProblemSave', 'ccProblemList', 'ccProblemFiles', 'ccProblemUpdate']);  // 23-Dec-2026: Care actions need a login
 
 function getAuthRequirement(act) {
   return ACTION_TIERS[act] || 'manager_up'; // fail-closed default for anything unmapped
@@ -8190,6 +8192,12 @@ const portalWorker = {
         //   only a number that is really in our bookings counts. Sends the customer's name (Naimuddin, 28-Dec-2026), never phone or address.
         // Product pictures for Scan Returns, asked for after the list so a scan never waits (Naimuddin, 29-Dec-2026)
         if (act === 'ccScanPhotos') return json({ ok: true, photos: await scanPhotos(env, body.products, body.orders) });
+        // Problem with a parcel that came back → complaint to the courier (Naimuddin, 29-Dec-2026)
+        if (/^ccProblem(Save|List|Files|Update)$/.test(act || '')) {
+          const su = (await resolveSession(request, env.DB)) || {};
+          const out = await courierComplaints(env, act, body, String(su.display_name || su.username || 'unknown'));
+          return json(out, out.ok ? 200 : out.status || 400);
+        }
         if (act === 'ccScanParcel' || act === 'ccScanArrive' || act === 'ccScanToday' || act === 'ccScanRead') {
           await ensureDelhiveryTable(env.DB);
           await ensureShopShipTable(env.DB);
@@ -8200,7 +8208,8 @@ const portalWorker = {
             const day = older ? body.day : today, start = Date.parse(day + 'T00:00:00+05:30');
             const [from, to] = [start, start + 864e5].map(t => new Date(t).toISOString().slice(0, 19).replace('T', ' '));
             const scanned = async table => (await env.DB.prepare(`SELECT * FROM ${table} WHERE arrived_at >= ? AND arrived_at < ? ORDER BY arrived_at DESC LIMIT 200`).bind(from, to).all()).results || [];
-            const parcels = (await scanned('delhivery_orders')).map(scanParcelView).concat((await scanned('shopify_shipments')).map(scanShopView))
+            const bad = await complaintKinds(env.DB), kind = p => bad[p.awb] ? { ...p, problem: bad[p.awb] } : p;
+            const parcels = (await scanned('delhivery_orders')).map(scanParcelView).concat((await scanned('shopify_shipments')).map(scanShopView)).map(kind)
               .sort((a, b) => String(b.arrived_at).localeCompare(String(a.arrived_at)));
             if (older) return json({ ok: true, day, parcels });
             // Coming parcels go along, so the page can show a scanned one at once (Naimuddin, 28-Dec-2026). ccScanArrive always checks again.
@@ -8210,7 +8219,7 @@ const portalWorker = {
               AND (track_stage IN ('RTO', 'RTO Delivered') OR uc_status = 'RETURN_EXPECTED') ORDER BY shipped_at DESC LIMIT 1000`).all()).results || [];
             return json({ ok: true, day, parcels,
               coming: coming.map(r => ({ state: scanParcelState(r), parcel: scanParcelView(r) })).filter(x => x.state === 'found' || x.state === 'arrived')
-                .concat(shop.map(r => ({ state: scanShopState(r), parcel: scanShopView(r) }))) });
+                .concat(shop.map(r => ({ state: scanShopState(r), parcel: scanShopView(r) }))).map(x => ({ ...x, parcel: kind(x.parcel) })) });
           }
           if (act === 'ccScanRead') {
             const img = String(body.image || '');
@@ -10210,6 +10219,75 @@ async function scanOtherSource(env, awb) {
   const ch = String((pack && pack.channel) || '');
   if (flex || box || /amazon/i.test(ch)) return named('Amazon');
   return web || /shopify/i.test(ch) ? named('Shopify') : null;
+}
+// ── Courier complaints (Naimuddin, 29-Dec-2026) ──
+//   Scan Returns: wrong product / missing / damaged / empty box, with photos. The parcel is saved as arrived too.
+//   The office files it by hand on the courier's own page (no API there) and keeps number + status here. One per AWB,
+//   the same as the courier's rule. Photos: private service-requests bucket, folder problems/<AWB>/.
+const PROBLEM_KINDS = ['Wrong product', 'Item missing', 'Damaged', 'Empty box', 'Other'];
+const PROBLEM_STATUS = ['to_file', 'filed', 'accepted', 'rejected', 'not_needed'];
+const ensureCourierComplaints = onceEnsure('ensureCourierComplaints', async function ensureCourierComplaints_run(DB) {
+  await DB.prepare(`CREATE TABLE IF NOT EXISTS courier_complaints (
+    awb TEXT PRIMARY KEY, source TEXT, request TEXT, order_id TEXT, courier TEXT, customer TEXT, product TEXT, type TEXT,
+    kind TEXT, note TEXT, files_json TEXT, delivered_at TEXT, reported_at TEXT DEFAULT (datetime('now')), reported_by TEXT,
+    status TEXT DEFAULT 'to_file', complaint_no TEXT, status_at TEXT, status_by TEXT)`).run();
+});
+async function complaintKinds(DB) {   // { awb: kind } of the last 60 days, for the Scan Returns list
+  await ensureCourierComplaints(DB);
+  const rows = (await DB.prepare("SELECT awb, kind FROM courier_complaints WHERE status <> 'not_needed' AND reported_at >= datetime('now', '-60 days')").all()).results || [];
+  return Object.fromEntries(rows.map(r => [r.awb, r.kind]));
+}
+async function courierComplaints(env, act, body, who) {
+  const DB = env.DB;
+  await ensureCourierComplaints(DB);
+  const awb = String(body.awb || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const old = awb ? await DB.prepare('SELECT * FROM courier_complaints WHERE awb = ?').bind(awb).first() : null;
+  if (act === 'ccProblemList') {   // open ones always, finished ones for 60 days
+    const rows = (await DB.prepare("SELECT * FROM courier_complaints WHERE status IN ('to_file', 'filed') OR status_at >= datetime('now', '-60 days') ORDER BY reported_at DESC LIMIT 1000").all()).results || [];
+    return { ok: true, rows: rows.map(({ files_json, ...r }) => ({ ...r, photos: JSON.parse(files_json || '[]').length })) };
+  }
+  if (act === 'ccProblemFiles') return old ? { ok: true, files: await srSignedFiles(env, old) } : { ok: false, status: 404, error: 'Complaint not found' };
+  if (act === 'ccProblemUpdate') {
+    if (!old) return { ok: false, status: 404, error: 'Complaint not found' };
+    const no = body.complaint_no === undefined ? old.complaint_no : String(body.complaint_no || '').trim().slice(0, 60) || null;
+    let st = body.status === undefined ? old.status : body.status;
+    if (!PROBLEM_STATUS.includes(st)) return { ok: false, error: 'Unknown status' };
+    if (body.status === undefined && no && st === 'to_file') st = 'filed';   // a number is there = it is filed
+    await DB.prepare("UPDATE courier_complaints SET status = ?, complaint_no = ?, status_at = datetime('now'), status_by = ? WHERE awb = ?").bind(st, no, who, awb).run();
+    return { ok: true, status: st, complaint_no: no };
+  }
+  // ccProblemSave { awb, kind, note, photos: [jpeg data URL] }
+  if (!PROBLEM_KINDS.includes(body.kind)) return { ok: false, error: 'Choose what is wrong' };
+  const photos = Array.isArray(body.photos) ? body.photos : [];
+  if (photos.length < 2 || photos.length > 5) return { ok: false, error: 'Add 2 to 5 photos' };
+  if (photos.some(p => !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(String(p)) || p.length > 3 * 1024 * 1024)) return { ok: false, error: 'Photo not usable. Take it again' };
+  const note = String(body.note || '').trim().slice(0, 300);
+  if (body.kind === 'Other' && !note) return { ok: false, error: 'Write in the note what is wrong' };
+  await ensureDelhiveryTable(DB);
+  await ensureShopShipTable(DB);
+  const rows = (await DB.prepare('SELECT * FROM delhivery_orders WHERE waybill = ? AND delhivery_ok = 1 ORDER BY created_at DESC').bind(awb).all()).results || [];
+  const care = rows.find(r => scanParcelState(r) === 'found') || rows[0];
+  const row = care || (awb.length >= 8 ? await DB.prepare('SELECT * FROM shopify_shipments WHERE awb = ?').bind(awb).first() : null);
+  const state = !row ? '' : care ? scanParcelState(row) : scanShopState(row);
+  if (!['found', 'arrived', 'received'].includes(state)) return { ok: false, error: 'This parcel is not a return. Tell the Customer Care team.' };
+  const view = care ? scanParcelView(row) : scanShopView(row);
+  if (old && old.status !== 'not_needed') return { ok: true, state: 'reported', parcel: { ...view, problem: old.kind } };
+  const files = photos.map((p, i) => ({ path: 'problems/' + awb + '/' + (i + 1) + '.jpg', name: awb + '-' + (i + 1) + '.jpg', mime: 'image/jpeg', base64: p.slice(p.indexOf(',') + 1) }));
+  const saved = await Promise.all(files.map(f => srPutFile(env, f.path, f).catch(e => { console.error('problem photo:', e.message); return false; })));
+  if (saved.includes(false)) return { ok: false, status: 502, error: 'The photos were not saved. Try again.' };
+  if (state === 'found') {
+    if (care) await DB.prepare("UPDATE delhivery_orders SET arrived_at = datetime('now'), arrived_by = ? WHERE id = ? AND arrived_at IS NULL").bind(who, row.id).run();
+    else await DB.prepare("UPDATE shopify_shipments SET arrived_at = datetime('now'), arrived_by = ? WHERE awb = ? AND arrived_at IS NULL").bind(who, awb).run();
+    view.arrived_at = new Date().toISOString().slice(0, 19).replace('T', ' ');
+  }
+  // The courier counts its days from the delivery: the earlier of its delivery scan and our own scan
+  const ms = t => { const x = String(t || ''); const d = Date.parse(/^\d{4}-\d\d-\d\d \d/.test(x) ? x.replace(' ', 'T') + 'Z' : x); return isNaN(d) ? Infinity : d; };
+  const got = Math.min(care && row.direction === 'reverse' ? ms(row.delivered_at) : Infinity, ms(view.arrived_at), ms(view.received_at), Date.now());
+  await DB.prepare(`INSERT OR REPLACE INTO courier_complaints (awb, source, request, order_id, courier, customer, product, type, kind, note, files_json, delivered_at, reported_by, status, status_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'to_file', datetime('now'))`)
+    .bind(awb, view.source, String(view.request || ''), String(row.order_id || ''), view.courier, view.customer, view.product, view.type, body.kind, note || null,
+      JSON.stringify(files.map(({ base64, ...f }) => f)), new Date(got).toISOString(), who).run();
+  return { ok: true, state: 'saved', parcel: { ...view, problem: body.kind } };
 }
 // { products: ['TCS-4B', 'A + B'], orders: ['TT4104'] } → { 'TCS-4B': [url], 'A + B': [url, url], TT4104: [url] }
 async function scanPhotos(env, products, orders) {
@@ -15989,12 +16067,13 @@ async function srMilestoneEmails(env) {
 // team actions, courier tracking, payment checks, even edits made directly
 // in D1 — so no code path can forget to bump it.
 let CC_TRIGGERS_READY = false;
-const CC_WATCHED_TABLES = ['warranty_claims', 'delhivery_orders', 'repair_payments', 'general_queries', 'cc_grievances'];
+const CC_WATCHED_TABLES = ['courier_complaints', 'warranty_claims', 'delhivery_orders', 'repair_payments', 'general_queries', 'cc_grievances'];
 async function ensureCcChangeCounter(DB) {
   if (CC_TRIGGERS_READY) return;
   await DB.prepare('CREATE TABLE IF NOT EXISTS cc_changes (k TEXT PRIMARY KEY, v INTEGER NOT NULL DEFAULT 0)').run();
   await DB.prepare("INSERT OR IGNORE INTO cc_changes (k, v) VALUES ('cc', 0)").run();
   await ensureQueriesTable(DB);   // its trigger needs the table
+  await ensureCourierComplaints(DB);
   await ensureCcGrievances(DB);
   for (const tbl of CC_WATCHED_TABLES) {
     for (const ev of ['INSERT', 'UPDATE', 'DELETE']) {

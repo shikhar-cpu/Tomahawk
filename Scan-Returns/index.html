@@ -16,7 +16,8 @@ try { if (localStorage.getItem('tm_theme') !== 'dark') document.documentElement.
 <!--
   Scan Returns: Field Operations scans customer care and Shopify parcels that come back to the warehouse. 28-Dec-2026.
   It only saves "Arrived". Admin / Faique still checks the parcel and marks it Received in the Customer Care Dashboard.
-  Worker actions: ccScanParcel / ccScanArrive / ccScanToday / ccScanRead (only the customer's name is sent here, no phone or address).
+  "Report a problem" also notes what is wrong, with photos, for a complaint to the courier (Dashboard > Courier complaints).
+  Worker actions: ccProblemSave / ccScanPhotos / ccScanParcel / ccScanArrive / ccScanToday / ccScanRead (only the customer's name is sent here, no phone or address).
   Login: the shared tm_session_v1, or the team site's single login (signIn below), same as the hub.
 -->
 <style>
@@ -325,6 +326,18 @@ html, body { overflow-x: hidden; }
 /* One main button: Scan, and Parcel arrived once a parcel is found (Naimuddin, 29-Dec-2026) */
 .sr:has(#arrive) #cam-btn { display: none; }
 .res { position: relative; } .res:has(#drop) .top { padding-right: 46px; } .sr #drop { position: absolute; top: 10px; right: 10px; width: 44px; min-height: 44px; padding: 0; font-size: 20px; line-height: 1; background: none; border-color: transparent; color: var(--text-secondary); }
+/* Report a problem (Naimuddin, 29-Dec-2026): a full screen over the page, its buttons at the bottom like the main ones */
+.sr .prob-b { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; margin-bottom: 14px; color: var(--c-red); border-color: var(--c-red-border); font-size: 14px; } .prob-b svg { width: 18px; height: 18px; flex: none; }
+#prob { position: fixed; inset: 0; z-index: 400; display: flex; flex-direction: column; background: var(--bg-base); font-size: 15px; }
+.pb-in { flex: 1; min-height: 0; overflow-y: auto; padding: 18px clamp(14px, 2.5vw, 36px); } .pb-in h2 { font-size: 21px; margin-bottom: 4px; overflow-wrap: anywhere; } .pb-in h3 { font-size: 15px; margin: 20px 0 8px; }
+.pb-k { display: flex; flex-wrap: wrap; gap: 9px; } #prob button { font: 600 15px var(--font-body); min-height: 48px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--border-default); background: var(--bg-surface); color: var(--text-primary); cursor: pointer; }
+#prob .pb-k button { border-radius: 24px; } #prob .pb-k button[aria-pressed="true"], #prob #pb-save { background: #dc2626; border-color: #dc2626; color: #fff; }
+.pb-p { display: flex; flex-wrap: wrap; gap: 10px; } .pb-p div { position: relative; } .pb-p img { width: 104px; height: 104px; object-fit: cover; border-radius: 10px; border: 1px solid var(--border-default); display: block; }
+#prob .pb-p .x { position: absolute; top: -6px; right: -6px; width: 34px; min-height: 34px; padding: 0; border-radius: 50%; } #prob .pb-p .add { width: 104px; min-height: 104px; padding: 6px; border: 2px dashed var(--border-strong); font-size: 13px; display: grid; place-items: center; align-content: center; gap: 6px; }
+#prob textarea { width: 100%; min-height: 84px; padding: 12px 14px; border-radius: 10px; border: 2px solid var(--accent-border); background: var(--bg-surface); color: var(--text-primary); font: 500 16px var(--font-body); resize: vertical; } #prob textarea:focus { outline: none; border-color: #F5A800; }
+.pb-d { flex: none; display: flex; gap: 10px; padding: 14px 14px calc(26px + env(safe-area-inset-bottom)); background: var(--bg-surface); border-top: 1px solid var(--border-default); } #prob .pb-d button { min-height: 62px; } #prob .pb-d button:last-child { flex: 1; font-size: 17px; } #prob button:disabled { opacity: .55; }
+#prob .pb-e { color: var(--c-red); font-weight: 600; margin-top: 14px; } .pb-shot { position: absolute; inset: 0; background: #000; display: flex; flex-direction: column; } .pb-shot video { flex: 1; min-height: 0; width: 100%; object-fit: contain; } .pb-shot p { padding: 14px; text-align: center; color: #fff; font-weight: 600; } #prob #pb-snap { background: #F5A800; border-color: #F5A800; color: #181818; }
+.tag.bad { background: #dc2626; border-color: #dc2626; color: #fff; }
 .cams button { min-height: 56px !important; display: flex; align-items: center; justify-content: center; gap: 10px; } .cams svg { flex: none; }
 .cam p { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 14px; text-align: center; font-size: 14px; font-weight: 600; color: #fff; background: rgba(0,0,0,.6); }
 .sr #light { position: absolute; top: 10px; right: 10px; z-index: 2; min-height: 44px; background: rgba(0,0,0,.6); color: #fff; border-color: rgba(255,255,255,.5); }
@@ -405,6 +418,19 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
     <div class="days" id="days" hidden><button id="day-b" aria-label="Day before">&#8249;</button><button id="day-f" aria-label="Next day">&#8250;</button></div></div>
     <div id="list"><div class="sk"></div><div class="sk"></div></div><button id="all" hidden></button></section>
 </main>
+<div id="prob" role="dialog" aria-modal="true" aria-labelledby="pb-t" hidden>
+  <div class="pb-in">
+    <h2 id="pb-t">Report a problem</h2><p class="m" id="pb-p"></p>
+    <h3>What is wrong?</h3><div class="pb-k" id="pb-k"></div>
+    <h3>Photos (2 needed)</h3><div class="pb-p" id="pb-ph"></div>
+    <p class="m" style="margin-top:8px">First the box with the tracking number, then what came inside. The number must be readable, the courier asks for it.</p>
+    <h3><label for="pb-n">Note</label></h3><textarea id="pb-n" maxlength="300" placeholder="Example: a drill came in place of the chainsaw"></textarea>
+    <p class="pb-e" id="pb-e" role="alert"></p>
+  </div>
+  <div class="pb-d"><button id="pb-back">Back</button><button id="pb-save">Save problem</button></div>
+  <div class="pb-shot" id="pb-shot" hidden><p id="pb-tip"></p><video id="pb-v" playsinline muted></video><div class="pb-d"><button id="pb-stop">Close</button><button id="pb-snap">Take photo</button></div></div>
+  <input type="file" id="pb-f" accept="image/*" hidden>
+</div>
 <script>
 (function () {
   const WORKER_URL = 'https://tomahawk-returns.naimuddin.workers.dev';
@@ -471,7 +497,8 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
   // Red warning for a parcel that was scanned or received before
   function warn(title, line, p) {
     $('res').innerHTML = `<div class="res warn" role="alert"><div class="wh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5L2.5 20h19L12 3.5z"/><path d="M12 10v4.5M12 17.3v.1"/></svg><div><h3>${title}</h3><p>${line}</p></div></div>` +
-      `<div class="top">${logo(p.source)}<div><b>${NAME[p.source] || ''}</b></div></div>${info(p)}${tell('This parcel is already saved. Do not count it again.')}</div>`;
+      `<div class="top">${logo(p.source)}<div><b>${NAME[p.source] || ''}</b></div></div>${info(p)}${tell('This parcel is already saved. Do not count it again.')}${p.problem ? tell('<b>Problem saved: ' + esc(p.problem) + '</b>') : '<div style="margin-top:12px">' + probBtn(p) + '</div>'}</div>`;
+    if (!p.problem) bindProb(p);
     $('res').firstChild.scrollIntoView({ block: 'nearest' });
     if (navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 200]);
   }
@@ -502,13 +529,14 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
     if (p) loadPics([p]);
     if (r.by_ai) $('q').value = p ? p.awb : r.awb;
     if (r.state === 'found') {
-      card('ok', 'Parcel found', (r.by_ai ? tell('<b>Read by AI.</b> Check that the number below is the same as on the parcel.') : '') + info(p) + '<button class="p" id="arrive">Parcel arrived</button><button id="drop" aria-label="Close without saving" title="Close without saving">&#10005;</button>', p.source);
+      card('ok', 'Parcel found', (r.by_ai ? tell('<b>Read by AI.</b> Check that the number below is the same as on the parcel.') : '') + info(p) + probBtn(p) + '<button class="p" id="arrive">Parcel arrived</button><button id="drop" aria-label="Close without saving" title="Close without saving">&#10005;</button>', p.source);
       const shown = Date.now();
       $('arrive').onclick = () => { if (Date.now() - shown > 600) arrive(p); };   // it comes up where "Stop camera" was: a late tap there must not save
+      bindProb(p);
       $('drop').onclick = () => { no++; $('res').innerHTML = ''; $('q').value = ''; ready(); };   // wrong parcel: back to Scan, nothing saved
       $('res').firstChild.scrollIntoView({ block: 'nearest' });
     } else if (r.state === 'saved') {
-      card('ok', 'Saved. Scan the next parcel.', tell(p.source === 'Shopify' ? 'Shopify order ' + esc(p.request) + ' is noted as arrived.' : 'Customer Care can now check ' + esc(p.request) + '.'), p.source);
+      card('ok', 'Saved. Scan the next parcel.', (p.problem ? tell('<b>Problem saved: ' + esc(p.problem) + '</b>. The office makes the courier complaint.') : '') + tell(p.source === 'Shopify' ? 'Shopify order ' + esc(p.request) + ' is noted as arrived.' : 'Customer Care can now check ' + esc(p.request) + '.'), p.source);
       $('q').value = ''; loadToday();
     } else if (r.state === 'arrived') warn('Already scanned', 'Scanned before: ' + esc(when(p.arrived_at)), p);
     else if (r.state === 'received') warn('Already received', 'Received: ' + esc(when(p.received_at)), p);
@@ -553,6 +581,76 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
     show(r); ready();
     if (r.state === 'saved' && touch) camStart(r.parcel);
   }
+  // ── Report a problem: what is wrong + 2 to 5 photos + note. Saves the parcel as arrived too. ──
+  const probBtn = p => '<button class="prob-b" id="prob-b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5L2.5 20h19L12 3.5z"/><path d="M12 10v4.5M12 17.3v.1"/></svg>Report a problem</button>';
+  const bindProb = p => { $('prob-b').onclick = () => probOpen(p); };
+  let pb = null, shotStream = null, shotNo = 0;
+  function probOpen(p) {
+    if (camOn()) camStop();
+    if (!pb || pb.p.awb !== p.awb) { pb = { p, kind: '', photos: [] }; $('pb-n').value = ''; }   // Back and open again: nothing is lost
+    $('pb-p').textContent = p.request + ' · ' + (p.product || '') + ' · ' + p.courier + ' ' + p.awb; $('pb-e').textContent = '';
+    $('prob').hidden = false; $('app').inert = true; probDraw();
+    history.pushState({ prob: 1 }, '');            // the phone's Back button closes this screen, not the app
+  }
+  function probClose() { shotStop(); $('prob').hidden = true; $('app').inert = false; }
+  window.addEventListener('popstate', () => {
+    if ($('prob').hidden) return;
+    if (!$('pb-shot').hidden || (pb && pb.busy)) { shotStop(); history.pushState({ prob: 1 }, ''); return; }
+    probClose();
+  });
+  function probDraw() {
+    $('pb-k').innerHTML = ['Wrong product', 'Item missing', 'Damaged', 'Empty box', 'Other'].map(k => `<button aria-pressed="${pb.kind === k}">${k}</button>`).join('');
+    $('pb-k').querySelectorAll('button').forEach(b => { b.onclick = () => { pb.kind = b.textContent; $('pb-e').textContent = ''; probDraw(); }; });
+    $('pb-ph').innerHTML = pb.photos.map((u, i) => `<div><img src="${u}" alt="Photo ${i + 1}"><button class="x" data-i="${i}" aria-label="Remove photo ${i + 1}">&#10005;</button></div>`).join('') +
+      (pb.photos.length < 5 ? '<button class="add" id="pb-add"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>' + (pb.photos.length ? 'Add photo' : 'Take photos') + '</button>' : '');
+    $('pb-ph').querySelectorAll('.x').forEach(b => { b.onclick = () => { pb.photos.splice(+b.dataset.i, 1); probDraw(); }; });
+    if ($('pb-add')) $('pb-add').onclick = shotStart;
+  }
+  function addPhoto(src, w, h) {
+    const c = document.createElement('canvas'), k = Math.min(1, 1600 / Math.max(w, h));
+    c.width = Math.round(w * k); c.height = Math.round(h * k); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+    pb.photos.push(c.toDataURL('image/jpeg', 0.8)); $('pb-e').textContent = ''; probDraw();
+  }
+  const shotTip = () => { const n = pb.photos.length; $('pb-tip').textContent = n === 0 ? 'Photo 1: the box, tracking number readable' : n === 1 ? 'Photo 2: what came inside' : 'Photo ' + (n + 1); };
+  function shotStop() { shotNo++; if (shotStream) { shotStream.getTracks().forEach(t => t.stop()); shotStream = null; } $('pb-v').srcObject = null; $('pb-shot').hidden = true; }
+  // Our own camera, so the person never leaves the app. No camera (PC) or not allowed: the file picker.
+  async function shotStart() {
+    const my = ++shotNo;
+    try {
+      const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+      if (my !== shotNo) { st.getTracks().forEach(t => t.stop()); return; }
+      shotStream = st; $('pb-shot').hidden = false; shotTip(); $('pb-v').srcObject = st; await $('pb-v').play();
+    } catch (e) { if (my !== shotNo) return; shotStop(); $('pb-f').click(); }
+  }
+  $('pb-snap').onclick = () => {
+    const v = $('pb-v'); if (!v.videoWidth) return;
+    addPhoto(v, v.videoWidth, v.videoHeight); if (navigator.vibrate) navigator.vibrate(60);
+    if (pb.photos.length === 2 || pb.photos.length >= 5) shotStop(); else shotTip();
+  };
+  $('pb-stop').onclick = shotStop;
+  $('pb-f').onchange = async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    const i = new Image(), u = URL.createObjectURL(f);
+    try { i.src = u; await i.decode(); addPhoto(i, i.naturalWidth, i.naturalHeight); } catch (x) { $('pb-e').textContent = 'This file is not a photo.'; }
+    URL.revokeObjectURL(u);
+  };
+  $('pb-back').onclick = () => history.back();
+  $('pb-save').onclick = async () => {
+    const note = $('pb-n').value.trim(), b = $('pb-save'), my = no;
+    const miss = !pb.kind ? 'Choose what is wrong.' : pb.photos.length < 2 ? 'Take 2 photos: the box with the tracking number, and what came inside.' : pb.kind === 'Other' && !note ? 'Write in the note what is wrong.' : '';
+    if (miss) { $('pb-e').textContent = miss; $('pb-e').scrollIntoView({ block: 'nearest' }); return; }
+    const send = () => api('ccProblemSave', { awb: pb.p.awb, kind: pb.kind, note, photos: pb.photos });
+    pb.busy = true; b.disabled = $('pb-back').disabled = true; b.textContent = 'Saving…'; $('pb-e').textContent = '';
+    let r = await send();
+    if (r.authError) { localStorage.removeItem(SESSION_KEY); await signIn(null); r = await send(); }   // session ran out: the photos must not be lost
+    pb.busy = false; b.disabled = $('pb-back').disabled = false; b.textContent = 'Save problem';
+    if (!r.ok) { $('pb-e').textContent = 'Not saved. ' + (r.error || 'Try again.'); $('pb-e').scrollIntoView({ block: 'nearest' }); return; }
+    pb = null; probClose(); history.back();
+    if (my !== no) { loadToday(); return; }
+    if (r.state === 'reported') { warn('Problem already saved', esc(r.parcel.problem), r.parcel); loadToday(); return; }
+    show(r); ready();
+    if (touch) camStart(r.parcel);
+  };
   // Stays above the camera until it is saved, so a failed parcel is never lost
   function notSaved(p, why) {
     const d = document.createElement('div');
@@ -595,7 +693,7 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
     $('all').hidden = !open && !older && list.length <= 3;
     $('all').textContent = open ? 'Show less' : older ? 'View history \u203a' : 'View all ' + list.length + ' scans of today \u203a';
     $('list').innerHTML = (open ? list : list.slice(0, 3)).map(p => `<div class="it">${logo(p.source)}<div><b>${esc(p.product || p.request)}</b><span class="m">${esc(p.request)} · ${p.customer ? esc(p.customer) + ' · ' : ''}${esc(p.courier)} · ${esc(when(p.arrived_at))}</span></div>` +
-      `<span class="tag">${p.received_at ? 'Received' : 'Arrived'}</span></div>`).join('') || tell(day ? 'No parcel scanned on this day.' : 'No parcel scanned today.');
+      `<span class="tag${p.problem ? ' bad' : ''}">${p.problem ? esc(p.problem) : p.received_at ? 'Received' : 'Arrived'}</span></div>`).join('') || tell(day ? 'No parcel scanned on this day.' : 'No parcel scanned today.');
   }
 
   async function goDay(step) {
@@ -691,7 +789,7 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
     try {
       const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
       if (my !== camNo) { st.getTracks().forEach(t => t.stop()); return; }   // stopped while it was opening
-      stream = st; $('cam').hidden = false; $('cam-tip').textContent = last ? '✓ ' + last.request + ' saved. Scan the next parcel' : 'Hold the barcode on the red line';
+      stream = st; $('cam').hidden = false; $('cam-tip').textContent = last ? '✓ ' + last.request + (last.problem ? ' saved with a problem' : ' saved') + '. Scan the next parcel' : 'Hold the barcode on the red line';
       const v = $('video'), track = st.getVideoTracks()[0];
       v.srcObject = st; await v.play();
       tune(track); aiLook(v, my, last);
@@ -743,13 +841,13 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
   $('type-btn').addEventListener('click', () => typing($('form').hidden));
   // PC: a hand scanner "types" the number, so the first key opens the box and goes into it
   document.addEventListener('keydown', e => {
-    if (touch || !$('form').hidden || $('app').hidden || e.ctrlKey || e.metaKey || e.altKey || !/^[a-z0-9]$/i.test(e.key)) return;
+    if (touch || !$('form').hidden || $('app').hidden || !$('prob').hidden || e.ctrlKey || e.metaKey || e.altKey || !/^[a-z0-9]$/i.test(e.key)) return;
     $('q').value = ''; typing(true);
   });
   $('form').addEventListener('submit', e => { e.preventDefault(); find($('q').value); });
   $('cam-btn').addEventListener('click', () => camOn() ? camStop() : camStart());
-  document.addEventListener('visibilitychange', () => { if (document.hidden && camOn()) camStop(); if (!document.hidden && coming) loadToday(true); });
-  setInterval(() => { if (!document.hidden && coming) loadToday(true); }, 60000);
+  document.addEventListener('visibilitychange', () => { if (document.hidden && camOn()) camStop(); if (document.hidden) shotStop(); if (!document.hidden && coming && $('prob').hidden) loadToday(true); });
+  setInterval(() => { if (!document.hidden && coming && $('prob').hidden) loadToday(true); }, 60000);
   $('header-logout-btn').addEventListener('click', async () => { await api('logout', {}); localStorage.removeItem(SESSION_KEY); goToHub(); });
   $('theme-btn').addEventListener('click', () => {
     const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
