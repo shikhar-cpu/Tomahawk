@@ -12126,19 +12126,26 @@ function grvText(payload) {
   }
   t = t.replace(/\r\n?/g, '\n');
   // Drop the copy of the older mails under a reply, only when every line below it is quoted
+  const z = t.search(/\n[ \t>]*-{4} ?on [^\n]{5,200}(?:\n[^\n]{0,200})?wrote ?-{4}/i);   // Zoho Desk's quote line
+  if (z > 0) t = t.slice(0, z);
   const q = /\n[^\n]*(?:\n[^\n]*)?\bwrote:[ \t]*\n+(?=>)/.exec(t);
   if (q && t.slice(q.index + q[0].length).split('\n').every(l => !l.trim() || l.startsWith('>'))) t = t.slice(0, q.index);
   return t.replace(/\n[ \t]*(?:\n[ \t]*)+/g, '\n\n').trim().slice(0, 20000);
 }
-function grvClaims(...texts) { return [...new Set((texts.join(' ').toUpperCase().match(/\b(?:WRN|SRN|DRN|NV|QRY|WN|SN|WC)-\d{6}-\d{2,3}\b/g) || []))]; }
+// Request IDs in a mail, also written as WRN26103101. The example ID in our own Mail 1 (quoted in the answer) is not one.
+function grvClaims(...texts) {
+  const t = texts.join(' ').replace(/looks[^a-z0-9]+like[^a-z0-9]+WRN-261229-01/gi, ' ').toUpperCase();
+  return [...new Set([...t.matchAll(/\b(WRN|SRN|DRN|NV|QRY|WN|SN|WC)[- ]?(\d{6})-?(\d{2,3})\b/g)].map(m => m[1] + '-' + m[2] + '-' + m[3]))];
+}
+// Our own team's answers from Zoho Desk: copied to grievance@ when the customer had it in Cc
+const GRV_OURS = /^[^@]+@tomahawktools\.zohodesk\.in$|^(support|no-?reply|customercare)@tomahawk\.tools$/i;
 
 async function grvSaveMail(env, msg, old) {   // old = a mail from before the mailbox was connected (grvOldMails)
   const DB = env.DB, at = grvSqlTime(Number(msg.internalDate) || Date.now());
-  const labels = msg.labelIds || [], out = labels.includes('SENT');
-  const from = grvAddress(grvHeader(msg, 'From')), subject = grvHeader(msg, 'Subject').slice(0, 200) || '(no subject)';
+  const labels = msg.labelIds || [], from = grvAddress(grvHeader(msg, 'From')), desk1 = GRV_OURS.test(from.email), out = desk1 || labels.includes('SENT'), subject = grvHeader(msg, 'Subject').slice(0, 200) || '(no subject)';
   const text = grvText(msg.payload), files = extractGmailAttachments(msg.payload).map(f => ({ name: String(f.filename).slice(0, 120), mime: f.mimeType, size: f.size }));
-  const save = (ticket, dir) => DB.prepare('INSERT OR IGNORE INTO cc_grv_mails (gmail_id, ticket_no, dir, at, from_name, from_email, body, files_json, msg_id, refs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(msg.id, ticket, dir, at, from.name, from.email, dir === 'skip' ? null : text, dir === 'skip' ? null : JSON.stringify(files), grvHeader(msg, 'Message-ID').slice(0, 500), grvHeader(msg, 'References').slice(-1500));
+  const save = (ticket, dir) => DB.prepare('INSERT OR IGNORE INTO cc_grv_mails (gmail_id, ticket_no, dir, at, from_name, from_email, body, files_json, msg_id, refs, by_user) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(msg.id, ticket, dir, at, from.name, from.email, dir === 'skip' ? null : text, dir === 'skip' ? null : JSON.stringify(files), grvHeader(msg, 'Message-ID').slice(0, 500), grvHeader(msg, 'References').slice(-1500), desk1 ? 'Zoho' : null);
   let g = await DB.prepare('SELECT * FROM cc_grievances WHERE thread_id = ?').bind(msg.threadId).first();
   const bounce = /^(mailer-daemon|postmaster)@/.test(from.email);
   // Only mails somebody sent TO grievance@ (the mailbox also gets support@ mails)
@@ -12190,6 +12197,16 @@ const GRV_OLD_FROM = Math.floor(Date.UTC(2026, 10, 1) / 1000);
 async function grvOldMails(env, token, start) {
   if (await saGetSetting(env.DB, 'grv_old_done')) return true;
   const q = encodeURIComponent(`in:anywhere -in:spam -in:drafts {to:${GRV_ADDRESS} cc:${GRV_ADDRESS} deliveredto:${GRV_ADDRESS} from:${GRV_ADDRESS}} after:${GRV_OLD_FROM} before:${start + 1}`);
+  if (!(await saGetSetting(env.DB, 'grv_fix1'))) {   // the first 40 were saved before our Zoho answers were told apart
+    await env.DB.batch([
+      env.DB.prepare("UPDATE cc_grv_mails SET dir = 'out', by_user = 'Zoho' WHERE dir = 'in' AND from_email LIKE '%@tomahawktools.zohodesk.in'"),
+      env.DB.prepare("UPDATE cc_grv_mails SET dir = 'skip' WHERE by_user = 'Zoho' AND ticket_no NOT IN (SELECT ticket_no FROM cc_grv_mails WHERE dir = 'in')"),
+      env.DB.prepare("DELETE FROM cc_grievances WHERE no_ask = 'old' AND ticket_no NOT IN (SELECT ticket_no FROM cc_grv_mails WHERE dir = 'in' AND ticket_no IS NOT NULL)"),
+      env.DB.prepare(`UPDATE cc_grievances SET last_in_at = (SELECT MAX(at) FROM cc_grv_mails m WHERE m.ticket_no = cc_grievances.ticket_no AND dir = 'in'), last_out_at = (SELECT MAX(at) FROM cc_grv_mails m WHERE m.ticket_no = cc_grievances.ticket_no AND dir = 'out'),
+        first_out_at = (SELECT MIN(at) FROM cc_grv_mails m WHERE m.ticket_no = cc_grievances.ticket_no AND dir = 'out') WHERE no_ask = 'old' AND ticket_no IN (SELECT ticket_no FROM cc_grv_mails WHERE by_user = 'Zoho')`)
+    ]);
+    await saSetSetting(env.DB, 'grv_fix1', '1');
+  }
   const left = await grvUnread(env, token, q);
   for (const id of left.slice(0, 40)) {
     const msg = await grvGet(token, '/messages/' + id + '?format=full');
@@ -12376,7 +12393,7 @@ async function grvPick(DB, ids, closedDays) {
 }
 async function grvFind(DB, g) {
   const ids = q => q.all().then(r => ((r || {}).results || []).map(x => x.id));
-  const mails = ((await DB.prepare("SELECT body FROM cc_grv_mails WHERE ticket_no = ? AND dir = 'in' ORDER BY at DESC LIMIT 10").bind(g.ticket_no).all()) || {}).results || [];
+  const mails = ((await DB.prepare("SELECT body FROM cc_grv_mails WHERE ticket_no = ? AND (dir = 'in' OR by_user = 'Zoho') ORDER BY at DESC LIMIT 12").bind(g.ticket_no).all()) || {}).results || [];
   const text = [g.subject].concat(mails.map(m => m.body)).join('\n');
   let q = await grvPick(DB, grvClaims(g.claim_ids || '', text));
   if (q) return { q, how: 'request ID in the mail' };
@@ -12384,6 +12401,12 @@ async function grvFind(DB, g) {
   if (orders.length) {
     q = await grvPick(DB, await ids(DB.prepare(`SELECT claim_id id FROM warranty_claims WHERE order_key IN (${orders.map(() => '?').join(',')}) ORDER BY created_at DESC LIMIT 8`).bind(...orders.map(normOrderId))));
     return q ? { q, how: 'order ID in the mail', order: orders[0] } : { order: orders[0] };   // another order of the same customer is not this one
+  }
+  // A courier number of ours (Delhivery 14 digits, Ekart letters + digits)
+  const awbs = [...new Set(text.toUpperCase().match(/\b(?:\d{12,15}|[A-Z]{4}\d{10})\b/g) || [])].slice(0, 5);
+  if (awbs.length) {
+    q = await grvPick(DB, (await ids(DB.prepare(`SELECT claim_id id FROM delhivery_orders WHERE waybill IN (${awbs.map(() => '?').join(',')}) AND claim_id IS NOT NULL LIMIT 5`).bind(...awbs))).filter(Boolean));
+    if (q) return { q, how: 'courier number in the mail' };
   }
   const phone = ((text.replace(/(\d)[ -](?=\d)/g, '$1').match(/(?:^|\D)(?:\+?91|0)?([6-9]\d{9})(?!\d)/) || [])[1]) || g.phone || '';
   q = await grvPick(DB, await ids(DB.prepare("SELECT claim_id id FROM warranty_claims WHERE ((?1 <> '' AND LOWER(email) = ?1) OR (?2 <> '' AND phone = ?2)) AND claim_id NOT LIKE 'TEST-%' AND created_at > datetime('now', '-180 days') ORDER BY created_at DESC LIMIT 8").bind(String(g.email || '').toLowerCase(), phone)), 30);
