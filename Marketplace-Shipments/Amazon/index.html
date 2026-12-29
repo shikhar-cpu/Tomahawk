@@ -2703,8 +2703,9 @@ function fbaHoldHtml(hold, run) {
 
 // ══════════════════════════════════════════════════════════════════
 // PACK SHEET — one A4 PDF per shipment for the packers, two sections:
-// G4 (full cartons) and E3 (loose), then the Hold list and signatures.
-// Lines come from the UC gatepasses carrying this shipment ID; if they're
+// G4 (full cartons) and E3 (loose), then the rest of the shipment and signatures.
+// Quantities are the shipment's (fbaPackByShipment); the warehouse comes from
+// the UC gatepasses carrying this shipment ID; if they're
 // not in the mirror yet (~15 min after creating), from the split we
 // approved (auto_gp.plan). Same jsPDF black & white style as G4 Stock's
 // gatepass print. FNSKU / Amazon SKU come from the shipment's own lines
@@ -2739,20 +2740,6 @@ function fbaLogoPng() {
   });
 }
 
-// UC SKU → { amazon, fnsku } from the shipment's lines (bundle children too)
-function fbaSkuLabels(s) {
-  var m = {};
-  (s.items || []).forEach(function (it) {
-    if (!it.uc_sku) return;
-    if (it.stock && it.stock.bundle && it.stock.children) {
-      it.stock.children.forEach(function (k) {
-        if (!m[k.sku]) m[k.sku] = { amazon: it.seller_sku + ' (in bundle)', seller: it.seller_sku, fnsku: it.fnsku || '' };
-      });
-    } else if (!m[it.uc_sku]) m[it.uc_sku] = { amazon: it.seller_sku, seller: it.seller_sku, fnsku: it.fnsku || '' };
-  });
-  return m;
-}
-
 // The two sections: [{ fac, codes: [...], lines: [{sku, name, qty, ppc}] }]
 function fbaPackSections(s) {
   var secs = { G4: { fac: 'G4', codes: [], lines: [] }, E3: { fac: 'E3', codes: [], lines: [] } };
@@ -2783,6 +2770,44 @@ function fbaPackSections(s) {
     });
   }
   return [secs.G4, secs.E3];
+}
+
+// Pack Sheet lines ALWAYS add up to the shipment qty, never the gatepass qty
+// (agreed 29 Dec 2026). One row per shipment line (own FNSKU). The gatepasses only
+// say which warehouse the units come from: G4 first, then E3. Units no gatepass
+// covers go in `rest`; extra units on a gatepass are left out.
+// Kits: a row per part (kit qty x part qty); a kit with no part on any gatepass is
+// one row in `rest`, counted in kits. need = the line's full qty ("6 of 30").
+function fbaPackByShipment(s, gpSections) {
+  var left = {}, out = gpSections.map(function (sec) {
+    left[sec.fac] = {};
+    sec.lines.forEach(function (l) { left[sec.fac][l.sku] = { qty: l.qty, ppc: l.ppc, name: l.name }; });
+    return { fac: sec.fac, codes: sec.codes, lines: [] };
+  });
+  var rest = [], kitNo = 0;
+  function onGp(sku) { return gpSections.some(function (sec) { return sec.lines.some(function (l) { return l.sku === sku && l.qty > 0; }); }); }
+  (s.items || []).forEach(function (it) {
+    var shipped = Number(it.shipped) || 0;
+    if (shipped <= 0) return;
+    var kids = it.stock && it.stock.bundle && it.stock.children && it.stock.children.length ? it.stock.children : null;
+    var lb = { seller: it.seller_sku, fnsku: it.fnsku || '' };
+    var tag = kids ? 'K' + (++kitNo) : '';
+    if (kids && !kids.some(function (k) { return onGp(k.sku); })) {
+      rest.push({ sku: it.uc_sku || it.seller_sku, qty: shipped, need: shipped, lb: lb, kit: kids, tag: tag, whole: true });
+      return;
+    }
+    (kids || [{ sku: it.uc_sku, qty: 1 }]).forEach(function (k) {
+      var need = shipped * (Number(k.qty) || 1), todo = need;
+      out.forEach(function (sec) {
+        var g = left[sec.fac][k.sku], q = g ? Math.min(g.qty, todo) : 0;
+        if (q <= 0) return;
+        g.qty -= q; todo -= q;
+        sec.lines.push({ sku: k.sku, name: g.name, qty: q, need: need, ppc: g.ppc, lb: lb, kit: kids, tag: tag });
+      });
+      if (todo > 0) rest.push({ sku: fbaIsBadUcSku(k.sku) ? it.seller_sku : k.sku, qty: todo, need: need, lb: lb, kit: kids, tag: tag });
+    });
+  });
+  return { sections: out, rest: rest };
 }
 
 // Total boxes for the Pack Sheet = the same count the Box Label button prints
@@ -2883,8 +2908,8 @@ function fbaBuildPackPdf(s, sections, logo, imgs) {
   var doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' });
   var W = 210, M = 14, CW = W - 2 * M, y = 12, BOTTOM = 266;
   function zebra(yy, hh) { doc.setFillColor(255, 245, 222); doc.rect(M, yy, CW, hh, 'F'); }   // light amber band
-  var labels = fbaSkuLabels(s);
-  var hold = fbaHoldLeft(s);
+  var plan = fbaPackByShipment(s, sections), hold = plan.rest;
+  sections = plan.sections;
   function T(t, x, yy, size, bold, align) {
     doc.setFont('helvetica', bold ? 'bold' : 'normal'); doc.setFontSize(size);
     doc.text(String(t), x, yy, align ? { align: align } : undefined);
@@ -2963,19 +2988,17 @@ function fbaBuildPackPdf(s, sections, logo, imgs) {
     doc.setTextColor(0);
     y += 7;
   }
-  // Kit parts (bundles): UC SKU → kit's parts, and where each part comes from
-  var whOf = {}, kitOf = {}, kitTag = {}, kitTagOf = {};
-  sections.forEach(function (sec) {
-    sec.lines.forEach(function (l) { whOf[l.sku] = whOf[l.sku] && whOf[l.sku] !== sec.fac ? 'G4+E3' : sec.fac; });
-  });
-  hold.forEach(function (x) { if (x.sku && !whOf[x.sku]) whOf[x.sku] = 'Hold'; });
-  (s.items || []).forEach(function (it) {
-    var kids = it.stock && it.stock.bundle && it.stock.children;
-    if (kids && kids.length) {
-      kitTag[it.seller_sku] = 'K' + (Object.keys(kitTag).length + 1);
-      kids.forEach(function (k) { if (!kitOf[k.sku]) { kitOf[k.sku] = kids; kitTagOf[k.sku] = kitTag[it.seller_sku]; } });
-    }
-  });
+  // Kit parts (bundles): where each part of each kit comes from
+  var whOf = {}, hasKit = false;
+  function addWh(l, wh) {
+    if (!l.kit || l.whole) return;
+    hasKit = true;
+    var key = l.tag + '|' + l.sku, ws = whOf[key] ? whOf[key].split('+') : [];
+    if (ws.indexOf(wh) === -1) ws.push(wh);
+    whOf[key] = ws.join('+');
+  }
+  sections.forEach(function (sec) { sec.lines.forEach(function (l) { addWh(l, sec.fac); }); });
+  hold.forEach(function (l) { addWh(l, 'Rest'); });
   // Sr cell for a kit part: row number circled in amber — marks parts of a kit
   // that come from different warehouses
   function srCell(i, tag, x, w, yy, rh) {
@@ -2984,13 +3007,13 @@ function fbaBuildPackPdf(s, sections, logo, imgs) {
     T(i, cx, cy + 1.3, 9, !!tag, 'center');
   }
   // UC SKU cell: a kit part lists the whole kit, its own line in bold
-  function skuCell(sku, x, w, yy, rh) {
-    var kids = kitOf[sku];
+  function skuCell(l, x, w, yy, rh) {
+    var sku = l.sku, kids = l.kit;
     if (!kids) { T(fit(sku, w - 4, 10.5), x + 2.5, yy + rh / 2 + 1.4, 10.5, true); return; }
     var ty = yy + (rh - kids.length * 5.4) / 2 + 3.9;
     kids.forEach(function (k) {
-      var me = k.sku === sku;
-      var txt = fit((Number(k.qty) || 1) + ' \u00d7 ' + k.sku + '  (' + (whOf[k.sku] || '?') + ')', w - 4, 9.5);
+      var me = l.whole || k.sku === sku;
+      var txt = fit((Number(k.qty) || 1) + ' \u00d7 ' + k.sku + (l.whole ? '' : '  (' + (whOf[l.tag + '|' + k.sku] || '?') + ')'), w - 4, 9.5);
       if (!me) doc.setTextColor(120);
       T(txt, x + 2.5, ty, 9.5, me);
       // Part picked from the other warehouse → struck through (not packed from this section)
@@ -2998,7 +3021,13 @@ function fbaBuildPackPdf(s, sections, logo, imgs) {
       doc.setTextColor(0); ty += 5.4;
     });
   }
-  function rowH(sku) { return kitOf[sku] ? Math.max(14, 4 + kitOf[sku].length * 5.4) : 14; }
+  function rowH(l) { return l.kit ? Math.max(14, 4 + l.kit.length * 5.4) : 14; }
+  // Qty cell: units in this section; "of 260" under it when the line is split
+  function qtyCell(l, cx, yy, rh) {
+    var part = l.qty < l.need;
+    T(n(l.qty), cx, yy + rh / 2 + (part ? 0 : 1.5), 11.5, true, 'center');
+    if (part) T('of ' + n(l.need), cx, yy + rh / 2 + 4, 7.8, false, 'center');
+  }
 
   var totG4Boxes = 0, totG4Loose = 0, totUnits = 0, hasE3 = false;
   sections.forEach(function (sec) {
@@ -3017,8 +3046,8 @@ function fbaBuildPackPdf(s, sections, logo, imgs) {
     y += 9.5;
     headRow();
     sec.lines.sort(function (a, b) { return a.sku.localeCompare(b.sku); }).forEach(function (l, i) {
-      var lb = labels[l.sku] || { amazon: '', fnsku: '' };
-      var rh = rowH(l.sku);
+      var lb = l.lb;
+      var rh = rowH(l);
       if (y + rh > BOTTOM) { newPage(); headRow(); }
       if (i % 2 === 1) zebra(y, rh);
       var mid = y + rh / 2 + 1.5, x = M;
@@ -3026,13 +3055,13 @@ function fbaBuildPackPdf(s, sections, logo, imgs) {
         var cx = x + c.w / 2;
         if (ci > 0) { doc.setDrawColor(215); doc.line(x, y, x, y + rh); doc.setDrawColor(0); }
         if (c.k === 'chk') { doc.setDrawColor(120); doc.rect(cx - 1.8, y + rh / 2 - 1.8, 3.6, 3.6); doc.setDrawColor(0); }
-        else if (c.k === 'sr') srCell(i + 1, kitTagOf[l.sku], x, c.w, y, rh);
+        else if (c.k === 'sr') srCell(i + 1, l.tag, x, c.w, y, rh);
         else if (c.k === 'img') fbaPdfPhoto(doc, imgs[lb.seller], x, y, c.w, rh);
-        else if (c.k === 'sku') skuCell(l.sku, x, c.w, y, rh);
+        else if (c.k === 'sku') skuCell(l, x, c.w, y, rh);
         else if (c.k === 'fnsku') fnskuCell(lb.fnsku, lb.seller, x, c.w, y, rh);
         else if (c.k === 'boxes') T(boxes(l.qty, l.ppc), cx, mid, 11.5, true, 'center');
         else if (c.k === 'ppc') T(l.ppc || '—', cx, mid, 10, false, 'center');
-        else if (c.k === 'qty') T(n(l.qty), cx, mid, 11.5, true, 'center');
+        else if (c.k === 'qty') qtyCell(l, cx, y, rh);
         x += c.w;
       });
       doc.setDrawColor(215); doc.line(M, y + rh, W - M, y + rh); doc.setDrawColor(0);
@@ -3046,40 +3075,40 @@ function fbaBuildPackPdf(s, sections, logo, imgs) {
     y += 13;
   });
 
-  // ── Hold: not on any gatepass — full table; Warehouse + Reason left blank for the packer to write
+  // ── Rest of the shipment: units no gatepass covers — full table; Warehouse + Reason left blank for the packer to write
   //    (stock may come from G4, E3 or be converted from a different product) ──
   if (hold.length) {
-    cols = [{ k: 'sr', h: 'Sr', w: 9, c: 1 }, { k: 'sku', h: 'UC SKU', w: 45 }, { k: 'img', h: '', w: 13 }, { k: 'fnsku', h: 'FNSKU', w: 34 },
-            { k: 'qty', h: 'Qty', w: 16, c: 1 }, { k: 'wh', h: 'Warehouse', w: 32 }, { k: 'reason', h: 'Reason', w: 33 }];
+    cols = [{ k: 'sr', h: 'Sr', w: 9, c: 1 }, { k: 'sku', h: 'UC SKU', w: 62 }, { k: 'img', h: '', w: 13 }, { k: 'fnsku', h: 'FNSKU', w: 36 },
+            { k: 'qty', h: 'Qty', w: 16, c: 1 }, { k: 'wh', h: 'Warehouse', w: 23 }, { k: 'reason', h: 'Reason', w: 23 }];
     if (y + 30 > BOTTOM) newPage();
     var holdUnits = hold.reduce(function (t, x) { return t + (Number(x.qty) || 0); }, 0);
     doc.setFillColor(247, 166, 0); doc.rect(M, y + 0.6, 1.6, 6.2, 'F');
-    T('HOLD  \u00b7  NOT ON ANY GATEPASS', M + 3.5, y + 5.5, 13, true);
-    T('Add manually in UC \u00b7 write Warehouse + Reason', W - M, y + 5.5, 9.5, false, 'right');
+    T('REST OF SHIPMENT  \u00b7  NOT ON GATEPASS', M + 3.5, y + 5.5, 13, true);
+    T((fbaGpConfirmed(s) ? 'Write' : 'Add manually in UC \u00b7 write') + ' Warehouse + Reason', W - M, y + 5.5, 9.5, false, 'right');
     doc.setDrawColor(247, 166, 0); doc.setLineWidth(0.6); doc.line(M, y + 7.8, W - M, y + 7.8); doc.setLineWidth(0.2); doc.setDrawColor(0);
     y += 9.5;
     headRow();
     hold.forEach(function (h, i) {
-      var sku = h.sku || h.amazon_sku || '', lb = labels[h.sku] || labels[h.amazon_sku] || { fnsku: '' };
-      var rh = 14;
+      var lb = h.lb;
+      var rh = rowH(h);
       if (y + rh > BOTTOM) { newPage(); headRow(); }
       if (i % 2 === 1) zebra(y, rh);
       var mid = y + rh / 2 + 1.5, x = M;
       cols.forEach(function (c, ci) {
         var cx = x + c.w / 2;
         if (ci > 0) { doc.setDrawColor(215); doc.line(x, y, x, y + rh); doc.setDrawColor(0); }
-        if (c.k === 'sr') T(i + 1, cx, mid, 9, false, 'center');
-        else if (c.k === 'img') fbaPdfPhoto(doc, imgs[lb.seller || h.amazon_sku], x, y, c.w, rh);
-        else if (c.k === 'sku') T(fit(sku, c.w - 4, 10.5), x + 2.5, mid, 10.5, true);
-        else if (c.k === 'fnsku') fnskuCell(lb.fnsku, lb.seller || h.amazon_sku, x, c.w, y, rh);
-        else if (c.k === 'qty') T(n(h.qty), cx, mid, 11.5, true, 'center');
+        if (c.k === 'sr') srCell(i + 1, h.whole ? '' : h.tag, x, c.w, y, rh);
+        else if (c.k === 'img') fbaPdfPhoto(doc, imgs[lb.seller], x, y, c.w, rh);
+        else if (c.k === 'sku') skuCell(h, x, c.w, y, rh);
+        else if (c.k === 'fnsku') fnskuCell(lb.fnsku, lb.seller, x, c.w, y, rh);
+        else if (c.k === 'qty') qtyCell(h, cx, y, rh);
         x += c.w;
       });
       doc.setDrawColor(215); doc.line(M, y + rh, W - M, y + rh); doc.setDrawColor(0);
       y += rh;
     });
     doc.setLineWidth(0.4); doc.line(M, y, W - M, y); doc.setLineWidth(0.2);
-    T('HOLD TOTAL  \u00b7  ' + hold.length + ' SKU', M + 11.5, y + 6, 10.5, true);
+    T('REST TOTAL  \u00b7  ' + hold.length + ' SKU', M + 11.5, y + 6, 10.5, true);
     T(n(holdUnits), colX('qty'), y + 6, 11.5, true, 'center');
     y += 13;
   }
@@ -3098,7 +3127,7 @@ function fbaBuildPackPdf(s, sections, logo, imgs) {
   if (y + 2 > BOTTOM) newPage();
   T('Boxes = full boxes + loose pcs.  Stick the FNSKU label on every unit.', M, y + 2, 8.5, false);
   // Kit note — only when a kit is on the sheet (amber Sr cells)
-  if (Object.keys(kitTag).length) { y += 5; T('Circled Sr = parts of the same kit from different warehouses \u2014 pack them together as ONE unit with ONE FNSKU label.', M, y + 2, 8.5, true); }
+  if (hasKit) { y += 5; T('Circled Sr = parts of the same kit from different warehouses \u2014 pack them together as ONE unit with ONE FNSKU label.', M, y + 2, 8.5, true); }
 
   // ── Signatures (line at 270 mm) — new page only if content reaches them ──
   if (y > 262) newPage();
