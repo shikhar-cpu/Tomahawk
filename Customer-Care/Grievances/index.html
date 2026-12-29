@@ -1321,6 +1321,11 @@ body.cc-fit .an-tbl.case-table td { padding-top: 4px; padding-bottom: 4px; verti
 .ap-card.red b { color: var(--red); }
 #grv-stop[hidden], #grv-link-box[hidden] { display: none; }
 #grv-stop { flex-shrink: 0; }
+#grv-link { margin: 12px 0; }
+.grv-idrow { display: flex; flex-wrap: nowrap; gap: 6px; }
+.grv-idrow .case-act { flex: none; }
+@media (max-width: 1100px) { .grv-idrow #grv-claim { padding-left: 10px; padding-right: 10px; } }
+.grv-swap { padding-left: 0 !important; padding-right: 0 !important; width: 44px; display: inline-flex; align-items: center; justify-content: center; vertical-align: top; }
 #grv-link-box { flex-shrink: 0; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
 .cl-top .case-act[hidden] { display: none; }
 #grv-link-box .muted { padding: 0; text-align: left; }
@@ -1664,19 +1669,21 @@ body.cc-fit #grv-panel .case-table td { padding-top: 9px; padding-bottom: 9px; v
     document.getElementById('grv-title').innerHTML = esc(g.subject || 'No subject') + ' <span class="badge ' + st.cls + '">' + esc(st.label) + '</span>';
     document.getElementById('grv-sub').textContent = (old ? '#' : '') + g.ticket_no + ' \u00b7 received ' + fmtWhen(g.received_at);
     var late = /late|past/.test(grvDeadline(g));
+    var swap = claim && !old && can && st.k !== 'closed';   // small change button next to the request number
     var link = '<div class="grv-req"><label>Request ID, if the customer has one<input class="sb-input" id="grv-rid" maxlength="20" autocomplete="off" placeholder="WRN-261229-01"></label><div><button type="button" class="case-act" id="grv-connect">Connect</button></div></div>';
     var make = '<div class="grv-req"><label>Order ID (if known)<input class="sb-input" id="grv-ord" maxlength="40" autocomplete="off" value="' + esc(g.order_ref || '') + '"></label>' +
       '<label>Topic<select class="sb-input" id="grv-topic">' + ['Complaint', 'Refund or payment', 'GST invoice', 'Product question', 'Bulk order', 'Other'].map(function (t) { return '<option>' + t + '</option>'; }).join('') + '</select></label>' +
       '<div><button type="button" class="case-act primary" id="grv-make">Make request</button></div></div>';
     document.getElementById('grv-view').innerHTML =
       '<div class="cm-grid">' + cell('Customer', esc(g.customer)) + (canCall ? '' : cell('Mobile', esc(g.phone))) + cell('Email', esc(g.email)) +
-        cell('Request', claim ? '<button type="button" class="case-act" id="grv-claim">' + esc(claim) + '</button>' + (g.request_state ? '<div class="sub">' + esc(g.request_state) + '</div>' : '') : '') + '</div>' +
+        cell('Request', claim ? '<div class="grv-idrow"><button type="button" class="case-act" id="grv-claim">' + esc(claim) + '</button>' + (swap ? '<button type="button" class="case-act grv-swap" id="grv-change" title="Connect another request" aria-label="Connect another request" aria-expanded="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4 3 8l4 4M3 8h15M17 12l4 4-4 4M21 16H6"/></svg></button>' : '') + '</div>' + (g.request_state ? '<div class="sub">' + esc(g.request_state) + '</div>' : '') : '') + '</div>' +
+      (swap ? '<div id="grv-link" hidden>' + link.replace('Request ID, if the customer has one', 'New request ID') + '</div>' : '') +
       (st.k === 'esc' ? '<div class="grv-due late">ESCALATION: the customer wrote after request ' + esc(claim) + ' was closed. Check what happened. Then reopen the request, or write below what you found.</div>' : '') +
       (st.k === 'closed' ? '' : st.k === 'asked' ? '<div class="grv-due ok">We asked for the Order ID and Request ID ' + esc(fmtWhen(g.asked_at)) + '. No answer in 24 hours: it comes back to you.</div>' : '<div class="grv-due ' + (late ? 'late' : st.us ? '' : 'ok') + '">' + grvDeadline(g).replace(/<[^>]+>/g, '') + (grvTs(g.last_out_at) >= grvTs(g.last_in_at) ? ' \u00b7 we have replied' : ' \u00b7 customer is waiting for our reply') + '</div>') +
       (old ? '' : '<div id="grv-calls"></div>') +
       (old ? '<div class="cm-sec"><span class="cm-sec-title">Mails</span></div><div class="qry-text">This one came through Zoho Desk. ' + (st.k === 'closed' ? 'Its mails are there.' : 'Read it and reply there.') + '</div>' +
           (/^https:\/\/desk\.zoho\.in\//.test(g.desk_url || '') ? '<div class="cm-acts"><a class="case-act" href="' + esc(g.desk_url) + '" target="_blank" rel="noopener">Open in Zoho Desk</a></div>' : '')
-        : (!can || st.k === 'closed' ? '' : claim ? '<div class="cm-acts"><button type="button" class="case-act" id="grv-change">Connect another request</button></div><div id="grv-link" hidden>' + link + '</div>'
+        : (!can || st.k === 'closed' ? '' : claim ? ''
             : '<div class="cm-sec"><span class="cm-sec-title">Request</span><span class="cm-muted">' + (g.order_ref ? 'Order ' + esc(g.order_ref) + ' is in the mail, but it has no request yet.' : 'No request found for this customer.') + ' Make request uses the mobile number above</span></div>' + make + link) +
           '<div class="cm-sec"><span class="cm-sec-title">Mails</span></div><div class="grv-talk" id="grv-talk">' + (grvMailsHtml(id, g) || '<span class="sk-block" style="width:100%;height:90px"></span>') + '</div>' +
           (/^https:\/\/desk\.zoho\.in\//.test(g.desk_url || '') ? '<div class="cm-acts"><a class="case-act" href="' + esc(g.desk_url) + '" target="_blank" rel="noopener">See our older replies in Zoho Desk</a></div>' : '') +
@@ -1757,7 +1764,7 @@ body.cc-fit #grv-panel .case-table td { padding-top: 9px; padding-bottom: 9px; v
       };
       again.addEventListener('click', function () { if (grvFound[id] === undefined || !grvFound[id].trim() || confirm('Replace the text in the box with a new one?')) write(true); });
       if (grvFound[id] === undefined) write(false); }
-    if (chg) chg.addEventListener('click', function () { var l = document.getElementById('grv-link'); l.hidden = !l.hidden; if (!l.hidden) document.getElementById('grv-rid').focus(); });
+    if (chg) chg.addEventListener('click', function () { var l = document.getElementById('grv-link'); l.hidden = !l.hidden; chg.setAttribute('aria-expanded', String(!l.hidden)); if (!l.hidden) document.getElementById('grv-rid').focus(); });
     if (con) con.addEventListener('click', function () {
       var v = document.getElementById('grv-rid').value.trim().toUpperCase();
       if (!v) { err('Type the request ID first.'); return; }
