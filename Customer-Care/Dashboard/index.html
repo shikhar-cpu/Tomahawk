@@ -6388,7 +6388,7 @@ window.TMSku = (function () {
       if (outcome && !d) st = 'skip';
       if (focOnly && i >= 1 && i <= 4) return { state: 'skip', note: 'Not needed · FOC', redo: '', label: STEP_DEFS[i][2] };
       if (spareMode && i >= 1 && i <= 4) return { state: 'skip', note: 'Not needed · Spare part', redo: '', label: STEP_DEFS[i][2] };
-      if (mcf && i >= 1 && i <= 4) return { state: 'skip', note: 'Not needed · sent by ' + (mcf.how || 'MCF'), redo: '', label: STEP_DEFS[i][2] };
+      if (mcf && i >= 1 && i <= 4) return { state: 'skip', note: i === 1 ? 'Not needed · sent by ' + (mcf.how || 'MCF') : '', redo: '', label: STEP_DEFS[i][2] };
       if (mcf && i === 5) return { state: 'done', note: (mcf.part || 'Part') + ' · ' + (mcf.how || 'MCF'), redo: '', label: 'Part sent' };
       if (mcf && i === 6 && !d) return { state: st, note: mcf.eta ? 'Arriving by ' + fmtDay(mcf.eta) : 'On its way', redo: '', label: 'Arriving' };
       // Re-sent after an RTO → Dispatched card turns red/black (06-Nov-2026)
@@ -6775,7 +6775,7 @@ window.TMSku = (function () {
     if (r) {
       var sp = skuSplit(r.product, r.order_skus), conf = r.confirmed_sku || (r.confirmed_product ? 'Other — ' + r.confirmed_product : '');
       known = [r.product, r.order_skus, conf].join(' ');
-      rows += row('Product', '<b>' + esc(r.product || '\u2014') + '</b>' + (r.order_skus ? ' <span class="muted">[' + esc([sp.main].concat(sp.acc || []).join(', ')) + ']</span>' : '') +
+      rows += row('Product', '<b title="' + esc(r.product || '') + '">' + esc(shortTitle(r.product) || '\u2014') + '</b>' + (r.order_skus ? ' <span class="muted">[' + esc([sp.main].concat(sp.acc || []).join(', ')) + ']</span>' : '') +
         (sp.others.length && isNV(r) ? '<br><span class="muted" style="font-size:12px">Also in this order: ' + esc(sp.others.join(', ')) + '</span>' : ''));
       if (conf && key36(r.product + ' ' + (r.order_skus || '')).indexOf(key36(conf)) === -1) rows += row('Confirmed', '<b class="mono">' + esc(conf) + '</b>');
     }
@@ -6849,9 +6849,9 @@ window.TMSku = (function () {
       if ((open || (dead && !fin)) && !nv && !oow) q += '<button type="button" class="case-act' + (mcfT ? ' soft-lock' : '') + '" id="req-foc"' +
         (mcfT || (r.case_id ? ' title="Send the part instead of re-booking the cancelled pickup ' + esc(r.case_id) + '"' : '')) + '>Send FOC part</button>';
       // Out of warranty: "Customer self-shipped" sits in Payments beside "Get quote & send link"
-      if (open && !nv && !oow && !drn) q += '<button type="button" class="case-act" id="req-self">Customer self-shipped</button>';
+      if (open && !nv && !oow && !drn && !mcfEv(r)) q += '<button type="button" class="case-act" id="req-self">Customer self-shipped</button>';
       // Approve with choices (30-Dec-2026): one approval mail with the customer's options (spare part / courier / pickup)
-      if (open && !nv && !oow && !drn && !r.spare_only) q += fixSentHtml(r) +
+      if (open && !nv && !oow && !drn && !r.spare_only && !mcfEv(r)) q += fixSentHtml(r) +
         '<button type="button" class="case-act" id="req-fix-part" title="Mail the customer: free spare part, courier it, or pickup">Approve: spare part can fix it</button>' +
         '<button type="button" class="case-act" id="req-fix-back" title="Mail the customer: courier it or pickup">Approve: product must come back</button>';
       if (!fin) q += '<button type="button" class="case-act" id="req-more" title="Sent by MCF · Move to Technical · Waiting on… · Hold">More &#9662;</button>';
@@ -7204,7 +7204,8 @@ window.TMSku = (function () {
     tip_sent: ['Tip sent', 'b-blue'], quote_sent: ['Quote sent', 'b-blue'],
     approved: ['Pickup booked', 'b-green'], closed: ['Closed', 'b-gray'], not_covered: ['Not covered', 'b-gray']
   };
-  function reqBadge(r) { return r.status === 'approved' && pickupCancelled(r) ? ['Pickup cancelled', 'b-red'] : REQ_STATUS[isAwaitingPay(r) ? 'waiting_customer' : r.status || 'new']; }
+  function reqBadge(r) { if (mcfEv(r) && !r.case_id && ['closed', 'not_covered'].indexOf(r.status) === -1) return ['Part on the way', 'b-blue'];
+    return r.status === 'approved' && pickupCancelled(r) ? ['Pickup cancelled', 'b-red'] : REQ_STATUS[isAwaitingPay(r) ? 'waiting_customer' : r.status || 'new']; }
   // Tab order: All → Delivery issues (DRN-) → NV → Service (SRN-) → Warranty (WRN-) → Waiting → Closed.
   // Once a pickup is booked the request moves to the cases list (case ID = request ID).
   // Old SN-/WN- IDs still match. Default tab = first of NV / Service / Warranty that has requests.
@@ -7532,6 +7533,7 @@ window.TMSku = (function () {
   }
   function sameOrderOr30(r, o) {
     if (grpOrder(r.order_id) && grpOrder(r.order_id) === grpOrder(o.order_id)) return true;
+    if (reqModel(r) === '\u2014' || reqModel(r) !== reqModel(o)) return false;   // a different product is not a repeat
     var a = Date.parse(String(r.created_at || '').replace(' ', 'T')), b = Date.parse(String(o.created_at || '').replace(' ', 'T'));
     return !isNaN(a) && !isNaN(b) && Math.abs(a - b) <= 30 * 86400000;
   }
@@ -7604,6 +7606,12 @@ window.TMSku = (function () {
       var g = reqGroup(r);
       return !g.slice(0, g.indexOf(r)).some(function (o) { return onScreen[o.claim_id]; });
     });
+    var placed = {}, together = [];
+    rows.forEach(function (r) {
+      if (placed[r.claim_id]) return;
+      reqGroup(r).forEach(function (o) { if (onScreen[o.claim_id] && rows.indexOf(o) !== -1 && !placed[o.claim_id]) { placed[o.claim_id] = 1; together.push(o); } });
+    });
+    rows = together;
     navReqs = rows.map(function (r) { return r.claim_id; });   // J/K (SK 23 Dec)
     var ps = reqPS || rows.length || 1, total = rows.length, totalPages = Math.max(1, Math.ceil(total / ps));
     if (reqPage > totalPages) reqPage = totalPages;
@@ -7616,9 +7624,10 @@ window.TMSku = (function () {
       var st = reqBadge(r) || [r.status, 'b-gray'];
       var cs = reqCaseStatus(r), wf = waitingFor(r);
       var g = reqGroup(r), older = g.slice(g.indexOf(r) + 1), newer = g[0] !== r ? g[0] : null, back = cameBackAfter(r);
-      older = older.filter(function (o) { return !(onScreen[o.claim_id] && !isClosedReq(o)); });   // open ones already have their own row
+      var below = older.filter(function (o) { return onScreen[o.claim_id] && !isClosedReq(o); }).length, olderAll = older.length;
+      older = older.filter(function (o) { return !(onScreen[o.claim_id] && !isClosedReq(o)); });   // open ones already have their own row, right below
       var openOld = older.filter(function (o) { return !isClosedReq(o); }).length;
-      var sub = older.map(function (o) {
+      var sub = newer ? "" : older.map(function (o) {
         return '<tr class="grp-sub" data-grp="' + esc(r.claim_id) + '" data-id="' + esc(o.claim_id) + '" hidden><td colspan="9">&#8627; <b class="mono">' + esc(o.claim_id) + '</b> · ' + esc(fmtDay(o.created_at)) +
           ' · ' + esc(grpStatus(o)) + ' · ' + esc(shortTitle(o.confirmed_product || o.product || '')) + ' <span class="grp-of">grouped with ' + esc(r.claim_id) + '</span></td></tr>';
       }).join('');
@@ -7627,7 +7636,8 @@ window.TMSku = (function () {
           '<div class="sub">' + esc(fmtWhen(r.created_at)) + (r.prev_claim_id ? ' · was ' + esc(r.prev_claim_id) : '') + '</div>' +
           (newer ? '<div class="grp-of">&#8627; grouped with ' + esc(newer.claim_id) + '</div>' : '') +
           (older.length || back || mcfChip(r) || waitChip(r) ? '<div class="grp-line">' + mcfChip(r) + waitChip(r) +
-            (older.length ? '<button type="button" class="grp-chip' + (openOld ? ' has-open' : '') + '" data-grp-toggle="' + esc(r.claim_id) + '" title="' + older.length + ' earlier request(s) from this customer — click to show">&#8627; ' + older.length + ' earlier' + (openOld ? ' · ' + openOld + ' open' : '') + '</button>' : '') +
+            (olderAll && !newer ? (older.length ? '<button type="button" class="grp-chip' + (openOld ? ' has-open' : '') + '" data-grp-toggle="' + esc(r.claim_id) + '" title="Earlier requests from this customer \u2014 click to show the closed ones">' : '<span class="grp-chip">') +
+              '&#8627; ' + olderAll + ' earlier' + (below ? ' \u00b7 ' + below + ' open below' : '') + (older.length ? '</button>' : '</span>') : '') +
             (back ? '<span class="badge b-amber rep-chip" title="' + esc(back.claim_id + ' was closed before this came in') + '">Back after close</span>' : '') + '</div>' : '') +
           stepsMini(computeSteps(reqCase(r), r, null)) + '</td>' +
         '<td class="name-cell" title="' + esc(r.name) + '">' + esc(r.name) + '</td>' +

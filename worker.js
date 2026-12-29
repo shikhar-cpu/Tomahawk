@@ -11998,10 +11998,10 @@ function srFixChoiceEmail(row, ch) {
   const isPart = ch.mode === 'part';
   const T = {   // choice → [WhatsApp text, EN title, EN line, HI title, HI line]
     part: ['Send me the free spare part', '🔧 Send me the free spare part',
-      ch.inside ? '⚡ Fastest: 2–5 days. The ' + e(part) + " sits inside the machine, so any local electrician or tool-repair shop can fit it. If it doesn't fix it, we take the machine in free."
+      ch.inside ? '⚡ Fastest: 2–5 days. The ' + e(part) + " sits inside the machine, so any local electrician or tool-repair shop can fit it (the fitting charge, if any, is yours). If it doesn't fix it, we take the machine in free."
         : "⚡ Fastest: 2–5 days. If it doesn't fix it, we take the machine in free.",
       '🔧 मुफ़्त स्पेयर पार्ट भेजें',
-      ch.inside ? '⚡ सबसे तेज़: 2–5 दिन। ' + e(part) + ' मशीन के अंदर लगता है, इसलिए कोई भी लोकल इलेक्ट्रीशियन या टूल रिपेयर की दुकान इसे लगा सकती है। अगर इससे ठीक न हो, तो हम मशीन फ़्री में रिपेयर करेंगे।'
+      ch.inside ? '⚡ सबसे तेज़: 2–5 दिन। ' + e(part) + ' मशीन के अंदर लगता है, इसलिए कोई भी लोकल इलेक्ट्रीशियन या टूल रिपेयर की दुकान इसे लगा सकती है (लगाने का खर्च, अगर हो, आपका होगा)। अगर इससे ठीक न हो, तो हम मशीन फ़्री में रिपेयर करेंगे।'
         : '⚡ सबसे तेज़: 2–5 दिन। अगर इससे ठीक न हो, तो हम मशीन फ़्री में रिपेयर करेंगे।'],
     courier: ['I will courier it to you', "📮 I'll courier it to you",
       'About 1 week to reach us. Any post office (Speed Post) or courier. We refund postage up to ₹180 and repair it first in line.',
