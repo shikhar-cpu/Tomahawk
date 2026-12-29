@@ -8676,6 +8676,7 @@ const portalWorker = {
           if (result.success && !isReverse && o.linked_order_id) await linkSendBack(env.DB, o.order, o.linked_order_id);
           if (result.success && !isReverse && o.resend_of) await linkResend(env.DB, o.order, o.resend_of);
           if (result.success && o.market_order_id) await saveMarketOrderId(env.DB, o.order, o.market_order_id);
+          if (result.success) await srJoinNow(env, o.order);
           return json({ ok: result.success, waybill: result.trackingId, response: result.response, error: result.success ? undefined : result.error }, result.success ? 200 : 502);
         }
 
@@ -8721,6 +8722,7 @@ const portalWorker = {
             tracking ? 'Sent by customer via ' + selfCourier : 'Waiting for the customer to send it'
           ).run();
           if (o.market_order_id) await saveMarketOrderId(env.DB, o.order, o.market_order_id);
+          await srJoinNow(env, o.order);
           return json({ ok: true, waybill: tracking || null });
         }
 
@@ -8802,6 +8804,7 @@ const portalWorker = {
           if (o.linked_order_id) await linkSendBack(env.DB, o.order, o.linked_order_id);
           if (o.resend_of) await linkResend(env.DB, o.order, o.resend_of);
           if (o.market_order_id) await saveMarketOrderId(env.DB, o.order, o.market_order_id);
+          await srJoinNow(env, o.order);
           return json({ ok: true, waybill: awb });
         }
 
@@ -8903,6 +8906,7 @@ const portalWorker = {
           if (result.success && !isReverse && o.linked_order_id) await linkSendBack(env.DB, o.order, o.linked_order_id);
           if (result.success && !isReverse && o.resend_of) await linkResend(env.DB, o.order, o.resend_of);
           if (result.success && o.market_order_id) await saveMarketOrderId(env.DB, o.order, o.market_order_id);
+          if (result.success) await srJoinNow(env, o.order);
 
           // Make sure a pickup request exists (today or the earliest date possible).
           // Never blocks the order — any failure is just reported back.
@@ -11563,7 +11567,8 @@ function srEvents(row) { try { return JSON.parse(row.events_json || '[]'); } cat
 
 async function srAddEvent(DB, claimId, ev, sets) {
   const row = await DB.prepare('SELECT events_json FROM warranty_claims WHERE claim_id = ?').bind(claimId).first();
-  const evs = srEvents(row || {});
+  let evs = srEvents(row || {});
+  if (ev.kind === 'approve' && ev.case_id) evs = evs.filter(e => !(e.auto && e.kind === 'approve' && e.case_id === ev.case_id));   // the full approve replaces the automatic one
   evs.push({ at: new Date().toISOString(), ...ev });
   const cols = Object.keys(sets || {});
   await DB.prepare('UPDATE warranty_claims SET events_json = ?, updated_at = datetime(\'now\')' +
@@ -11987,13 +11992,18 @@ async function srPickupCancelSweep(env) {
 // the browser. If the second one is lost, the parcel shows as a separate "Manual case" and the
 // request stays To review (WRN-261221-04). Join them by the order ID (R/F + request ID, or …-2).
 // Only the join: no email or WhatsApp to the customer.
-async function srJoinLostBookings(env) {
+// With orderId it runs inside the booking itself (srJoinNow), so the join is instant; the
+// browser's own approve then replaces this event (srAddEvent). The cron is only the backup.
+async function srJoinNow(env, orderId) {
+  try { await srJoinLostBookings(env, orderId); } catch (e) { console.error('join booking:', orderId, e.message); }   // never fails a booking
+}
+async function srJoinLostBookings(env, orderId) {
   await ensureServiceRequestCols(env.DB);
   await ensureDelhiveryTable(env.DB);
   const rows = (await env.DB.prepare(`SELECT order_id, created_by, created_at, courier, job_type, direction FROM delhivery_orders
     WHERE claim_id IS NULL AND delhivery_ok = 1 AND cancelled_at IS NULL AND linked_order_id IS NULL
-      AND created_at > datetime('now', '-60 days') AND created_at < datetime('now', '-3 minutes')
-      AND (order_id LIKE 'R%RN-%' OR order_id LIKE 'F%RN-%') ORDER BY created_at LIMIT 20`).all()).results || [];
+      AND ${orderId ? 'order_id = ?' : "created_at > datetime('now', '-60 days') AND created_at < datetime('now', '-3 minutes')"}
+      AND (order_id LIKE 'R%RN-%' OR order_id LIKE 'F%RN-%') ORDER BY created_at LIMIT 20`).bind(...(orderId ? [orderId] : [])).all()).results || [];
   let n = 0;
   for (const o of rows) {
     const m = /^([RF])((?:WRN|SRN|DRN)-\d{6}-\d+)(?:-\d+)?$/.exec(o.order_id);
@@ -12002,8 +12012,8 @@ async function srJoinLostBookings(env) {
     if (m[1] === 'F' && !/^(foc|spare part)$/i.test(o.job_type || '')) continue;
     const row = await env.DB.prepare("SELECT claim_id FROM warranty_claims WHERE claim_id = ? AND COALESCE(case_id, '') = '' AND COALESCE(status, 'new') NOT IN ('closed', 'not_covered')").bind(m[2]).first();
     if (!row) continue;
-    await srAddEvent(env.DB, row.claim_id, { by: 'system', kind: 'approve', case_id: o.order_id, emailed: false,
-      note: 'Joined by the portal: ' + o.order_id + ' was booked by ' + (o.created_by || 'unknown') + ' but not saved on this request' }, { status: 'approved', case_id: o.order_id });
+    await srAddEvent(env.DB, row.claim_id, { by: orderId ? (o.created_by || 'system') : 'system', kind: 'approve', case_id: o.order_id, emailed: false, auto: 1,
+      note: orderId ? null : 'Joined by the portal: ' + o.order_id + ' was booked by ' + (o.created_by || 'unknown') + ' but not saved on this request' }, { status: 'approved', case_id: o.order_id });
     await setOrderClaimId(env.DB, o.order_id, row.claim_id);
     n++;
   }
