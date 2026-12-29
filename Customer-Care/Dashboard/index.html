@@ -8650,7 +8650,7 @@ window.TMSku = (function () {
     if (closed && g.closed_by === 'auto') return { k: 'closed', label: 'Closed with the request', cls: 'b-gray', us: false };
     if (closed && !g.first_out_at && !g.close_note) return { k: 'noreply', label: 'Closed without a reply', cls: 'b-red', us: true };
     if (closed && !g.close_note && lin && lout && lin > lout) return { k: 'closed', label: "Closed, customer's last mail not answered", cls: 'b-amber', us: false };
-    if (closed) return { k: 'closed', label: 'Closed', cls: 'b-gray', us: false };
+    if (closed) return { k: 'closed', label: g.close_note === 'Old case' ? 'Closed: old case' : 'Closed', cls: 'b-gray', us: false };
     // Every grievance belongs to a request (29-Dec-2026). Customer wrote after the request was closed = ESCALATION
     if (g.esc_at) return { k: 'esc', label: 'ESCALATION', cls: 'b-red grv-esc', us: true };
     if (g.thread_id && !g.request_id && !(lout && lin && lout >= lin)) {

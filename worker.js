@@ -12302,6 +12302,12 @@ async function grvSync(env) {
   let oldDone = false, oldErr = '';
   try { oldDone = await grvOldMails(env, token, start);
     if (oldDone && !(await saGetSetting(env.DB, 'grv_fix3'))) { await grvOldTidy(env); await saSetSetting(env.DB, 'grv_fix3', '1'); } } catch (e) { oldErr = 'old mails: ' + e.message; }
+  // One time only (Naimuddin, 29-Dec-2026): everything received up to 19 Dec (IST) is closed as "Old case". No mail to the
+  // customers, their requests stay as they are. Someone who wrote again after 19 Dec stays open; a new mail opens it again.
+  if (oldDone && !(await saGetSetting(env.DB, 'grv_fix4'))) {
+    await env.DB.prepare("UPDATE cc_grievances SET desk_status = 'Closed', closed_at = datetime('now'), closed_by = 'naimuddin', close_note = 'Old case', updated_at = datetime('now') WHERE thread_id IS NOT NULL AND desk_status <> 'Closed' AND received_at < ?1 AND COALESCE(last_in_at, received_at) < ?1").bind('2026-12-19 18:30:00').run();
+    await saSetSetting(env.DB, 'grv_fix4', '1');
+  }
   const w = await grvSweep(env, token, oldDone);
   return { ...n, left, ...w, mailErr: w.mailErr || oldErr };
 }
