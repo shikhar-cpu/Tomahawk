@@ -12810,6 +12810,7 @@ async function srMcfRequest(env, user, b) {
     for (const p of parts.filter(x => x.amz_sku || x.asin)) {
       const it = Object.prototype.hasOwnProperty.call(items, p.amz_sku) ? items[p.amz_sku] : null;
       if (!it || (p.asin && it[0] !== p.asin)) return { ok: false, error: 'Amazon does not hold ' + (p.asin || p.amz_sku || 'that item') + '. Look it up again.' };
+      if (it[2] === null) return { ok: false, error: 'Amazon did not say how many it has of ' + p.amz_sku + '. Try again later.' };
       if (!(it[2] >= p.qty)) return { ok: false, error: (it[2] || 0) + ' free at Amazon for ' + p.amz_sku + ', ' + p.qty + ' needed' };
       p.asin = it[0];
     }
