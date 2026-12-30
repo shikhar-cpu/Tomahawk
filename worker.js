@@ -2008,7 +2008,7 @@ const ACTION_TIERS = {
   ccCloseRequest: 'manager_up',   // Customer Care: close a request with a reason (+ WhatsApp request_closed)
   ccMediaRequest: 'manager_up',   // Customer Care: ask for photos / video again (WhatsApp + upload link)
   ccInvoiceRequest: 'manager_up', // Customer Care: ask the customer to upload the invoice again (makes the link)
-  ccClaimsList: 'viewer_read', ccClaimGet: 'viewer_read', ccClaimFiles: 'viewer_read', // Customer Care: New requests
+  ccClaimsList: 'viewer_read', ccClaimGet: 'viewer_read', ccSentList: 'viewer_read', ccClaimFiles: 'viewer_read', // Customer Care: New requests
   ccInvoiceRead: 'viewer_read', // NV popup: AI read of the invoice photo → pre-fills Verify order (23-Dec-2026); reading only, never converts from here
   ccCaseSummary: 'viewer_read',   // case popup: AI summary (status, who handled it, resolution) — same data the viewer can already open; AI runs capped like AI READ
   ccCaseInterpret: 'viewer_read', // Customer Care popups: AI READ of the customer's words (23-Dec-2026) — same data the viewer can already open; AI runs are capped (cache + 2-min ↻ gap + daily cap)
@@ -2343,7 +2343,7 @@ const ACTION_TIERS = {
 
 // Actions that need a valid session + role even when enforce_auth = '0'.
 // Only add actions whose frontend already sends X-Tomahawk-Session.
-const ALWAYS_GATED = new Set(['fbrLoad', 'fbrGet', 'fbrArrive', 'fbrReceive', 'fbrClose', 'fbrReopen', 'fbrTask', 'fbrPutaway', 'fbrPoPlan', 'fbrPoCreate', 'fbrPoCancel', 'fbrSkuSet', 'fbrExtraOk', 'fbrApprove', 'fbrPhotoAdd', 'fbrPhotoDel', 'ccDeliveredDate', 'mailBotList', 'mailBotZohoOpen', 'mailBotThread', 'mailBotRefine', 'mailBotRedraft', 'mailBotLearn', 'mailBotLessons', 'mailBotLessonDelete', 'mailBotRate', 'mailBotTest', 'mailBotSend', 'mailBotTemplates', 'ccNotesList', 'ccNoteAdd', 'ccCallTry', 'ccCallStart', 'ccCallList', 'ccApprovalPending', 'ccApprovalCreate', 'ccApprovalList', 'ccApprovalGet', 'ccApprovalDraftGet', 'ccApprovalDraftSave', 'ccApprovalDraftDelete', 'ccResolutionGet', 'ccResolutionSave', 'ccRemarkDraft', 'ccSlipPrints', 'ccSlipPrinted', 'otherCourierCreate', 'otherCourierUpdate', 'ccDrnToWrn', 'ccClaimsList', 'ccClaimGet', 'ccClaimFiles', 'ccCaseInterpret', 'ccCaseSummary', 'ccInvoiceRead', 'ccClaimAction', 'ccFixChoice', 'ccCaseMark', 'ccInvoiceRequest', 'ccMediaRequest', 'ccCloseRequest', 'ccAnalyticsData',
+const ALWAYS_GATED = new Set(['fbrLoad', 'fbrGet', 'fbrArrive', 'fbrReceive', 'fbrClose', 'fbrReopen', 'fbrTask', 'fbrPutaway', 'fbrPoPlan', 'fbrPoCreate', 'fbrPoCancel', 'fbrSkuSet', 'fbrExtraOk', 'fbrApprove', 'fbrPhotoAdd', 'fbrPhotoDel', 'ccDeliveredDate', 'mailBotList', 'mailBotZohoOpen', 'mailBotThread', 'mailBotRefine', 'mailBotRedraft', 'mailBotLearn', 'mailBotLessons', 'mailBotLessonDelete', 'mailBotRate', 'mailBotTest', 'mailBotSend', 'mailBotTemplates', 'ccNotesList', 'ccNoteAdd', 'ccCallTry', 'ccCallStart', 'ccCallList', 'ccApprovalPending', 'ccApprovalCreate', 'ccApprovalList', 'ccApprovalGet', 'ccApprovalDraftGet', 'ccApprovalDraftSave', 'ccApprovalDraftDelete', 'ccResolutionGet', 'ccResolutionSave', 'ccRemarkDraft', 'ccSlipPrints', 'ccSlipPrinted', 'otherCourierCreate', 'otherCourierUpdate', 'ccDrnToWrn', 'ccClaimsList', 'ccClaimGet', 'ccSentList', 'ccClaimFiles', 'ccCaseInterpret', 'ccCaseSummary', 'ccInvoiceRead', 'ccClaimAction', 'ccFixChoice', 'ccCaseMark', 'ccInvoiceRequest', 'ccMediaRequest', 'ccCloseRequest', 'ccAnalyticsData',
   'ccPaymentInfo', 'ccPaymentCreate', 'ccPaymentGet', 'ccPaymentVoid', 'ccPaymentFinal', 'ccPaymentSkipRepair', 'ccPaymentWaive', 'ccCouponGet', 'ccCouponSend', 'ccCouponCancel', 'ccLogisticsQuote', 'ccVersion',
   'shopShipList', 'shopShipRefresh', 'shopShipReceived', 'amzClaimList', 'amzClaimSet',
   'dsProducts', 'dsList', 'dsCreate', 'dsCancel', 'dsHandover',
@@ -4546,7 +4546,7 @@ const portalWorker = {
         } catch (e) {   // "no table yet" = nobody was called; any other failure = we don't know
           if (!/no such table/i.test(String(e && e.message))) { callsUnknown = true; console.error('ccClaimsList calls:', e.message); }
         }
-        return json({ ok: true, calls_unknown: callsUnknown, requests: rows.map(r => ({ ...r, calls_unknown: callsUnknown || undefined, pay: payOf[r.claim_id] || null, last_note: lastNote(r), called_at: calledOf[r.claim_id] || calledOf[r.prev_claim_id] || null, events: srEvents(r), events_json: undefined })) });
+        return json({ ok: true, calls_unknown: callsUnknown, requests: rows.map(r => ({ ...r, calls_unknown: callsUnknown || undefined, pay: payOf[r.claim_id] || null, last_note: lastNote(r), called_at: calledOf[r.claim_id] || calledOf[r.prev_claim_id] || null, events: srEvents(r).map(e => e && e.kind === 'sent_msg' ? { at: e.at, kind: e.kind, by: e.by, channel: e.channel } : e), events_json: undefined })) });
       }
       if (request.method === 'GET' && action === 'ccClaimGet') {
         await ensureServiceRequestCols(env.DB);
@@ -4555,6 +4555,10 @@ const portalWorker = {
         if (!row) return json({ ok: false, error: 'No such request' }, 404);
         delete row.ip;
         return json({ ok: true, request: { ...row, events: srEvents(row), events_json: undefined } });
+      }
+      if (request.method === 'GET' && action === 'ccSentList') {
+        try { return json(await srSentList(env, String(url.searchParams.get('claim_id') || '').trim())); }
+        catch (e) { console.error('ccSentList:', e.message); return json({ ok: false, error: 'Could not read what was sent' }, 500); }
       }
       if (request.method === 'GET' && action === 'ccClaimFiles') {
         await ensureServiceRequestCols(env.DB);
@@ -11761,7 +11765,7 @@ async function srEmailCustomer(env, row, subject, bodyLines) {
   ].join('\n');
   try {
     // no-reply@tomahawk.tools via Resend only (20-Nov-2026) — never from a Gmail mailbox
-    await sendNoReplyEmail(env, { to: row.email, subject: subject + ' · ' + row.claim_id, text });
+    await sendNoReplyEmail(env, { to: row.email, subject: subject + ' · ' + row.claim_id, text, claim: row.claim_id });
     return true;
   } catch (e) { console.error('service request email failed', row.claim_id, e.message); return false; }
 }
@@ -11988,7 +11992,7 @@ async function srFixChoice(env, user, b) {
   const ref = srThreadMsgId(row.prev_claim_id || row.claim_id);   // the id the "received" mail went out with
   try {
     await sendNoReplyEmail(env, { to: String(row.email).trim(), subject: mail.subject, text: mail.text, html: mail.html,
-      bcc: SR_FIX_BCC, headers: { 'In-Reply-To': ref, References: ref }, idempotencyKey: lockKey });
+      bcc: SR_FIX_BCC, headers: { 'In-Reply-To': ref, References: ref }, idempotencyKey: lockKey, claim: row.claim_id });
   } catch (e) {
     await env.DB.prepare('DELETE FROM tm_settings WHERE key = ?').bind(lockKey).run().catch(() => {});
     console.error('approval mail failed', row.claim_id, e.message);
@@ -12106,7 +12110,7 @@ async function srSendFocShipped(env, row, caseId, spare, by) {
   const ref = srThreadMsgId(row.prev_claim_id || row.claim_id);
   try {
     await sendNoReplyEmail(env, { to: String(row.email).trim(), subject: mail.subject, text: mail.text, html: mail.html,
-      bcc: SR_FIX_BCC, headers: { 'In-Reply-To': ref, References: ref }, idempotencyKey: lockKey });
+      bcc: SR_FIX_BCC, headers: { 'In-Reply-To': ref, References: ref }, idempotencyKey: lockKey, claim: row.claim_id });
   } catch (e) {
     await env.DB.prepare('DELETE FROM tm_settings WHERE key = ?').bind(lockKey).run().catch(() => {});
     return { sent: false, error: e.message };
@@ -12207,6 +12211,49 @@ async function srHoldBlocksBooking(DB, o, user) {
   for (const id of new Set(ids)) if (await srHoldBlocksId(DB, id, user)) return true;
   return false;
 }
+// ── Sent to customer (30-Dec-2026) ──
+// The message goes first so the 6000-character cap in srWaLog can never cut it; the trace is dropped if too long.
+function srWaDetail(message, trace) {
+  const full = JSON.stringify({ message: String(message || '').slice(0, 2000), trace });
+  return full.length <= 6000 ? full : JSON.stringify({ message: String(message || '').slice(0, 2000) });
+}
+// One 'sent_msg' line on the request. A logging failure never fails a send that already went.
+async function srLogSent(env, claimId, m) {
+  try {
+    await srAddEvent(env.DB, claimId, { by: m.by || 'system', kind: 'sent_msg', channel: m.channel, to: m.to || null,
+      subject: String(m.subject || '').slice(0, 200), text: String(m.text || '').slice(0, 4000), url: m.url || null, source: m.source || 'portal' });
+  } catch (e) { console.error('sent_msg not saved', claimId, e.message); }
+}
+// GET ccSentList: only what is recorded. Rows from the request's history + successful rows of sr_wa_log.
+async function srSentList(env, claimId) {
+  await ensureServiceRequestCols(env.DB);
+  const row = claimId ? await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ? OR prev_claim_id = ?').bind(claimId, claimId).first() : null;
+  if (!row) return { ok: false, error: 'No such request' };
+  const events = JSON.parse(row.events_json || '[]');   // unreadable history must say so, not look empty
+  const rows = events.filter(e => e.kind === 'sent_msg').map(e => ({ at: e.at, channel: e.channel, title: e.subject || '', text: e.text || '', url: e.url || '', to: e.to || '', by: e.by || '', source: e.source || 'portal' }));
+  const mailed = rows.filter(r => r.channel === 'email').map(r => Date.parse(r.at));
+  // Mail sent before the text was stored: the history says it went, so show the row without text
+  events.forEach(e => {
+    const received = /^Confirmation email sent to customer/.test(e.note || '');
+    if (e.kind === 'sent_msg' || !(e.emailed === true || received) || mailed.some(t => Math.abs(t - Date.parse(e.at)) < 120000)) return;
+    rows.push({ at: e.at, channel: 'email', kind: received ? 'received' : e.kind, title: '', text: '', url: '', by: e.by || '', source: 'history' });
+  });
+  let waFailed = false;
+  try {
+    const wa = (await env.DB.prepare("SELECT at, step, detail FROM sr_wa_log WHERE ok = 1 AND claim_id IN (?, ?) AND (step = 'sent' OR step LIKE '% sent') ORDER BY id")
+      .bind(row.claim_id, row.prev_claim_id || row.claim_id).all()).results || [];
+    wa.forEach(w => {
+      const tpl = w.step === 'sent' ? SR_WA_TEMPLATE_NAME : w.step === 'invoice sent' ? SR_WA_INVOICE_TEMPLATE : w.step === 'verified sent' ? SR_WA_VERIFIED_TEMPLATE : w.step.replace(/ sent$/, '');
+      let text = '';
+      try { const d = JSON.parse(w.detail || '{}'); text = String(d.message || (d.body && d.body.message) || ''); } catch (e) { /* cut-off log line */ }
+      rows.push({ at: String(w.at || '').replace(' ', 'T') + 'Z', channel: 'whatsapp', title: tpl, text, url: '', by: 'system', source: 'portal' });
+    });
+  } catch (e) {
+    if (!/no such table/i.test(String(e && e.message))) { waFailed = true; console.error('ccSentList wa:', e.message); }
+  }
+  rows.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  return { ok: true, rows, phone: String(row.phone || '').replace(/\D/g, '').slice(-10), wa_failed: waFailed };
+}
 async function srCaseMark(env, user, b) {
   await ensureServiceRequestCols(env.DB);
   const claimId = String(b.claim_id || '').trim(), mark = String(b.mark || '');
@@ -12217,6 +12264,18 @@ async function srCaseMark(env, user, b) {
   const heldNow = srMarkWaitNow(row);
   if (heldNow && heldNow.on === 'hold' && !boss && (mark === 'sent_outside' || mark === 'recat')) return { ok: false, error: 'On hold by Shikhar' };
   const t = (v, n) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
+  // Record a mail / WhatsApp sent from outside the portal. Records only, sends nothing.
+  if (mark === 'sent_msg' || b.kind === 'sent_msg') {
+    const channel = ['email', 'whatsapp'].includes(b.channel) ? b.channel : '';
+    const subject = t(b.subject, 200), text = String(b.text || '').trim().slice(0, 4000);
+    const link = String(b.url || '').trim().slice(0, 500);
+    if (!channel) return { ok: false, error: "channel must be 'email' or 'whatsapp'" };
+    if (link && !/^https?:\/\/[^\s"'<>]+$/i.test(link)) return { ok: false, error: 'url must be a http(s) link' };
+    if (!subject && !text && !link) return { ok: false, error: 'Give a subject, the text or a link' };
+    const at = b.at && !isNaN(Date.parse(b.at)) && Date.parse(b.at) <= Date.now() ? new Date(b.at).toISOString() : new Date().toISOString();
+    await srAddEvent(env.DB, row.claim_id, { at, by, kind: 'sent_msg', channel, subject, text, url: link || null, source: 'recorded' });
+    return { ok: true };
+  }
   if (mark === 'sent_outside') {
     const how = ['Amazon MCF', 'Warehouse'].includes(b.how) ? b.how : '';
     const part = t(b.part, 60), ref = t(b.ref, 60), eta = /^\d{4}-\d{2}-\d{2}$/.test(String(b.eta || '')) ? b.eta : '', next = t(b.next, 120);
@@ -12806,7 +12865,7 @@ async function srSendInvoiceLinkEmail(env, row, note, link) {
     '<div style="padding:16px 24px;background:#faf9f6;color:#888;font-size:12px;border-top:1px solid #eee">' +
       "This is an automated email, please don't reply. Need help? WhatsApp us at " + SR_HELP_WHATSAPP + '.<br>Team TOMAHAWK® Tools · Industrial Tools &amp; Hardware</div>' +
     '</div></div>';
-  return sendNoReplyEmail(env, { to: row.email, subject, text, html });
+  return sendNoReplyEmail(env, { to: row.email, subject, text, html, claim: row.claim_id });
 }
 
 // ── Verify an NV- request (27-Oct-2026) ──
@@ -13589,7 +13648,7 @@ async function cpnSendEmail(env, c, row) {
       "This is an automated email, please don't reply. Need help? WhatsApp us at " + SR_HELP_WHATSAPP + '.<br>Team TOMAHAWK® Tools · Industrial Tools &amp; Hardware</div>' +
     '</div></div>';
   return sendNoReplyEmail(env, { to: row.email, subject: 'Your ' + cpnLabel(c) + ' coupon from Tomahawk Tools', text: cpnText(c, row) +
-    "\n\n—\nThis is an automated email, please don't reply. Need help? WhatsApp us at " + SR_HELP_WHATSAPP + '.', html });
+    "\n\n—\nThis is an automated email, please don't reply. Need help? WhatsApp us at " + SR_HELP_WHATSAPP + '.', html, claim: row.claim_id });
 }
 function cpnClaim(DB, claimId) {
   return DB.prepare('SELECT claim_id, prev_claim_id, name, email, status, events_json FROM warranty_claims WHERE claim_id = ?').bind(claimId).first();
@@ -15719,7 +15778,7 @@ const SR_NOREPLY_FROM = 'Tomahawk Tools <no-reply@tomahawk.tools>';
 // Optional (30-Dec-2026): bcc, headers (Message-ID / In-Reply-To / References, so the approval
 // mail lands in the same thread as "We've received your request") and idempotencyKey (Resend
 // drops a repeat send with the same key for 24 h — a retry or double click never mails twice).
-async function sendNoReplyEmail(env, { to, subject, text, html, bcc, headers, idempotencyKey }) {
+async function sendNoReplyEmail(env, { to, subject, text, html, bcc, headers, idempotencyKey, claim }) {
   if (/\bTEST-[A-Z]{2,3}-\d{6}-\d+/.test(subject + ' ' + text) && !/@(bullet\.co\.in|tomahawk\.tools)$/i.test(String(to).trim()))
     throw new Error('test request: email goes only to our own addresses');
   if (!env.RESEND_API_KEY) throw new Error('RESEND_API_KEY Worker secret missing — customer email not sent');
@@ -15733,6 +15792,7 @@ async function sendNoReplyEmail(env, { to, subject, text, html, bcc, headers, id
     body: JSON.stringify(msg)
   });
   if (!res.ok) throw new Error('Resend refused (' + res.status + '): ' + (await res.text().catch(() => '')).slice(0, 200));
+  if (claim) await srLogSent(env, claim, { channel: 'email', to, subject, text });
   return 'no-reply';
 }
 function fmtDateIN(iso) {
@@ -15786,7 +15846,7 @@ async function srSendReceivedEmail(env, r) {
     '</div></div>';
 
   // Fixed Message-ID (30-Dec-2026): the approval mail (srFixChoice) replies in this same thread.
-  return sendNoReplyEmail(env, { to: r.email, subject, text, html, headers: { 'Message-ID': srThreadMsgId(r.claimId) } });
+  return sendNoReplyEmail(env, { to: r.email, subject, text, html, headers: { 'Message-ID': srThreadMsgId(r.claimId) }, claim: r.claimId });
 }
 // The "We've received your request" mail's Message-ID: <claim id in lower case>@tomahawk.tools
 function srThreadMsgId(claimId) { return '<' + String(claimId || '').toLowerCase() + '@tomahawk.tools>'; }
@@ -16053,7 +16113,7 @@ async function srSendWhatsAppReceived(env, r, opts) {
       throw new Error('initiateSession ' + sent.status + ': ' + JSON.stringify(sent.json).slice(0, 300));
     }
     trace.apply = undefined;   // keep the success log short
-    await srWaLog(env, r.claimId, true, 'sent', JSON.stringify({ body, trace }));
+    await srWaLog(env, r.claimId, true, 'sent', srWaDetail(body.message, trace));
     return { sent: true };
   } catch (e) {
     await srWaLog(env, r.claimId, false, step, e.message + ' | ' + JSON.stringify(trace));
@@ -16155,7 +16215,7 @@ async function srSendWhatsAppInvoice(env, row, token) {
     }
     if (!sent.ok) throw new Error('initiateSession ' + sent.status + ': ' + JSON.stringify(sent.json).slice(0, 300));
     // Never log the raw token
-    await srWaLog(env, row.claim_id, true, 'invoice sent', JSON.stringify({ trace }).split(token).join('<token>'));
+    await srWaLog(env, row.claim_id, true, 'invoice sent', srWaDetail(message, trace).split(token).join('<token>'));
     return { sent: true };
   } catch (e) {
     await srWaLog(env, row.claim_id, false, 'invoice ' + step, (e.message + ' | ' + JSON.stringify(trace)).split(token).join('<token>'));
@@ -16232,7 +16292,7 @@ async function srSendWhatsAppVerified(env, row, oldId) {
       if (sent.ok) { trace.winner = v.tag; break; }
     }
     if (!sent.ok) throw new Error('initiateSession ' + sent.status + ': ' + JSON.stringify(sent.json).slice(0, 300));
-    await srWaLog(env, row.claim_id, true, 'verified sent', JSON.stringify({ trace }));
+    await srWaLog(env, row.claim_id, true, 'verified sent', srWaDetail(message, trace));
     return { sent: true };
   } catch (e) {
     await srWaLog(env, row.claim_id, false, 'verified ' + step, e.message + ' | ' + JSON.stringify(trace));
@@ -16347,7 +16407,7 @@ async function srSendWhatsAppFollowup(env, row, tpl, fields, ref, by) {
       if (sent.ok) { trace.winner = v.tag; break; }
     }
     if (!sent.ok) throw new Error('initiateSession ' + sent.status + ': ' + JSON.stringify(sent.json).slice(0, 300));
-    await srWaLog(env, claimId, true, tpl + ' sent', JSON.stringify({ trace }));
+    await srWaLog(env, claimId, true, tpl + ' sent', srWaDetail(message, trace));
     return done({ sent: true });
   } catch (e) {
     await srWaLog(env, claimId, false, tpl + ' ' + step, e.message + ' | ' + JSON.stringify(trace));

@@ -6539,7 +6539,7 @@ window.TMSku = (function () {
         '<div class="one-col one-b">' +
           oneSec('Product &amp; problem', oneProductHtml(c, r) + onePhotosHtml(r)) +
           resHtml() + '</div>' +
-        '<div class="one-col one-c">' + oneSec('Team work', '<div id="cc-calls"></div><div id="cc-notes"></div>' + oneHistoryHtml(r) + caseSumHtml() + '<div id="cc-share"></div>') + '</div>' +
+        '<div class="one-col one-c">' + oneSec('Team work', '<div id="cc-calls"></div><div id="cc-sent"></div><div id="cc-notes"></div>' + oneHistoryHtml(r) + caseSumHtml() + '<div id="cc-share"></div>') + '</div>' +
       '</div>' +
       (acts ? '<div class="cm-acts one-acts" id="cm-main-acts">' + acts + '</div>' : '');
     modal.hidden = false;
@@ -6572,6 +6572,7 @@ window.TMSku = (function () {
     loadNotes(keys, (r && r.events) || [], shut, r);
     window.ccShareClaimPrev = (r && r.prev_claim_id) || ''; drawShare(r && r.claim_id);
     loadRes(keys, shut);
+    loadSent((r && r.claim_id) || (c && c.claim) || '', r);
     if (r) loadFiles(r);
   }
 
@@ -6631,7 +6632,7 @@ window.TMSku = (function () {
   // Hold: for staff EVERY action on the case page is locked (worker refuses too); only notes and read-only
   // controls stay. Re-applied after every render by the observer, because the payment box, share menu and
   // call button are drawn later.
-  var HOLD_KEEP = '#case-close, #nt-save, #nt-toggle, #nt-box, #hist-toggle, #req-more, [data-mk="x"], [data-same], .copy-btn, .track-btn, .req-files a, .req-files button';
+  var HOLD_KEEP = '#case-close, #nt-save, #nt-toggle, #nt-box, #hist-toggle, #req-more, [data-mk="x"], [data-same], .copy-btn, .track-btn, .req-files a, .req-files button, .snt-view, .snt-link';
   function heldReq(r) { var w = r && waitMark(r); return !!w && w.on === 'hold' && !isBoss(); }
   function heldForMe() { return heldReq(stepsCtx && stepsCtx.r); }
   function lockHeld() {
@@ -6808,8 +6809,38 @@ window.TMSku = (function () {
         '<div id="req-media-box" hidden></div>';   // small "ask again" form, right below the photos
   }
 
+  // ── Sent to customer (30-Dec-2026) ── worker ccSentList: only recorded emails / WhatsApps.
+  var sentSeq = 0;
+  async function loadSent(id, r) {
+    var el = document.getElementById('cc-sent'), seq = ++sentSeq; if (!el || !id) return;
+    var head = '<div class="cm-sec"><div class="cm-sec-title">Sent to customer</div></div>';
+    el.innerHTML = head + '<div class="cm-muted">Loading\u2026</div>';
+    var res;
+    try { res = await api('ccSentList&claim_id=' + encodeURIComponent(id)); } catch (e) { res = null; }
+    if (seq !== sentSeq || !document.body.contains(el)) return;
+    if (!res || !res.ok) { el.innerHTML = head + '<div class="rq-warn">Couldn\u2019t load what was sent. Close and open the case again.</div>'; return; }
+    var chat = /^[6-9]\d{9}$/.test(res.phone || '') ? 'https://wa.me/91' + res.phone : '';
+    var rows = (res.rows || []).map(function (m) {
+      var wa = m.channel === 'whatsapp';
+      var title = wa ? (m.title || 'WhatsApp') : m.title || (m.kind === 'received' ? 'Request received' : (m.kind === 'approve' ? 'Request approved' : REQ_ACT_LABEL[m.kind]) || 'Email');
+      var links = (m.text ? '<button type="button" class="linkish snt-view" aria-expanded="false">View</button> ' : '') +
+        (/^https?:\/\//i.test(m.url || '') ? '<a class="linkish snt-link" href="' + esc(m.url) + '" target="_blank" rel="noopener noreferrer">Open</a> ' : '') +
+        (wa && chat ? '<a class="linkish" href="' + chat + '" target="_blank" rel="noopener noreferrer">Chat</a>' : '');
+      return '<div class="req-ev"><span class="muted">' + esc(fmtWhen(m.at)) + '</span> <b>' + (wa ? 'WhatsApp' : 'Email') + '</b> \u00b7 ' + esc(title) +
+        (m.source === 'recorded' ? ' <span class="muted">(recorded by ' + esc(m.by) + ')</span>' : '') +
+        ' ' + (links || '<span class="muted">text not stored</span>') +
+        (m.text ? '<div class="req-note snt-text" hidden style="white-space:pre-wrap;overflow-wrap:anywhere">' + (m.to ? 'To: ' + esc(m.to) + '\n\n' : '') + esc(m.text) + '</div>' : '') + '</div>';
+    }).join('');
+    el.innerHTML = head + (res.wa_failed ? '<div class="rq-warn">Couldn\u2019t load the WhatsApp log.</div>' : '') +
+      (rows ? '<div class="rq-card">' + rows + '</div>' : res.wa_failed ? '' : '<div class="cm-muted">Nothing recorded here.</div>');
+    el.querySelectorAll('.snt-view').forEach(function (b) { b.addEventListener('click', function () {
+      var t = b.parentNode.querySelector('.snt-text'); t.hidden = !t.hidden;
+      b.textContent = t.hidden ? 'View' : 'Hide'; b.setAttribute('aria-expanded', String(!t.hidden));
+    }); });
+  }
+
   function oneHistoryHtml(r) {
-    var evs = (r && r.events) || [];
+    var evs = ((r && r.events) || []).filter(function (e) { return e.kind !== 'sent_msg'; });   // shown under "Sent to customer"
     if (!evs.length) return '';
     return '<button type="button" class="cm-sec hist-t" id="hist-toggle" aria-expanded="false" aria-controls="hist-all"><span class="cm-sec-title">History (' + evs.length + ')</span><span class="hist-arrow" aria-hidden="true">&#9662;</span></button>' +
       '<div id="hist-all" class="rq-card" hidden>' + evs.slice().reverse().map(function (e) {
