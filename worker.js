@@ -692,11 +692,12 @@ async function rotpGroupTest(env) {
 // ALL TASK DASHBOARD (30-Dec-2026) — pending customer care work to the
 // WhatsApp group "All Task Dashboard" by SK's bot: one message per person,
 // 10 AM IST, Monday to Saturday. Naimuddin's split:
-//   Nitesh = DRN, SRN, Pickup cancelled · Faique = WRN, NV, In process (send back)
+//   Nitesh = DRN, SRN, Pickup cancelled · Faique = WRN, NV, Send back (repaired, to book)
 // Same tests as the Dashboard cards (REQ_FILTERS + caseStatus): change both together.
 // Waiting for customer is left out. More than 5 = the oldest 3 and "+N more".
 // ══════════════════════════════════════════════════════════════════
-const TASK_GROUP_NAME = 'All Task Dashboard';   // allowed on SK's side (request 333)
+const TASK_GROUP_NAME = 'All Task Dashboard';   // needs Shikhar's OK on SK's side
+const TASK_GROUP_ON = false;                    // true only after Shikhar allows the group on SK's side; until then nothing is sent
 const TASK_SEND_H = 10;                         // IST hour; a failed send is retried on the */15 ticks of this hour and the next
 const TASK_TEST_ID = '2026-12-30';              // change + push = one TEST message on the next */15 tick (9 AM–8 PM)
 
@@ -716,7 +717,7 @@ function taskLists(claims, orders, pays) {
     const o = r.status === 'approved' && r.case_id ? byId[r.case_id] : null;
     return !!o && o.direction === 'reverse' && !!o.delhivery_ok && !o.cancelled_at && !o.received_at && !o.self_courier && o.track_stage === 'Cancelled';
   };
-  const out = { DRN: [], SRN: [], WRN: [], NV: [], cancelled: [], process: [] }, bornAt = {};
+  const out = { DRN: [], SRN: [], WRN: [], NV: [], cancelled: [], sendback: [] }, bornAt = {};
   const add = (k, id, at) => out[k].push({ id, at: String(at || '') });
   for (const r of claims) {
     const id = r.claim_id || '';
@@ -726,34 +727,23 @@ function taskLists(claims, orders, pays) {
     else if (cancelled(r)) add('cancelled', id, r.created_at);
     else if (isNew(r)) { if (/^DRN-/.test(id)) add('DRN', id, r.created_at); else if (!isTech(r)) add(/^SR?N-/.test(id) ? 'SRN' : 'WRN', id, r.created_at); }
   }
-  // In process: parcel is here and nothing live has gone out yet
-  const used = {}, cases = [];
-  for (const o of orders) {
-    if (o.direction !== 'reverse') continue;
-    let f = o.linked_order_id ? byId[o.linked_order_id] : null;
+  // Send back to book (Naimuddin, 30-Dec-2026): only once Vijay marked it repaired (or the replacement is ready) and
+  // nothing live has gone out yet. Same as state D in perfCases.
+  for (const r of orders) {
+    if (r.direction !== 'reverse' || !r.delhivery_ok || r.cancelled_at || !r.repair_done_at || !(r.received_at || r.in_process_at)) continue;
+    if (r.refunded_at || r.handed_over_at || r.resolution === 'refund') continue;
+    let f = r.linked_order_id ? byId[r.linked_order_id] : null;
     for (let n = 0; f && next[f.order_id] && n < 10; n++) f = next[f.order_id];
-    for (let p = f, n = 0; p && n < 10; n++) { used[p.order_id] = 1; p = p.prev_order_id ? byId[p.prev_order_id] : null; }
-    cases.push([o, f]);
-  }
-  for (const o of orders) if (o.direction !== 'reverse' && !used[o.order_id] && !next[o.order_id]) cases.push([null, o]);
-  for (const [r, f] of cases) {
-    const lead = r || f, no = (r && r.claim_id) || (f && f.claim_id) || lead.order_id;
-    if (lead.cancelled_at || /^R?F?TEST-/.test(no)) continue;
-    const live = f && f.delhivery_ok && f.track_stage !== 'Cancelled';
-    let here;
-    if (r && !r.delhivery_ok) here = false;
-    else if (r && r.refunded_at) here = false;
-    else if (live) here = /^RTO/.test(f.track_stage || '') && !f.rto_closed_at && !!(f.received_at || f.arrived_at);
-    else if (!r) here = !!f.delhivery_ok && (!!f.claim_id || String(f.created_at || '') >= '2026-12-01');   // free part cancelled by the courier: send again
-    else here = !r.handed_over_at && !!(r.resolution === 'refund' || r.received_at || r.in_process_at || r.arrived_at);
-    if (here) add('process', no, bornAt[no] || lead.created_at);
+    if (f && f.delhivery_ok && f.track_stage !== 'Cancelled') continue;
+    const no = r.claim_id || r.order_id;
+    if (!/^R?TEST-/.test(no)) add('sendback', no, bornAt[no] || r.created_at);
   }
   for (const k in out) out[k] = out[k].sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : 0).map(x => x.id);
   return out;
 }
 const TASK_PEOPLE = [
   { name: 'Nitesh', parts: [['DRN Cases', 'DRN'], ['SRN Cases', 'SRN'], ['Pickup cancelled', 'cancelled']] },
-  { name: 'Faique', parts: [['WRN Cases', 'WRN'], ['NV Cases', 'NV'], ['In process, send back pending', 'process']] }
+  { name: 'Faique', parts: [['WRN Cases', 'WRN'], ['NV Cases', 'NV'], ['Send back pending', 'sendback']] }
 ];
 function taskText(person, lists, when) {
   return '@' + person.name + ' pending cases, ' + when + '\n\n' + person.parts.map(([label, k]) => {
@@ -765,7 +755,7 @@ async function taskLoad(DB) {
   const q = s => DB.prepare(s).all().then(r => r.results || []);
   const [claims, orders, pays] = await Promise.all([
     q("SELECT claim_id, created_at, status, case_id, events_json FROM warranty_claims WHERE created_at > datetime('now', '-90 days') OR COALESCE(status, 'new') NOT IN ('closed', 'not_covered') ORDER BY created_at DESC LIMIT 500"),
-    q('SELECT order_id, claim_id, direction, self_courier, delhivery_ok, cancelled_at, track_stage, linked_order_id, prev_order_id, received_at, arrived_at, in_process_at, refunded_at, handed_over_at, resolution, rto_closed_at, created_at FROM delhivery_orders ORDER BY created_at DESC LIMIT 500'),
+    q('SELECT order_id, claim_id, direction, self_courier, delhivery_ok, cancelled_at, track_stage, linked_order_id, prev_order_id, received_at, arrived_at, in_process_at, refunded_at, handed_over_at, resolution, repair_done_at, created_at FROM delhivery_orders ORDER BY created_at DESC LIMIT 500'),
     q("SELECT claim_id, status, doc_type FROM repair_payments WHERE id IN (SELECT MAX(id) FROM repair_payments WHERE COALESCE(kind, 'repair') <> 'final' GROUP BY claim_id, COALESCE(kind, 'repair'))")
   ]);
   return taskLists(claims, orders, pays);
@@ -774,7 +764,7 @@ async function taskLoad(DB) {
 async function taskGroupSend(env, ts) {
   const DB = env.DB, ist = new Date((ts || Date.now()) + 5.5 * 3600 * 1000), h = ist.getUTCHours();
   const daily = ist.getUTCDay() !== 0 && (h === TASK_SEND_H || h === TASK_SEND_H + 1);
-  if (!env.TEAM_PASSWORD || !env.ALERT_KEY || h < 9 || h >= 20) return;
+  if (!TASK_GROUP_ON || !env.TEAM_PASSWORD || !env.ALERT_KEY || h < 9 || h >= 20) return;
   await ensureRotpTables(DB);
   const jobs = [];
   for (const p of TASK_PEOPLE) {
