@@ -8203,6 +8203,15 @@ const portalWorker = {
         if (act === 'ccScanParcel' || act === 'ccScanArrive' || act === 'ccScanToday' || act === 'ccScanRead') {
           await ensureDelhiveryTable(env.DB);
           await ensureShopShipTable(env.DB);
+          // { count: true } = only how many customer care parcels are delivered to us but not scanned yet, for "1 Pending" on the
+          // home cards (Naimuddin, 30-Dec-2026). Same parcels as "Delivered to us" and "Returned to us" in the Dashboard.
+          if (act === 'ccScanToday' && body.count) {
+            const n = await env.DB.prepare(`SELECT COUNT(DISTINCT waybill) AS n FROM delhivery_orders WHERE delhivery_ok = 1 AND waybill <> ''
+              AND arrived_at IS NULL AND received_at IS NULL AND in_process_at IS NULL AND cancelled_at IS NULL AND refunded_at IS NULL
+              AND handed_over_at IS NULL AND rto_closed_at IS NULL
+              AND ((direction = 'reverse' AND track_stage = 'Delivered') OR (COALESCE(direction, 'forward') <> 'reverse' AND track_stage = 'RTO Delivered'))`).first();
+            return json({ ok: true, pending: (n && n.n) || 0 });
+          }
           if (act === 'ccScanToday') {
             // { day: 'YYYY-MM-DD' } = an older day, Admin / Manager only. Field Operations always gets today (Naimuddin, 28-Dec-2026).
             const today = istDateParts(0).ymd, su = (await resolveSession(request, env.DB)) || {};
