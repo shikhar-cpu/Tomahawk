@@ -71,6 +71,7 @@ h1{font-size:26px;font-weight:800;display:flex;align-items:center}h1:before{cont
 .ccn{flex:1 1 130px;background:var(--box);border-radius:12px;padding:14px 16px}
 .ccn b{display:block;font-size:28px;font-weight:800;line-height:1.05}
 .ccn span{font-size:12px;color:var(--quiet);font-weight:600}
+.ccn .wait{display:block;margin-top:4px;font-size:11px;font-weight:600;color:var(--quiet)}
 .kpg{margin-top:12px}.kpg .kph{font-size:12px;font-weight:700;color:var(--quiet);text-transform:uppercase;letter-spacing:.03em;margin-bottom:4px}
 .pmx{border:0;background:var(--box);color:var(--quiet);width:34px;height:34px;border-radius:9px;font-size:20px;line-height:1;cursor:pointer;flex:none}
 .chips{display:flex;flex-wrap:wrap;gap:9px;margin:14px 0 2px}
@@ -225,25 +226,27 @@ function ccActs(L,u,re){return (L.list||[]).filter(e=>e.u===u&&!e.no&&e.r&&e.t.s
 function ccUniq(items){const seen={},out=[];items.forEach(x=>{const k=x.id+'|'+x.what;if(!seen[k]){seen[k]=1;out.push(x)}});return out}
 function ccCaseItems(cs){return cs.map(c=>({id:c.id,what:CC_HOW[c.h.how]||'Handled',at:c.h.at}))}
 function ccActItems(acts){return acts.map(e=>({id:e.r,what:CC_LAB[e.k]||e.k,at:e.t}))}
-// KPI set per login: each {label, list:[{id,what,at}]}
+// a case's queue (same letters as the Dashboard / Performance page)
+function ccNew(c){return /^[NWA]$/.test(c.s)}         // New requests, waiting now
+function ccInProc(c){return /^[HDPBU]$/.test(c.s)}    // In process now
+function ccWaitType(L,T,pred){return (L.cases||[]).filter(c=>ccType(c.id)===T&&pred(c)).length}
+// KPI set per login: each {label, list:[{id,what,at}], wait:<still-waiting count>}
 function ccKpis(L,login){
  if(login==='faique')return [
-  {label:'WRN handled',list:ccUniq(ccCaseItems(ccHandled(L,'faique').filter(c=>ccType(c.id)==='WRN')))},
-  {label:'NV verified',list:ccUniq(ccActItems(ccActs(L,'faique',/^verify$/)))},
-  {label:'Send-backs booked',list:ccUniq(ccActItems(ccActs(L,'faique',/^book$/).filter(e=>/\/forward$/i.test(e.d||'')&&/^(Replacement|Repair)/i.test(e.d||''))))}
+  {label:'WRN handled',list:ccUniq(ccCaseItems(ccHandled(L,'faique').filter(c=>ccType(c.id)==='WRN'))),wait:ccWaitType(L,'WRN',ccNew)},
+  {label:'NV verified',list:ccUniq(ccActItems(ccActs(L,'faique',/^verify$/))),wait:ccWaitType(L,'NV',ccNew)},
+  {label:'Send-backs booked',list:ccUniq(ccActItems(ccActs(L,'faique',/^book$/).filter(e=>/\/forward$/i.test(e.d||'')&&/^(Replacement|Repair)/i.test(e.d||'')))),wait:(L.cases||[]).filter(ccInProc).length}
  ];
- if(login==='nitesh'){const cx={};(L.list||[]).forEach(e=>{if(e.k==='cancel'&&e.r)cx[e.r]=1});
-  return [
-   {label:'DRN handled',list:ccUniq(ccCaseItems(ccHandled(L,'nitesh').filter(c=>ccType(c.id)==='DRN')))},
-   {label:'SRN handled',list:ccUniq(ccCaseItems(ccHandled(L,'nitesh').filter(c=>ccType(c.id)==='SRN')))},
-   {label:'Pickup cancelled handled',list:ccUniq(ccActItems(ccActs(L,'nitesh',/^(book|close)$/).filter(e=>cx[e.r])))}
-  ];
- }
+ if(login==='nitesh')return [
+  {label:'DRN handled',list:ccUniq(ccCaseItems(ccHandled(L,'nitesh').filter(c=>ccType(c.id)==='DRN'))),wait:ccWaitType(L,'DRN',ccNew)},
+  {label:'SRN handled',list:ccUniq(ccCaseItems(ccHandled(L,'nitesh').filter(c=>ccType(c.id)==='SRN'))),wait:ccWaitType(L,'SRN',ccNew)},
+  {label:'Pickup cancelled handled',list:ccUniq(ccActItems(ccActs(L,'nitesh',/^(book|close)$/).filter(e=>e.k==='close'||/\/reverse$/i.test(e.d||'')))),wait:(L.cases||[]).filter(c=>c.s==='A').length}
+ ];
  return [];
 }
 function ccPanel(L,login){
  const kpis=ccKpis(L,login),KT=login==='faique'?['WRN']:['DRN','SRN'];
- const cards='<div class="ccnums">'+kpis.map(k=>'<div class="ccn"><b>'+k.list.length+'</b><span>'+esc(k.label)+'</span></div>').join('')+'</div>';
+ const cards='<div class="ccnums">'+kpis.map(k=>'<div class="ccn"><b>'+k.list.length+'</b><span>'+esc(k.label)+'</span>'+(k.wait!=null?'<small class="wait">'+k.wait+' still waiting</small>':'')+'</div>').join('')+'</div>';
  const calls=ccActs(L,login,/^call$/).length,foc=ccActs(L,login,/^foc$/).length,ref=ccActs(L,login,/^(refund|rstart)$/).length,
   otherCases=ccHandled(L,login).filter(c=>KT.indexOf(ccType(c.id))<0),bits=[];
  if(otherCases.length)bits.push(otherCases.length+' other request'+(otherCases.length>1?'s':'')+' handled');
