@@ -302,6 +302,9 @@ html, body { overflow-x: hidden; }
 .sr { padding: 18px clamp(14px, 2.5vw, 36px) 60px; display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); font-size: 15px; }
 @media (min-width: 900px) { .sr { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: start; } }
 .box { background: var(--bg-surface); border: 1px solid var(--border-default); border-radius: 14px; padding: 18px; min-width: 0; }
+/* Incoming truck, the same icon as in the Customer Care Dashboard, facing to us (Naimuddin, 30-Dec-2026) */
+.ttl { display: flex; align-items: center; gap: 14px; } .ttl h1 { line-height: 1.2; } .ttl .logo-t svg { width: 34px; height: 20px; fill: #c98a00; transform: scaleX(-1); }
+@media (min-width: 900px) { .ttl { padding-right: 60px; } }
 .box h1 { font-size: 21px; margin-bottom: 4px; } .box h2 { font-size: 16px; margin-bottom: 8px; }
 .m { color: var(--text-secondary); font-size: 14px; line-height: 1.45; }
 .sr button { font: 600 15px var(--font-body); min-height: 48px; padding: 0 18px; border-radius: 10px; border: 1px solid var(--border-default); background: var(--bg-surface); color: var(--text-primary); cursor: pointer; }
@@ -375,7 +378,10 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
 .pm-menu button, .pm-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 46px; padding: 0 12px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; text-align: left; }
 .pm-menu button { cursor: pointer; } .pm-menu button:hover { background: var(--bg-hover); } .pm-menu .out { color: #ef4444; }
 .pm-row i { width: 10px; height: 10px; margin: 0 4px; border-radius: 50%; background: #22c55e; }
-.hh { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; } .days { display: flex; gap: 8px; } .days button { width: 48px; padding: 0; font-size: 24px; line-height: 1; } #all { width: 100%; margin-top: 8px; }
+.hh { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; } .days { display: flex; gap: 8px; } .days button { width: 48px; padding: 0; font-size: 24px; line-height: 1; } #all, #fix-all { width: 100%; margin-top: 8px; }
+/* Send to Repair (Naimuddin, 30-Dec-2026): full width under the two boxes, as many columns as fit */
+.fix { grid-column: 1 / -1; } #fix-l { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); column-gap: 32px; margin-top: 8px; } #fix-l .it { border-top: 1px solid var(--border-subtle); }
+.tag.age { background: var(--bg-raised); color: var(--text-secondary); border-color: var(--border-default); } .tag.late { background: var(--c-red-dim); color: var(--c-red); border-color: var(--c-red-border); } .tag.chk { background: var(--c-orange-dim); color: var(--c-orange); border-color: var(--c-orange-border); }
 .it:first-child { border-top: 0; } .it b { display: block; overflow-wrap: anywhere; }
 .tag { font-size: 12px; font-weight: 700; padding: 5px 10px; border-radius: 99px; white-space: nowrap; background: var(--c-green-dim); color: var(--c-green); border: 1px solid var(--c-green-border); }
 .sk { height: 44px; border-radius: 10px; background: var(--bg-raised); margin: 10px 0; animation: hpulse 1.2s infinite; }
@@ -406,8 +412,8 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
 <div class="denied" id="denied" hidden><b>You don't have access to this app</b><br><a href="../">&larr; Back to home</a></div>
 <main class="sr" id="app" hidden>
   <section class="box scan">
-    <h1>Scan a parcel</h1>
-    <p class="m">Scan the courier barcode. If it is damaged, AI reads the number.</p>
+    <div class="ttl"><span class="logo-t"><svg viewBox="0 0 23 13" aria-hidden="true"><path fill-rule="evenodd" d="M1.2 0h11.6c.66 0 1.2.54 1.2 1.2V9.5H0V1.2C0 .54.54 0 1.2 0zM2 2.2v1.1h10V2.2zm0 2.4v1.1h10V4.6zm0 2.4v1.1h10V7z"/><path fill-rule="evenodd" d="M15 2.5h4.3c.35 0 .68.16.9.43l2.6 3.2c.13.17.2.37.2.58V9.5h-8zm1.3 1.2v2.6h4.9l-2-2.6z"/><path fill-rule="evenodd" d="M4.6 8.4a2.3 2.3 0 1 1 0 4.6 2.3 2.3 0 0 1 0-4.6zm0 1.4a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8zM18.6 8.4a2.3 2.3 0 1 1 0 4.6 2.3 2.3 0 0 1 0-4.6zm0 1.4a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8z"/></svg></span><div><h1>Scan a parcel Arrived</h1>
+    <p class="m">Scan the courier barcode. If it is damaged, AI reads the number.</p></div></div>
     <form class="row" id="form" hidden><input id="q" placeholder="Tracking number" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search" aria-label="Tracking number"><button>Find</button></form>
     <div class="cams"><button class="p" id="cam-btn"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8V5a2 2 0 012-2h3M16 3h3a2 2 0 012 2v3M21 16v3a2 2 0 01-2 2h-3M8 21H5a2 2 0 01-2-2v-3M7 8.5v7M10.5 8.5v7M13.5 8.5v7M17 8.5v7"/></svg><span id="cam-t">Scan with phone camera</span></button><button id="type-btn" title="Type the number" aria-label="Type the number" aria-expanded="false" aria-controls="form"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12.5" rx="2.2"/><path d="M6.5 10h.01M10.2 10h.01M13.8 10h.01M17.5 10h.01M6.5 14.5h.01M17.5 14.5h.01M9.8 14.5h4.4"/></svg></button></div>
     <div id="fail"></div>
@@ -417,6 +423,8 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
   <section class="box"><div class="hh"><h2><span id="list-t">Scanned today</span><span id="count"></span></h2>
     <div class="days" id="days" hidden><button id="day-b" aria-label="Day before">&#8249;</button><button id="day-f" aria-label="Next day">&#8250;</button></div></div>
     <div id="list"><div class="sk"></div><div class="sk"></div></div><button id="all" hidden></button></section>
+  <section class="box fix" id="fix" hidden><h2>Send to Repair<span id="fix-n"></span></h2><p class="m">Parcels with us that need repair, longest waiting first.</p>
+    <div id="fix-l"></div><button id="fix-all" hidden></button></section>
 </main>
 <div id="prob" role="dialog" aria-modal="true" aria-labelledby="pb-t" hidden>
   <div class="pb-in">
@@ -678,7 +686,7 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
       loadPics(r.coming.map(x => x.parcel));
     }
     if (!r.ok && quiet) return;
-    if (r.ok) { today = r.parcels; todayYmd = r.day; }
+    if (r.ok) { today = r.parcels; todayYmd = r.day; if (r.repair) { fix = r.repair; drawFix(); } }
     if (day) return;                               // an older day is on screen
     if (!r.ok) { $('list').innerHTML = tell(esc(r.error || 'Could not load the list.')); $('all').hidden = true; return; }
     drawList(today);
@@ -695,6 +703,20 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
     $('list').innerHTML = (open ? list : list.slice(0, 3)).map(p => `<div class="it">${logo(p.source)}<div><b>${esc(p.product || p.request)}</b><span class="m">${esc(p.request)} · ${p.customer ? esc(p.customer) + ' · ' : ''}${esc(p.courier)} · ${esc(when(p.arrived_at))}</span></div>` +
       `<span class="tag${p.problem ? ' bad' : ''}">${p.problem ? esc(p.problem) : p.received_at ? 'Received' : 'Arrived'}</span></div>`).join('') || tell(day ? 'No parcel scanned on this day.' : 'No parcel scanned today.');
   }
+
+  // Send to Repair: the server decides which parcels; the ones waiting longest come first
+  let fix = [], fixOpen = false;
+  function drawFix() {
+    const few = window.matchMedia('(min-width: 900px)').matches ? 8 : 3;
+    $('fix').hidden = false; $('fix-n').textContent = ' (' + fix.length + ')';
+    $('fix-all').hidden = fix.length <= few; $('fix-all').textContent = fixOpen ? 'Show less' : 'View all ' + fix.length + ' parcels \u203a';
+    $('fix-l').innerHTML = (fixOpen ? fix : fix.slice(0, few)).map(p => {
+      const ist = t => Math.floor((t + 198e5) / 864e5), n = ist(Date.now()) - ist(Date.parse(String(p.since).replace(' ', 'T') + 'Z'));   // calendar days in India
+      return `<div class="it">${logo(p.source)}<div><b>${esc(p.product || p.request)}</b><span class="m">${esc(p.request)}${p.customer ? ' · ' + esc(p.customer) : ''}</span></div>` +
+        `<span class="tag ${!p.checked ? 'chk' : n >= 7 ? 'late' : 'age'}">${!p.checked ? 'Not checked yet' : n < 1 ? 'Came today' : n + (n === 1 ? ' day' : ' days')}</span></div>`;
+    }).join('') || tell('No parcel is waiting for repair.');
+  }
+  $('fix-all').addEventListener('click', () => { fixOpen = !fixOpen; drawFix(); if (!fixOpen) $('fix').scrollIntoView({ block: 'nearest' }); });
 
   async function goDay(step) {
     const my = ++dayNo, to = new Date(Date.parse((day || todayYmd) + 'T00:00:00Z') + step * 864e5).toISOString().slice(0, 10);
