@@ -697,7 +697,7 @@ async function rotpGroupTest(env) {
 // Waiting for customer is left out. More than 5 = the oldest 3 and "+N more".
 // ══════════════════════════════════════════════════════════════════
 const TASK_GROUP_NAME = 'All Task Dashboard';   // needs Shikhar's OK on SK's side
-const TASK_GROUP_ON = false;                    // true only after Shikhar allows the group on SK's side; until then nothing is sent
+const TASK_GROUP_ON = true;                     // allowed by Shikhar 30-Dec-2026 (card 1227); false = nothing is sent
 const TASK_SEND_H = 10;                         // IST hour; a failed send is retried on the */15 ticks of this hour and the next
 const TASK_TEST_ID = '2026-12-30';              // change + push = one TEST message on the next */15 tick (9 AM–8 PM)
 
