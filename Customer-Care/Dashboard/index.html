@@ -3183,7 +3183,7 @@ window.TMSku = (function () {
       return '<div class="nd-plain" title="Ekart only acts on returns 15 days after pickup">In Ekart\u2019s 15-day window \u00b7 eligible ' + esc(dayLabel(elig)) + '</div>';
     }
     else {
-      h = { 'in': 'On the way to us', 'bad-in': 'Pickup problem', house: fwdCancelled(c) ? 'Send again or cancel case' : c.st.label === 'Arrived' ? 'RTO is back — mark Received' : 'With us — ' + c.st.label, out: 'On the way to customer', 'bad-out': 'Delivery problem', closed: 'Closed' }[c.st.tone] || '—';
+      h = { 'in': 'On the way to us', 'bad-in': 'Pickup problem', house: fwdCancelled(c) ? 'Send again or cancel case' : c.st.label === 'Arrived' ? 'RTO is back — mark Received' : 'With us — ' + (withRepairer(c) ? 'Send for Repair' : c.st.label), out: 'On the way to customer', 'bad-out': 'Delivery problem', closed: 'Closed' }[c.st.tone] || '—';
       return '<div class="nd-plain">' + esc(h) + '</div>';
     }
     // One line only (overview). The second line stays just for ticket state
@@ -3193,6 +3193,11 @@ window.TMSku = (function () {
       (ticketLine ? '<div class="sub">' + esc(ticketLine) + '</div>' : '') + '</div></div>';
   }
 
+  // Handed to the repairer in the staff app (Repair Needed page), not repaired yet (Naimuddin, 30-Dec-2026)
+  function withRepairer(c) {
+    var r = c.reverse;
+    return !!(r && r.repairer_at && !r.repair_done_at && c.st.label === 'In Process' && /^repair/i.test(r.job_type || ''));
+  }
   // Problem reported on Scan Returns → only the dispute until the courier's answer is in (accepted, rejected or not needed):
   // no Verify, no Mark Good / Bad, no next step. The Worker refuses them too. A call or a courier ticket stays (Naimuddin, 29-Dec-2026)
   function caseHold(c) {   // the parcel that matters now: the outward one if it is on its way or back, else the pickup
