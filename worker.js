@@ -14618,13 +14618,15 @@ async function srMediaRequest(env, user, b) {
     .bind(await sha256Hex(token), note, prev, row.claim_id).run();
   const by = (user && user.username) || 'unknown';
   // "Ask for video": official number first (null = not possible yet → the Desk template as before, never both)
-  let wa = b.ask === 'video' ? await srVideoAskWa(env, row, token, by) : null;
+  // send:false = make the link only; the caller sends it itself (official number from our server, 31-Dec-2026)
+  let wa = b.send === false ? { sent: false, skipped: 'link only, sent separately' }
+    : b.ask === 'video' ? await srVideoAskWa(env, row, token, by) : null;
   if (!wa) {
     try { wa = await srSendWhatsAppFollowup(env, row, 'media_reupload', { 'Upload Token': token }, (await sha256Hex(token)).slice(0, 12), by); }
     catch (e) { wa = { sent: false, error: e.message }; }
   }
   await srAddEvent(env.DB, row.claim_id, { by, kind: 'media_request',
-    note: note + ' · link sent by ' + (wa.sent ? 'WhatsApp' + (wa.official ? ' (official number)' : '') : 'nothing yet — copy the link (' + (wa.skipped || wa.error || 'not sent') + ')') },
+    note: note + (b.send === false ? ' · link made, Care sends it separately (do not resend)' : ' · link sent by ' + (wa.sent ? 'WhatsApp' + (wa.official ? ' (official number)' : '') : 'nothing yet — copy the link (' + (wa.skipped || wa.error || 'not sent') + ')')) },
     { status: 'waiting_customer' });
   return { ok: true, link, whatsapp: !!wa.sent, whatsapp_note: wa.sent ? '' : (wa.skipped || wa.error || '') };
 }
