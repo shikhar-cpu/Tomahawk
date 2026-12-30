@@ -208,6 +208,10 @@ setInterval(refresh,60000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
 
 function totals(segs,groups,d0,hrs){const s={work:0,ask:0,not:0,idle:0,extra:0,lunch:0};segs.forEach(x=>{const b=bucketOf(x,groups,regionOf((x.s-d0)/60,hrs));if(b)s[b]+=Math.max(0,x.e-x.s)});return s}
+// a device's blocks, sorted, with gaps between reports (PC asleep/off) filled in as idle
+function devSegs(pcId){const a=DATA.rows.filter(x=>x.d===pcId).slice().sort((p,q)=>p.s-q.s);if(a.length<2)return a;
+ const d0=DATA.d0,hrs=DATA.hours,oF=(hrs.out_from!=null?hrs.out_from:hrs.from),oT=(hrs.out_to!=null?hrs.out_to:hrs.to),wF=d0+oF*60,wT=d0+oT*60;
+ const out=[];for(let i=0;i<a.length;i++){out.push(a[i]);const nx=a[i+1];if(nx){const gs=Math.max(a[i].e,wF),ge=Math.min(nx.s,wT);if(ge-gs>60)out.push({d:pcId,s:gs,e:ge,k:'i',a:'',t:''})}}return out}
 
 function draw(){
  const d=DATA, hrs=d.hours, oF=(hrs.out_from!=null?hrs.out_from:hrs.from), oT=(hrs.out_to!=null?hrs.out_to:hrs.to), A=oF*60, B=oT*60, span=(B-A);
@@ -226,7 +230,7 @@ function draw(){
  const pcs=d.pcs;
  if(!pcs.length){h+='<div class="empty">'+(ADMIN?'No PC added yet. Press <b>+ Add PC</b> to start.':'Nothing recorded for you yet.')+'</div>'}
  pcs.forEach((pc,n)=>{
-  const segs=(byDev[pc.id]||[]).slice().sort((a,b)=>a.s-b.s);
+  const segs=devSegs(pc.id);
   const joined=pc.joined, s=totals(segs,d.groups,d0,hrs);
   const quiet=joined&&pc.active&&pc.last_seen&&day===todayStr()&&pc.last_seen>=d.d0+d.hours.from*60&&(d.now-pc.last_seen>1800);
   const first=segs.length?ck(segs[0].s):'', last=segs.length?ck(segs[segs.length-1].e):'';
@@ -267,8 +271,7 @@ function detail(segs,groups,d0,hrs){
 }
 function openPerson(n){
  const d=DATA,hrs=d.hours,d0=d.d0,pc=d.pcs[n];if(!pc)return;
- const byDev={};d.rows.forEach(x=>{(byDev[x.d]=byDev[x.d]||[]).push(x)});
- const segs=(byDev[pc.id]||[]).slice().sort((a,b)=>a.s-b.s);
+ const segs=devSegs(pc.id);
  const rm=ADMIN?'<div class="rm"><button class="btn sm red" data-rm="'+pc.id+'" type="button">Remove this PC</button></div>':'';
  const close='<button class="pmx" data-close aria-label="Close">&times;</button>';
  if(!pc.joined){modal('<div class="pmtop"><div><h2>'+esc(pc.name)+'</h2><p class="ssub">'+esc(pc.pc)+'</p></div>'+close+'</div><p class="ssub">This PC has not connected yet. Open the tracker on it with the code.</p>'+rm,true);$('modal').dataset.n=n;return}

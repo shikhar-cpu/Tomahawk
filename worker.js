@@ -3492,7 +3492,9 @@ const PC_KEEP_DAYS = 90;
 // from/to = main working hours. out_from/out_to = the wider window the PC records (work before/after
 // main hours = "Extra"). lunch_from/lunch_to = the lunch break. All minutes from midnight IST. (Naimuddin, 30-Dec-2026)
 const PC_HOURS = { from: 570, to: 1050, days: [1, 2, 3, 4, 5, 6], out_from: 540, out_to: 1140, lunch_from: 780, lunch_to: 825 };   // main 9:30–5:30, window 9:00–7:00, lunch 1:00–1:45
-const PC_WORK = ['tomahawk website', 'unicommerce', 'seller central', 'flipkart seller', 'blinkit seller', 'shopify', 'excel', 'word', 'google sheets', 'google docs', 'google drive', 'gmail', 'outlook', 'whatsapp', 'zoho', 'tally', 'delhivery', 'ekart'];
+const PC_WORK = ['tomahawk website', 'unicommerce', 'seller central', 'flipkart seller', 'blinkit seller', 'shopify', 'excel', 'word', 'google sheets', 'google docs', 'google drive', 'gmail', 'outlook', 'whatsapp', 'zoho', 'tally', 'delhivery', 'ekart',
+  // marketplaces count as work (Naimuddin, 30-Dec-2026): Amazon, Flipkart, Blinkit, Instamart/Swiggy, Meesho, Moglix, JioMart
+  'amazon.in', 'amazon', 'flipkart.com', 'flipkart', 'blinkit', 'instamart', 'swiggy', 'meesho', 'moglix', 'jiomart'];
 // Waiting here counts as work: a long AI answer or report is still running (Naimuddin, 30-Dec-2026).
 // Only while the PC is unlocked with this program in front, and at most PC_WAIT_MIN minutes each time.
 const PC_WAIT = ['claude', 'chatgpt', 'gemini', 'tomahawk portal', 'tomahawk team site'];
