@@ -2166,7 +2166,7 @@ html .site-header { background: var(--tmh-bg); }
         '<td class="num">' + actionCell(r) + '</td>' +
       '</tr>' +
       (isStuck(r) ? '<tr class="err-row"><td></td><td colspan="4"><div class="fail-msg">The push script picked this up ' + esc(fmtDateTime(r.uc_claimed_at)) + ' but never reported back. Check UC stock for these SKUs before retrying, so nothing is added twice.</div></td></tr>' : '') +
-      (r.uc_status === 'queued' && minsAgo(r.uc_requested_at) >= 5 ? '<tr class="err-row"><td></td><td colspan="4"><div class="fail-msg" style="color:var(--c-orange)">Not picked up yet — the push script on SK\'s server may not be running.</div></td></tr>' : '') +
+      (r.uc_status === 'queued' && minsAgo(r.uc_requested_at) >= 5 ? '<tr class="err-row"><td></td><td colspan="4"><div class="fail-msg" style="color:var(--c-orange)">Waiting for SK\'s push. It is paused or stopped on SK\'s server, and this return goes by itself once it runs again. Please don\'t make this PO by hand.</div></td></tr>' : '') +
       ((r.uc_status === 'failed' || r.uc_status === 'partial') ? failRow(r) : '') +
       (openId === r.id ? detailRow(r) : '');
     }).join('');
