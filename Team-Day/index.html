@@ -226,20 +226,22 @@ function ccActs(L,u,re){return (L.list||[]).filter(e=>e.u===u&&!e.no&&e.r&&e.t.s
 function ccUniq(items){const seen={},out=[];items.forEach(x=>{const k=x.id+'|'+x.what;if(!seen[k]){seen[k]=1;out.push(x)}});return out}
 function ccCaseItems(cs){return cs.map(c=>({id:c.id,what:CC_HOW[c.h.how]||'Handled',at:c.h.at}))}
 function ccActItems(acts){return acts.map(e=>({id:e.r,what:CC_LAB[e.k]||e.k,at:e.t}))}
-// a case's queue (same letters as the Dashboard / Performance page)
-function ccNew(c){return /^[NWA]$/.test(c.s)}         // New requests, waiting now
-function ccInProc(c){return /^[HDPBU]$/.test(c.s)}    // In process now
+// a case's queue (same letters + rule as the Dashboard cards; shared with the pending-WhatsApp job)
+// To review = N only (NOT W "waiting for customer / unpaid link", NOT A "pickup cancelled")
+function ccToReview(c){return c.s==='N'}
+function ccInProc(c){return /^[HDPBU]$/.test(c.s)}    // In process card
+function ccOpen(c){return !!c.s}                      // any open status
 function ccWaitType(L,T,pred){return (L.cases||[]).filter(c=>ccType(c.id)===T&&pred(c)).length}
-// KPI set per login: each {label, list:[{id,what,at}], wait:<still-waiting count>}
+// KPI set per login: each {label, list:[{id,what,at}], wait:<still-waiting count, whole queue>}
 function ccKpis(L,login){
  if(login==='faique')return [
-  {label:'WRN handled',list:ccUniq(ccCaseItems(ccHandled(L,'faique').filter(c=>ccType(c.id)==='WRN'))),wait:ccWaitType(L,'WRN',ccNew)},
-  {label:'NV verified',list:ccUniq(ccActItems(ccActs(L,'faique',/^verify$/))),wait:ccWaitType(L,'NV',ccNew)},
-  {label:'Send-backs booked',list:ccUniq(ccActItems(ccActs(L,'faique',/^book$/).filter(e=>/\/forward$/i.test(e.d||'')&&/^(Replacement|Repair)/i.test(e.d||'')))),wait:(L.cases||[]).filter(ccInProc).length}
+  {label:'WRN handled',list:ccUniq(ccCaseItems(ccHandled(L,'faique').filter(c=>ccType(c.id)==='WRN'))),wait:ccWaitType(L,'WRN',ccToReview)},
+  {label:'NV verified',list:ccUniq(ccActItems(ccActs(L,'faique',/^verify$/))),wait:ccWaitType(L,'NV',ccOpen)},
+  {label:'Send-backs booked',list:ccUniq(ccActItems(ccActs(L,'faique',/^book$/).filter(e=>/\/forward$/i.test(e.d||'')&&/^(Replacement|Repair)/i.test(e.d||'')))),wait:(L.cases||[]).filter(c=>c.s==='D').length}
  ];
  if(login==='nitesh')return [
-  {label:'DRN handled',list:ccUniq(ccCaseItems(ccHandled(L,'nitesh').filter(c=>ccType(c.id)==='DRN'))),wait:ccWaitType(L,'DRN',ccNew)},
-  {label:'SRN handled',list:ccUniq(ccCaseItems(ccHandled(L,'nitesh').filter(c=>ccType(c.id)==='SRN'))),wait:ccWaitType(L,'SRN',ccNew)},
+  {label:'DRN handled',list:ccUniq(ccCaseItems(ccHandled(L,'nitesh').filter(c=>ccType(c.id)==='DRN'))),wait:ccWaitType(L,'DRN',ccToReview)},
+  {label:'SRN handled',list:ccUniq(ccCaseItems(ccHandled(L,'nitesh').filter(c=>ccType(c.id)==='SRN'))),wait:ccWaitType(L,'SRN',ccToReview)},
   {label:'Pickup cancelled handled',list:ccUniq(ccActItems(ccActs(L,'nitesh',/^(book|close)$/).filter(e=>e.k==='close'||/\/reverse$/i.test(e.d||'')))),wait:(L.cases||[]).filter(c=>c.s==='A').length}
  ];
  return [];
