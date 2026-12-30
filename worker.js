@@ -7503,7 +7503,7 @@ const portalWorker = {
           if (!healthTokenOk(request, env)) return json({ ok: false, error: 'Invalid or missing health token' }, 401);
           await ensureReturnsSlipsTable(env.DB);
           const rows = await env.DB.prepare(
-            "SELECT id, slip_date, items_json, total_qty, return_no, uc_steps_json, uc_po_code FROM returns_slips WHERE uc_status = 'queued' ORDER BY id ASC LIMIT 20"
+            "SELECT id, slip_date, items_json, total_qty, return_no, uc_steps_json, uc_po_code, created_by, uc_requested_by FROM returns_slips WHERE uc_status = 'queued' ORDER BY id ASC LIMIT 20"
           ).all();
           const out = [];
           for (const r of (rows.results || [])) {
@@ -7528,6 +7528,7 @@ const portalWorker = {
               inventory_type: 'GOOD_INVENTORY',                // always
               putaway_shelf: 'DEFAULT',                        // UC's default putaway shelf in E3
               remark: 'Return Received - ' + returnNo,
+              created_by: r.created_by || null, uc_requested_by: r.uc_requested_by || null,   // who saved it, who pressed Push (SK's safety rule)
               total_qty: r.total_qty,
               items: JSON.parse(r.items_json || '[]'),         // [{ sku, qty }], enabled simple UC SKUs, merged
               // resume=true: "GRN Verified" was clicked — PO + GRN already exist and
