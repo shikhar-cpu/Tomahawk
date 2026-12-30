@@ -54,11 +54,11 @@ h1{font-size:26px;font-weight:800;display:flex;align-items:center}h1:before{cont
 .bar span{position:absolute;top:0;bottom:0;border-right:2px solid var(--card)}
 .bar i.gl{position:absolute;top:0;bottom:0;width:0;border-left:1px solid var(--quiet);pointer-events:none}
 .bar i.zone{position:absolute;top:0;bottom:0;pointer-events:none}.bar i.zone.m{background:var(--box)}.bar i.zone.l{background:var(--lunchz)}
-.pies{display:flex;gap:28px;flex-wrap:wrap;margin:2px 0 14px;padding-bottom:14px;border-bottom:1px solid var(--line)}
-.pie{display:flex;align-items:center;gap:16px;flex-wrap:wrap;flex:1 1 300px;min-width:280px}
-.pie svg{flex:none}.pie .pt{font-size:15px;font-weight:800;fill:var(--ink)}.pie .ptl{font-size:9px;fill:var(--quiet);text-transform:uppercase;letter-spacing:.05em}
+.pies{display:flex;flex-wrap:nowrap;gap:16px;margin:2px 0 14px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.pie{display:flex;flex-direction:column;align-items:flex-start;gap:9px;flex:1 1 0;min-width:0}
+.pie svg{flex:none;width:106px;height:106px}.pie .pt{font-size:15px;font-weight:800;fill:var(--ink)}.pie .ptl{font-size:9px;fill:var(--quiet);text-transform:uppercase;letter-spacing:.05em}
 .pcap{width:100%;font-size:11px;font-weight:700;color:var(--quiet);text-transform:uppercase;letter-spacing:.04em;margin-bottom:2px}
-.pleg{display:flex;flex-direction:column;gap:5px;font-size:12.5px;color:var(--ink);min-width:0}.pleg span{display:flex;align-items:baseline}.pleg .k{margin-right:7px;flex:none;position:relative;top:1px}
+.pleg{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--ink);width:100%;min-width:0}.pleg span{display:flex;align-items:baseline}.pleg .k{margin-right:7px;flex:none;position:relative;top:1px}
 .modal.wide{max-width:980px}
 .pmtop{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.pmx{border:0;background:none;font-size:26px;line-height:1;color:var(--quiet);cursor:pointer;padding:0 4px}
 .pmtot{display:flex;gap:18px;flex-wrap:wrap;margin:10px 0 16px;font-weight:700}.pmtot em{display:block;font-style:normal;font-weight:400;color:var(--quiet);font-size:11px}
@@ -208,11 +208,11 @@ function draw(){
  $('leg').innerHTML=COLS.map(c=>'<span><i style="background:var('+C[c][1]+')"></i>'+C[c][0]+'</span>').join('');
  const byDev={};d.rows.forEach(x=>{(byDev[x.d]=byDev[x.d]||[]).push(x)});
  const d0=d.d0, tickPos=m=>((m*60-A)/span*100);
- // hourly gridlines aligned to the main start; labels at the window ends + the main hours every 2h
- const glTicks=[];for(let m=hrs.from;m>=oF-0.5;m-=60)glTicks.push(m);for(let m=hrs.from+60;m<=oT+0.5;m+=60)glTicks.push(m);
- const labelTicks=[oF];for(let m=hrs.from;m<=hrs.to+0.5;m+=120)labelTicks.push(m);labelTicks.push(oT);
- const axis='<div class="ax">'+labelTicks.map(m=>'<span style="left:'+tickPos(m)+'%">'+mins2(m)+'</span>').join('')+'</div>';
- const gl=glTicks.map(m=>'<i class="gl" style="left:'+tickPos(m)+'%"></i>').join('');
+ // one mark per clock hour: 9 AM, 10 AM, 11 AM … 7 PM
+ const h1=Math.ceil(oF/60)*60,ticks=[];for(let m=h1;m<=oT+0.5;m+=60)ticks.push(m);
+ const hlab=m=>{let hh=Math.floor(m/60),ap=hh<12?'AM':'PM',hh12=hh%12||12;return hh12+' '+ap};
+ const axis='<div class="ax">'+ticks.map(m=>'<span style="left:'+tickPos(m)+'%">'+hlab(m)+'</span>').join('')+'</div>';
+ const gl=ticks.map(m=>'<i class="gl" style="left:'+tickPos(m)+'%"></i>').join('');
  const zones='<i class="zone m" style="left:'+tickPos(hrs.from)+'%;width:'+(((hrs.to-hrs.from)*60)/span*100)+'%"></i>'+(hrs.lunch_from!=null?'<i class="zone l" style="left:'+tickPos(hrs.lunch_from)+'%;width:'+(((hrs.lunch_to-hrs.lunch_from)*60)/span*100)+'%"></i>':'');
  let h='<div class="r h"><span>Person</span>'+axis+COLS.map(c=>'<span class="num">'+C[c][0].replace(' yet','').replace('Idle or locked','Idle')+'</span>').join('')+'<span></span></div>';
  const pcs=d.pcs;
