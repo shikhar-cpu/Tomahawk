@@ -8478,7 +8478,16 @@ const portalWorker = {
               AND (direction = 'reverse' OR track_stage IN ('RTO', 'RTO Delivered')) ORDER BY created_at DESC LIMIT 1000`).all()).results || [];
             const shop = (await env.DB.prepare(`SELECT * FROM shopify_shipments WHERE received_at IS NULL
               AND (track_stage IN ('RTO', 'RTO Delivered') OR uc_status = 'RETURN_EXPECTED') ORDER BY shipped_at DESC LIMIT 1000`).all()).results || [];
+            // "Send to Repair" card (Naimuddin, 30-Dec-2026): Repair parcels that are with us, longest waiting first. Off the list once
+            // Repair done, switched to Replacement / refund, sent back or handed over. An open courier dispute holds the parcel, so it is left out.
+            const fix = (await env.DB.prepare(`SELECT r.* FROM delhivery_orders r WHERE r.direction = 'reverse' AND r.delhivery_ok = 1 AND r.job_type LIKE 'Repair%'
+              AND (r.arrived_at IS NOT NULL OR r.received_at IS NOT NULL OR r.in_process_at IS NOT NULL) AND r.repair_done_at IS NULL AND r.cancelled_at IS NULL
+              AND r.refunded_at IS NULL AND r.handed_over_at IS NULL AND COALESCE(r.resolution, '') <> 'refund'
+              AND NOT EXISTS (SELECT 1 FROM delhivery_orders f WHERE f.order_id = r.linked_order_id AND f.delhivery_ok = 1 AND f.cancelled_at IS NULL AND COALESCE(f.track_stage, '') <> 'Cancelled')
+              AND NOT EXISTS (SELECT 1 FROM courier_complaints c WHERE c.awb = r.waybill AND c.status IN ('to_file', 'filed'))
+              ORDER BY COALESCE(r.arrived_at, r.received_at, r.in_process_at) LIMIT 300`).all()).results || [];
             return json({ ok: true, day, parcels,
+              repair: fix.map(r => ({ ...scanParcelView(r), since: r.arrived_at || r.received_at || r.in_process_at, checked: !!(r.received_at || r.in_process_at) })),
               coming: coming.map(r => ({ state: scanParcelState(r), parcel: scanParcelView(r) })).filter(x => x.state === 'found' || x.state === 'arrived')
                 .concat(shop.map(r => ({ state: scanShopState(r), parcel: scanShopView(r) }))).map(x => ({ ...x, parcel: kind(x.parcel) })) });
           }
