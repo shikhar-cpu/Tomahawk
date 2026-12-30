@@ -1051,6 +1051,18 @@ body .req-head .req-chips { flex: 1; min-width: 0; display: flex; flex-wrap: now
 @media (max-width: 1100px) { .req-head { flex-wrap: wrap; } .req-head .req-chips { order: 3; flex-basis: 100%; } }
 /* Phone (23-Dec-2026): 7 cards don't fit — keep them readable and swipe sideways */
 @media (max-width: 700px) { body .req-head .req-chips { overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 2px; } body .req-head .req-chips .req-card { flex: 0 0 auto; min-width: 112px; min-height: 44px; } }
+/* Compact top rows (30-Dec-2026, Shikhar: "occupying too much height") */
+body .tiles { margin-bottom: 8px; }
+body .tiles .tile { flex-direction: row; flex-wrap: wrap; align-items: baseline; align-content: flex-start; column-gap: 7px; padding: 7px 12px; }
+body .tiles .tile-n { font-size: 20px; }
+body .tiles .tile-l { margin-top: 0; }
+body .tiles .tile-split { flex-basis: 100%; margin-top: 1px; }
+body .req-head .req-card { padding: 3px 10px; gap: 0; }
+body .req-head .req-card b { font-size: 15px; }
+body .req-head .req-card span { line-height: 1.25; }
+body .req-head .req-card[data-k="waiting"] { flex: 0 0 auto; max-width: none; }
+body .req-head .req-card[data-k="waiting"] span { white-space: nowrap; }
+@media (min-width: 1101px) { body .req-head .tools input { width: 220px; } }
 </style>
 <style>
 /* General queries (17-Dec-2026): queries from tomahawk.tools/pages/help */
