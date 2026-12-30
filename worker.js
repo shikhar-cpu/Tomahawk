@@ -8514,11 +8514,11 @@ const portalWorker = {
               AND (direction = 'reverse' OR track_stage IN ('RTO', 'RTO Delivered')) ORDER BY created_at DESC LIMIT 1000`).all()).results || [];
             const shop = (await env.DB.prepare(`SELECT * FROM shopify_shipments WHERE received_at IS NULL
               AND (track_stage IN ('RTO', 'RTO Delivered') OR uc_status = 'RETURN_EXPECTED') ORDER BY shipped_at DESC LIMIT 1000`).all()).results || [];
-            // "Repair Needed" card (Naimuddin, 30-Dec-2026): Repair parcels that are with us, longest waiting first. Off the list once
+            // "Repair Needed" card (Naimuddin, 30-Dec-2026): Repair parcels that Faique / Admin marked Received (Bad), longest waiting first. Off the list once
             // Repair done, switched to Replacement / refund, sent back or handed over. An open courier dispute holds the parcel, so it is left out.
             const fix = (await env.DB.prepare(`SELECT r.* ${SCAN_REPAIR_FROM} ORDER BY COALESCE(r.arrived_at, r.received_at, r.in_process_at) LIMIT 300`).all()).results || [];
             return json({ ok: true, day, parcels,
-              repair: fix.map(r => ({ ...scanParcelView(r), id: r.id, given_at: r.repairer_at || null, given_by: r.repairer_by || '', since: r.arrived_at || r.received_at || r.in_process_at, checked: !!r.received_at })),
+              repair: fix.map(r => ({ ...scanParcelView(r), id: r.id, given_at: r.repairer_at || null, given_by: r.repairer_by || '', since: r.arrived_at || r.received_at || r.in_process_at })),
               coming: coming.map(r => ({ state: scanParcelState(r), parcel: scanParcelView(r) })).filter(x => x.state === 'found' || x.state === 'arrived')
                 .concat(shop.map(r => ({ state: scanShopState(r), parcel: scanShopView(r) }))).map(x => ({ ...x, parcel: kind(x.parcel) })) });
           }
@@ -10739,7 +10739,7 @@ async function scanAiRead(env, dataUrl) {
 }
 // Repair parcels that are with us, for the "Repair Needed" list and its count (the rule is explained at ccScanToday)
 const SCAN_REPAIR_FROM = `FROM delhivery_orders r WHERE r.direction = 'reverse' AND r.delhivery_ok = 1 AND r.job_type LIKE 'Repair%'
-  AND (r.arrived_at IS NOT NULL OR r.received_at IS NOT NULL OR r.in_process_at IS NOT NULL) AND r.repair_done_at IS NULL AND r.cancelled_at IS NULL
+  AND r.received_at IS NOT NULL AND r.repair_done_at IS NULL AND r.cancelled_at IS NULL
   AND r.refunded_at IS NULL AND r.handed_over_at IS NULL AND COALESCE(r.resolution, '') <> 'refund'
   AND NOT EXISTS (SELECT 1 FROM delhivery_orders f WHERE f.order_id = r.linked_order_id AND f.delhivery_ok = 1 AND f.cancelled_at IS NULL AND COALESCE(f.track_stage, '') <> 'Cancelled')
   AND NOT EXISTS (SELECT 1 FROM courier_complaints c WHERE c.awb = r.waybill AND c.status IN ('to_file', 'filed'))`;
@@ -10773,7 +10773,6 @@ async function repairHand(env, body, user) {
   if (!Number.isInteger(id) || id < 1 || !['give', 'back', 'done'].includes(op)) return { ok: false, error: 'Parcel not given' };
   const r = await DB.prepare('SELECT r.* ' + SCAN_REPAIR_FROM + ' AND r.id = ?').bind(id).first();
   if (!r) return { ok: false, gone: true, error: 'This product is not in the repair list any more.' };
-  if (op !== 'back' && !r.received_at) return { ok: false, error: 'Customer Care must check this parcel first.' };
   if (op === 'done') {
     if (!r.repairer_at) return { ok: false, error: 'Tap "Send for repair" first.' };
     if (await srHoldBlocksBooking(DB, { order: r.order_id, claim_id: r.claim_id }, user)) return { ok: false, error: 'This case is on hold by Shikhar.' };

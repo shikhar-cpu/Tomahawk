@@ -2743,8 +2743,8 @@ window.TMSku = (function () {
       return r.refund_approved_at ? { label: 'Refund Approved', tone: 'house' } : { label: 'Refund Pending', tone: 'house' };
     }
     // Marked received early and still no Delivered scan 48h later → check it (07-Nov-2026)
-    if (recvEarly(r) && hrsSince(tsMs(r.received_at)) >= 48) return { label: 'In Process', tone: 'house', attn: 'nocourier' };
-    if (r.in_process_at || r.received_at) return { label: 'In Process', tone: 'house' }; // Received = In Process
+    if (recvEarly(r) && hrsSince(tsMs(r.received_at)) >= 48) return { label: hereLabel(r), tone: 'house', attn: 'nocourier' };
+    if (r.in_process_at || r.received_at) return { label: hereLabel(r), tone: 'house' }; // Received = In Process
     if (scannedIn(r)) return { label: 'Arrived', tone: 'house', attn: 'verify' };   // scanned in at the warehouse → In process, waiting for Good / Bad (Naimuddin, 28-Dec-2026)
     if (rs === 'RTO' || rs === 'Lost') return { label: 'Pickup ' + rs, tone: 'bad-in' };
     if (rs === 'Delivered') return { label: PICKUP_LABEL.Delivered, tone: 'in', attn: 'verify' }; // needs Verify received
@@ -2757,6 +2757,12 @@ window.TMSku = (function () {
     // Self-shipped by the customer (14-Nov-2026): no courier tracking here → Arriving until marked arrived
     if (isSelfShip(r) && rs === 'In Transit') return { label: PICKUP_LABEL[rs], tone: 'in', attn: 'arriving', eta: 'Self-shipped · mark arrived when it comes' };
     return { label: PICKUP_LABEL[rs] || rs, tone: 'in' };
+  }
+  // Repair flow (Naimuddin, 30-Dec-2026): marked Bad → Repair Pending → "Send for repair" in the staff app → Send for Repair →
+  // "Repair Done" there, or Repair done here → Repair Done, waiting for Send back. Replace and Refund cases stay "In Process".
+  function hereLabel(r) {
+    if (!r.received_at || !/^repair/i.test(r.job_type || '')) return 'In Process';
+    return r.repair_done_at ? 'Repair Done' : r.repairer_at ? 'Send for Repair' : 'Repair Pending';
   }
   // Scan Returns page (28-Dec-2026): warehouse staff scanned the parcel in, not marked Received yet.
   function scannedIn(o) { return !!(o && o.arrived_at && !o.received_at); }
@@ -2805,7 +2811,7 @@ window.TMSku = (function () {
   var STAGE_TEXT = {
     'Booked': 'white', 'RTD': 'white', 'Received': 'white', 'Awaiting Customer Dispatch': 'white',
     'Picked': 'blue', 'In Transit': 'blue', 'At Bhiwandi Hub': 'blue', 'Last Mile Hub': 'blue',
-    'Out For Pickup': 'amber', 'Out For Delivery': 'amber', 'In Process': 'amber', 'Arrived': 'green',
+    'Out For Pickup': 'amber', 'Out For Delivery': 'amber', 'In Process': 'amber', 'Repair Pending': 'amber', 'Send for Repair': 'blue', 'Repair Done': 'green', 'Arrived': 'green',
     'Awaiting Bank Details': 'white', 'Refund Pending': 'amber', 'RTO received': 'amber', 'Cancelled': 'red',
     'Delivered to us': 'green', 'Delivered': 'green', 'Refunded': 'green', 'Collected by customer': 'green'
   };
@@ -3183,7 +3189,7 @@ window.TMSku = (function () {
       return '<div class="nd-plain" title="Ekart only acts on returns 15 days after pickup">In Ekart\u2019s 15-day window \u00b7 eligible ' + esc(dayLabel(elig)) + '</div>';
     }
     else {
-      h = { 'in': 'On the way to us', 'bad-in': 'Pickup problem', house: fwdCancelled(c) ? 'Send again or cancel case' : c.st.label === 'Arrived' ? 'RTO is back — mark Received' : 'With us — ' + (withRepairer(c) ? 'Send for Repair' : c.st.label), out: 'On the way to customer', 'bad-out': 'Delivery problem', closed: 'Closed' }[c.st.tone] || '—';
+      h = { 'in': 'On the way to us', 'bad-in': 'Pickup problem', house: fwdCancelled(c) ? 'Send again or cancel case' : c.st.label === 'Arrived' ? 'RTO is back — mark Received' : c.st.label === 'Repair Done' ? 'Pending for Send Back' : 'With us — ' + c.st.label, out: 'On the way to customer', 'bad-out': 'Delivery problem', closed: 'Closed' }[c.st.tone] || '—';
       return '<div class="nd-plain">' + esc(h) + '</div>';
     }
     // One line only (overview). The second line stays just for ticket state
@@ -3193,11 +3199,6 @@ window.TMSku = (function () {
       (ticketLine ? '<div class="sub">' + esc(ticketLine) + '</div>' : '') + '</div></div>';
   }
 
-  // Handed to the repairer in the staff app (Repair Needed page), not repaired yet (Naimuddin, 30-Dec-2026)
-  function withRepairer(c) {
-    var r = c.reverse;
-    return !!(r && r.repairer_at && !r.repair_done_at && c.st.label === 'In Process' && /^repair/i.test(r.job_type || ''));
-  }
   // Problem reported on Scan Returns → only the dispute until the courier's answer is in (accepted, rejected or not needed):
   // no Verify, no Mark Good / Bad, no next step. The Worker refuses them too. A call or a courier ticket stays (Naimuddin, 29-Dec-2026)
   function caseHold(c) {   // the parcel that matters now: the outward one if it is on its way or back, else the pickup
@@ -6199,7 +6200,7 @@ window.TMSku = (function () {
   var rsModal = document.getElementById('rs-modal'), rsSel = {}, rsPrints = {};
   function rsEl(id) { return document.getElementById(id); }
   function rsCases() {
-    return cases.filter(function (c) { return c.st.label === 'In Process' && c.reverse && /^repair/i.test(c.reverse.job_type || ''); })
+    return cases.filter(function (c) { return /^(In Process|Repair Pending|Send for Repair|Repair Done)$/.test(c.st.label) && c.reverse && /^repair/i.test(c.reverse.job_type || ''); })
       .sort(function (a, b) { return String(a.created || '').localeCompare(String(b.created || '')); });
   }
   function rsShown() {
