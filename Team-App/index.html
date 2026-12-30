@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta name="apple-mobile-web-app-title" content="Tomahawk Field">
 <link rel="preload" href="/Tomahawk/assets/fonts/Manrope-var.woff2" as="font" type="font/woff2" crossorigin>
-<!-- Staff app home page. One card for now: Scan Returns, a live page that saves real arrivals.
+<!-- Staff app home page. Scan Returns = a live page that saves real arrivals. Send to Repair = the same page, only its repair list.
   sw.js opens this page without internet. The trial form that kept entries on the phone is in commit 6051e93. The app at /assets/staff/ is not touched. -->
 <style>
 @font-face{font-family:Manrope;src:url('/Tomahawk/assets/fonts/Manrope-var.woff2') format('woff2');font-weight:200 800;font-display:swap}
@@ -60,12 +60,13 @@ h1{font-size:26px;font-weight:800;line-height:1.25;overflow-wrap:anywhere}
 <h1 id="hi"></h1><p class="date" id="date"></p><p class="net" id="net" role="status"><i></i><span></span></p>
 <div class="mods grid">
 <a class="op" id="scan" href="../Scan-Returns/"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M7 12h10"/></svg></span><span><b data-en="Scan Returns" data-hi="रिटर्न स्कैन करें"></b><small data-en="Scan the barcode of a returned parcel" data-hi="वापस आए पार्सल का बारकोड स्कैन करें"></small></span><span class="pend" id="pend" hidden></span></a>
+<a class="op" id="fix" href="../Scan-Returns/?view=repair"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6.5a4 4 0 0 0-5.3 5.3L4 17l3 3 5.2-5.2a4 4 0 0 0 5.3-5.3l-2.6 2.6-2.4-.6-.6-2.4z"/></svg></span><span><b data-en="Send to Repair" data-hi="रिपेयर के लिए भेजें"></b><small data-en="Parcels that need repair" data-hi="जिन पार्सल को रिपेयर करना है"></small></span><span class="pend" id="fix-n" hidden></span></a>
 </div>
 </main>
 <div class="toast" id="toast" role="status"></div>
 <script>
 const $=i=>document.getElementById(i),root=document.documentElement;
-let L='en',name='',tm,state='ok',pend=null;
+let L='en',name='',tm,state='ok',pend=null,fix=null;
 try{name=((JSON.parse(localStorage.getItem('tm_session_v1'))||{}).display_name||'').trim()}catch(e){}
 function draw(){
   const h=new Date().getHours(),p=h<12?0:h<17?1:2,hi=L==='hi';
@@ -81,6 +82,7 @@ const T=(e,h)=>L==='hi'?h:e;
 function toast(m){$('toast').textContent=m;$('toast').classList.add('on');clearTimeout(tm);tm=setTimeout(()=>$('toast').classList.remove('on'),2200)}
 function paint(){
   $('pend').hidden=pend===null;$('pend').textContent=pend+T(' Pending',' बाकी');
+  $('fix-n').hidden=fix===null;$('fix-n').textContent=fix+T(' Pending',' बाकी');
   $('net').className='net'+(state==='ok'?'':' off');
   $('net').lastElementChild.textContent=state==='ok'?T('Online','ऑनलाइन'):state==='login'?T('Please log in again','फिर से लॉगिन करें'):T('No connection','कनेक्शन नहीं है');
 }
@@ -91,6 +93,7 @@ async function check(){
   paint();
 }
 $('scan').onclick=e=>{if(!navigator.onLine){e.preventDefault();toast(T('No internet. Scan Returns needs internet.','इंटरनेट नहीं है। स्कैन के लिए इंटरनेट चाहिए।'))}};
+$('fix').onclick=e=>{if(!navigator.onLine){e.preventDefault();toast(T('No internet. This list needs internet.','इंटरनेट नहीं है। लिस्ट के लिए इंटरनेट चाहिए।'))}};
 // "1 Pending" on the card: customer care parcels delivered to us, not scanned yet (Naimuddin, 30-Dec-2026).
 // Same single login as Scan Returns (signIn there): the team login in use always wins on a shared phone.
 const KEY='tm_session_v1',sess=()=>{try{return JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){return null}};
@@ -112,7 +115,7 @@ async function count(){
   if(counting)return;counting=true;
   try{await signIn();let r=sess()?await api('ccScanToday',{count:true}):{};
     if(r.authError&&sess()&&sess().sso){localStorage.removeItem(KEY);await signIn();r=sess()?await api('ccScanToday',{count:true}):{}}
-    pend=r.ok&&typeof r.pending==='number'?r.pending:null}catch(e){pend=null}finally{counting=false}
+    pend=r.ok&&typeof r.pending==='number'?r.pending:null;fix=r.ok&&typeof r.repair==='number'?r.repair:null}catch(e){pend=fix=null}finally{counting=false}
   paint();
 }
 addEventListener('pageshow',e=>{if(e.persisted)count()});
