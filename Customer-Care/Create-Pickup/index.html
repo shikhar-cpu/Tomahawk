@@ -1981,6 +1981,12 @@ function initDelhiveryApp() {
   // ?claim=WRN-/SRN-/NV-… (older WN-/SN-) fills a reverse pickup from the service request. Booking it
   // marks the request approved (ccClaimAction). ──
   var claimFrom = null;
+  var sendAnotherFor = null;   // set only after "Book anyway?" is confirmed for a request whose free part already went
+  function withSendAnother(body) {
+    var o = body.order || {};
+    if (sendAnotherFor && [o.order, o.remark].join(' ').indexOf(sendAnotherFor) !== -1) body.send_another = true;
+    return body;
+  }
   (async function prefillFromClaim() {
     var id = null;
     try { id = new URLSearchParams(location.search).get('claim'); } catch (e) {}
@@ -2000,6 +2006,15 @@ function initDelhiveryApp() {
       resultTitle.textContent = 'Request ' + r.claim_id + ' already has a pickup';
       resultBody.textContent = 'Pickup case ' + r.case_id + ' is already booked for this request. Track it in the Customer Care Dashboard.';
       return;
+    }
+    if (r.foc_state === 'sent_mcf') {
+      if (!confirm('A free part was already sent. Book anyway?')) {
+        resultBox.className = 'result-box show error';
+        resultTitle.textContent = 'Not booked';
+        resultBody.textContent = 'A free part was already sent for request ' + r.claim_id + '.';
+        return;
+      }
+      sendAnotherFor = r.claim_id;
     }
     await srcReady;
     switchPickupTab('reverse');            // resets the form into reverse mode
@@ -2781,7 +2796,7 @@ function initDelhiveryApp() {
       var res, attempts = 0;
       while (true) {
         order.order = orderIdField.value.trim();
-        res = await callWorker('selfShipCreate', { order: order });
+        res = await callWorker('selfShipCreate', withSendAnother({ order: order }));
         if (res.ok || !/duplicate/i.test(res.error || '') || ++attempts >= 5) break;
         bumpOrderIdSerial();
       }
@@ -2794,7 +2809,7 @@ function initDelhiveryApp() {
           : 'Add the tracking no. from the list once the customer shares it.') + '</div>';
       if (claimFrom) {   // self-ship case for a website request → mark the request approved, like a booked pickup
         var cfs = claimFrom; claimFrom = null;
-        callWorker('ccClaimAction', { claim_id: cfs, kind: 'approve', case_id: order.order, send_another: true }).then(function (a) {
+        callWorker('ccClaimAction', { claim_id: cfs, kind: 'approve', case_id: order.order, send_another: sendAnotherFor === cfs }).then(function (a) {
           resultBody.insertAdjacentHTML('beforeend', '<div style="margin-top:6px;' + (a && a.ok ? 'color:var(--text2)' : 'color:var(--red)') + '">' +
             (a && a.ok ? 'Service request ' + escapeHtml(cfs) + ' approved.'
                        : 'Case saved, but request ' + escapeHtml(cfs) + ' was not marked approved: ' + escapeHtml((a && a.error) || 'error') + '.') + '</div>');
@@ -2835,7 +2850,7 @@ function initDelhiveryApp() {
       while (true) {
         order.order = orderIdField.value.trim();
         var isEkart = order.courier === 'Ekart';
-        res = await callWorker(isEkart ? 'ekartCreateOrder' : 'delhiveryCreateOrder', { order: order });
+        res = await callWorker(isEkart ? 'ekartCreateOrder' : 'delhiveryCreateOrder', withSendAnother({ order: order }));
         if (res.ok) break;
         // Second free FOC / replacement on one customer order: admin may go ahead (21-Dec-2026)
         if (res.second_outward) {
@@ -2868,7 +2883,7 @@ function initDelhiveryApp() {
             : pickupNoteHtml(res.pickup));
         if (claimFrom && order.direction === 'reverse') {
           var cf = claimFrom; claimFrom = null;
-          callWorker('ccClaimAction', { claim_id: cf, kind: 'approve', case_id: order.order, send_another: true }).then(function (a) {
+          callWorker('ccClaimAction', { claim_id: cf, kind: 'approve', case_id: order.order, send_another: sendAnotherFor === cf }).then(function (a) {
             resultBody.insertAdjacentHTML('beforeend', '<div style="margin-top:6px;' + (a && a.ok ? 'color:var(--text2)' : 'color:var(--red)') + '">' +
               (a && a.ok ? 'Service request ' + escapeHtml(cf) + ' approved' + (a.emailed ? ' — customer emailed.' : '.')
                          : 'Pickup booked, but request ' + escapeHtml(cf) + ' was not marked approved: ' + escapeHtml((a && a.error) || 'error') + '. Mark it in New requests.') + '</div>');

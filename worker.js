@@ -8865,6 +8865,7 @@ const portalWorker = {
           await ensureDelhiveryTable(env.DB);
           const o = body.order || {};
           if (await srHoldBlocksBooking(env.DB, o, await resolveSession(request, env.DB))) return json({ ok: false, error: 'On hold by Shikhar' }, 400);
+          if (body.send_another !== true && await srSentBlocksBooking(env.DB, o)) return json({ ok: false, error: SR_SENT_BOOK_MSG }, 400);
           const isReverse = o.direction === 'reverse';
           if (isReverse) o.payment_mode = 'Pickup';
           const required = ['name', 'add', 'pin', 'city', 'state', 'phone', 'order', 'payment_mode', 'products_desc', 'quantity', 'total_amount'];
@@ -8914,6 +8915,7 @@ const portalWorker = {
           await ensureDelhiveryTable(env.DB);
           const o = body.order || {};
           if (await srHoldBlocksBooking(env.DB, o, await resolveSession(request, env.DB))) return json({ ok: false, error: 'On hold by Shikhar' }, 400);
+          if (body.send_another !== true && await srSentBlocksBooking(env.DB, o)) return json({ ok: false, error: SR_SENT_BOOK_MSG }, 400);
           const required = ['name', 'add', 'pin', 'phone', 'order', 'products_desc', 'job_type', 'self_courier'];
           const missing = required.filter(f => o[f] === undefined || o[f] === null || String(o[f]).trim() === '');
           if (missing.length) return json({ ok: false, error: 'Missing required field(s): ' + missing.join(', ') }, 400);
@@ -8989,6 +8991,7 @@ const portalWorker = {
           await ensureDelhiveryTable(env.DB);
           const o = body.order || {};
           if (await srHoldBlocksBooking(env.DB, o, await resolveSession(request, env.DB))) return json({ ok: false, error: 'On hold by Shikhar' }, 400);
+          if (body.send_another !== true && await srSentBlocksBooking(env.DB, o)) return json({ ok: false, error: SR_SENT_BOOK_MSG }, 400);
           if (o.direction === 'reverse') return json({ ok: false, error: 'Other courier is for parcels going out only' }, 400);
           const required = ['name', 'add', 'pin', 'phone', 'order', 'products_desc', 'job_type'];
           const missing = required.filter(f => o[f] === undefined || o[f] === null || String(o[f]).trim() === '');
@@ -9097,6 +9100,7 @@ const portalWorker = {
           await ensureDelhiveryTable(env.DB);
           const o = body.order || {};
           if (await srHoldBlocksBooking(env.DB, o, await resolveSession(request, env.DB))) return json({ ok: false, error: 'On hold by Shikhar' }, 400);
+          if (body.send_another !== true && await srSentBlocksBooking(env.DB, o)) return json({ ok: false, error: SR_SENT_BOOK_MSG }, 400);
           // Reverse pickup = same Delhivery create call with payment_mode
           // "Pickup": Delhivery collects from the customer (name/add/pin
           // below) and delivers to our pickup_location warehouse.
@@ -12665,6 +12669,20 @@ async function srHoldBlocksBooking(DB, o, user) {
   const re = /((?:TEST-)?(?:WRN|SRN|DRN|NV)-\d{6}-\d+)/;
   const ids = [o.order, o.remark, o.claim_id].map(v => (re.exec(String(v || '')) || [])[1]).filter(Boolean);
   for (const id of new Set(ids)) if (await srHoldBlocksId(DB, id, user)) return true;
+  return false;
+}
+// Part already sent outside the portal and nothing booked yet: no parcel is created (so the courier is never
+// called) unless the page sends send_another: true, which it does only after the person confirms.
+const SR_SENT_BOOK_MSG = 'Not booked: a free part was already sent for this request. Refresh the page and confirm "Send another" first.';
+async function srSentBlocksBooking(DB, o) {
+  const re = /((?:TEST-)?(?:WRN|SRN|DRN|NV)-\d{6}-\d+)/;
+  const ids = [o.order, o.remark, o.claim_id].map(v => (re.exec(String(v || '')) || [])[1]).filter(Boolean);
+  if (!ids.length) return false;
+  await ensureServiceRequestCols(DB);
+  for (const id of new Set(ids)) {
+    const row = await DB.prepare('SELECT foc_state, case_id FROM warranty_claims WHERE claim_id = ? OR prev_claim_id = ?').bind(id, id).first();
+    if (row && row.foc_state === 'sent_mcf' && !row.case_id) return true;
+  }
   return false;
 }
 // ── Sent to customer (30-Dec-2026) ──

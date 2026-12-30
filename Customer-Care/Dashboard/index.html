@@ -4939,6 +4939,9 @@ window.TMSku = (function () {
 
   function post(action, body) {
     if (action === 'ccClaimAction' && body && body.kind === 'approve' && sendAnotherFor && body.claim_id === sendAnotherFor) { body = Object.assign({ send_another: true }, body); sendAnotherFor = null; }
+    // Parcel bookings for the confirmed request carry the same flag (the worker refuses them without it)
+    if (/^(delhiveryCreateOrder|ekartCreateOrder|selfShipCreate|otherCourierCreate)$/.test(action) && sendAnotherFor && body && body.order &&
+        [body.order.order, body.order.remark, body.order.claim_id].join(' ').indexOf(sendAnotherFor) !== -1) body = Object.assign({ send_another: true }, body);
     var s = window.TM_getSession(), h = { 'Content-Type': 'application/json' };
     if (s && s.token) h['X-Tomahawk-Session'] = s.token;
     return fetch(window.TM_WORKER + '?action=' + action, {
@@ -6955,8 +6958,8 @@ window.TMSku = (function () {
     on('req-approve', function (b) { if (!b.classList.contains('locked') && another() && noteGate()) startPickup(r, b); });
     on('req-foc', function (b) { if (another() && noteGate() && resGate()) startFoc(r, b); });
     on('req-spare', function (b) { if (another() && noteGate() && resGate()) startFoc(r, b, true); });
-    on('req-drn-replace', function (b) { startPickup(r, b, 'replace'); });
-    on('req-drn-refund', function (b) { startPickup(r, b, 'refund'); });
+    on('req-drn-replace', function (b) { if (another()) startPickup(r, b, 'replace'); });
+    on('req-drn-refund', function (b) { if (another()) startPickup(r, b, 'refund'); });
     on('req-self', function () { if (another() && noteGate()) selfShipPanel(r); });
     on('req-more', function () { markPanel(r); });
     on('req-fix-part', function () { if (noteGate()) fixChoicePanel(r, 'part'); });
