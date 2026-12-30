@@ -54,9 +54,11 @@ h1{font-size:26px;font-weight:800;display:flex;align-items:center}h1:before{cont
 .bar span{position:absolute;top:0;bottom:0;border-right:2px solid var(--card)}
 .bar i.gl{position:absolute;top:0;bottom:0;width:0;border-left:1px solid var(--quiet);pointer-events:none}
 .bar i.zone{position:absolute;top:0;bottom:0;pointer-events:none}.bar i.zone.m{background:var(--box)}.bar i.zone.l{background:var(--lunchz)}
-.pie{display:flex;align-items:center;gap:20px;flex-wrap:wrap;margin:2px 0 14px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.pies{display:flex;gap:28px;flex-wrap:wrap;margin:2px 0 14px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.pie{display:flex;align-items:center;gap:16px;flex-wrap:wrap;flex:1 1 300px;min-width:280px}
 .pie svg{flex:none}.pie .pt{font-size:15px;font-weight:800;fill:var(--ink)}.pie .ptl{font-size:9px;fill:var(--quiet);text-transform:uppercase;letter-spacing:.05em}
-.pleg{display:flex;flex-direction:column;gap:5px;font-size:12.5px;color:var(--ink)}.pleg .k{margin-right:7px}
+.pcap{width:100%;font-size:11px;font-weight:700;color:var(--quiet);text-transform:uppercase;letter-spacing:.04em;margin-bottom:2px}
+.pleg{display:flex;flex-direction:column;gap:5px;font-size:12.5px;color:var(--ink);min-width:0}.pleg span{display:flex;align-items:baseline}.pleg .k{margin-right:7px;flex:none;position:relative;top:1px}
 .modal.wide{max-width:980px}
 .pmtop{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.pmx{border:0;background:none;font-size:26px;line-height:1;color:var(--quiet);cursor:pointer;padding:0 4px}
 .pmtot{display:flex;gap:18px;flex-wrap:wrap;margin:10px 0 16px;font-weight:700}.pmtot em{display:block;font-style:normal;font-weight:400;color:var(--quiet);font-size:11px}
@@ -162,14 +164,24 @@ function appGroup(a,k,groups){if(k==='w')return 'work';if(k==='i'||k==='l')retur
 // which part of the day a block falls in, and which bucket it counts toward
 function regionOf(mod,h){if(h.lunch_from!=null&&mod>=h.lunch_from&&mod<h.lunch_to)return 'lunch';if(mod>=h.from&&mod<h.to)return 'main';return 'extra'}
 function bucketOf(o,groups,reg){const idle=(o.k==='i'||o.k==='l');if(reg==='lunch')return idle?'lunch':appGroup(o.a,o.k,groups);if(reg==='extra')return idle?null:'extra';return appGroup(o.a,o.k,groups)}
-// donut of time by category
-function pie(cat){const order=COLS.filter(c=>cat[c]>0),tot=order.reduce((s,c)=>s+cat[c],0);if(!tot)return '';
+// colours for the per-app donut (distinct hues, readable on light + dark)
+const APP_COLORS=['#2563C9','#188A54','#D08C00','#7A5CC0','#0E9AA7','#D93A1B','#C026A8','#5C7CFA','#64748B'];
+// one donut: slices=[{label,m,color}], clab = centre caption, title = heading above
+function donut(slices,clab,title){slices=slices.filter(s=>s.m>0);const tot=slices.reduce((s,x)=>s+x.m,0);if(!tot)return '';
  const R=52,r=30,cx=60,cy=60;let a0=-Math.PI/2,seg='';
- order.forEach(c=>{const frac=cat[c]/tot;if(frac>=0.9999){seg+='<circle cx="'+cx+'" cy="'+cy+'" r="'+((R+r)/2)+'" fill="none" stroke="var('+C[c][1]+')" stroke-width="'+(R-r)+'"/>';return}
+ slices.forEach(sl=>{const frac=sl.m/tot;if(frac>=0.9999){seg+='<circle cx="'+cx+'" cy="'+cy+'" r="'+((R+r)/2)+'" fill="none" stroke="'+sl.color+'" stroke-width="'+(R-r)+'"/>';return}
   const a1=a0+frac*2*Math.PI,big=frac>0.5?1:0,x0=cx+R*Math.cos(a0),y0=cy+R*Math.sin(a0),x1=cx+R*Math.cos(a1),y1=cy+R*Math.sin(a1),xi1=cx+r*Math.cos(a1),yi1=cy+r*Math.sin(a1),xi0=cx+r*Math.cos(a0),yi0=cy+r*Math.sin(a0);
-  seg+='<path d="M'+x0.toFixed(2)+' '+y0.toFixed(2)+'A'+R+' '+R+' 0 '+big+' 1 '+x1.toFixed(2)+' '+y1.toFixed(2)+'L'+xi1.toFixed(2)+' '+yi1.toFixed(2)+'A'+r+' '+r+' 0 '+big+' 0 '+xi0.toFixed(2)+' '+yi0.toFixed(2)+'Z" fill="var('+C[c][1]+')"/>';a0=a1});
- const leg=order.map(c=>'<span><i class="k" style="background:var('+C[c][1]+')"></i>'+C[c][0].replace(' yet','').replace('Idle or locked','Idle')+' — '+hm(cat[c])+' ('+Math.round(cat[c]/tot*100)+'%)</span>').join('');
- return '<div class="pie"><svg viewBox="0 0 120 120" width="118" height="118" aria-hidden="true">'+seg+'<text x="60" y="57" text-anchor="middle" class="pt">'+hm(tot)+'</text><text x="60" y="72" text-anchor="middle" class="ptl">total</text></svg><div class="pleg">'+leg+'</div></div>'}
+  seg+='<path d="M'+x0.toFixed(2)+' '+y0.toFixed(2)+'A'+R+' '+R+' 0 '+big+' 1 '+x1.toFixed(2)+' '+y1.toFixed(2)+'L'+xi1.toFixed(2)+' '+yi1.toFixed(2)+'A'+r+' '+r+' 0 '+big+' 0 '+xi0.toFixed(2)+' '+yi0.toFixed(2)+'Z" fill="'+sl.color+'"/>';a0=a1});
+ const leg=slices.map(sl=>'<span><i class="k" style="background:'+sl.color+'"></i>'+esc(sl.label)+' — '+hm(sl.m)+' ('+Math.round(sl.m/tot*100)+'%)</span>').join('');
+ return '<div class="pie">'+(title?'<div class="pcap">'+title+'</div>':'')+'<svg viewBox="0 0 120 120" width="112" height="112" aria-hidden="true">'+seg+'<text x="60" y="57" text-anchor="middle" class="pt">'+hm(tot)+'</text><text x="60" y="72" text-anchor="middle" class="ptl">'+clab+'</text></svg><div class="pleg">'+leg+'</div></div>'}
+// donut of time by category (Work / Not sorted / …)
+function pie(cat){return donut(COLS.filter(c=>cat[c]>0).map(c=>({label:C[c][0].replace(' yet','').replace('Idle or locked','Idle'),m:cat[c],color:'var('+C[c][1]+')'})),'total','By type')}
+// donut of time by program/app (top 8, rest = Other)
+function appPie(segs){const by={};segs.forEach(o=>{if(o.k==='i'||o.k==='l')return;const a=(o.a||'Unknown');by[a]=(by[a]||0)+Math.max(0,o.e-o.s)});
+ const arr=Object.entries(by).map(([a,m])=>({a,m})).sort((x,y)=>y.m-x.m);if(!arr.length)return '';
+ const top=arr.slice(0,8).map((x,i)=>({label:x.a,m:x.m,color:APP_COLORS[i]}));const other=arr.slice(8).reduce((s,x)=>s+x.m,0);
+ if(other>0)top.push({label:'Other apps',m:other,color:APP_COLORS[8]});
+ return donut(top,'apps','By app')}
 let DATA=null, day=null, open=null, ADMIN=false;
 
 function fmtDay(d){const [y,m,dd]=d.split('-').map(Number),dt=new Date(Date.UTC(y,m-1,dd));
@@ -235,7 +247,7 @@ function detail(segs,groups,d0,hrs){
  const rank={work:0,extra:1,ask:2,not:3,lunch:4,idle:5};
  const list=Object.values(by).sort((a,b)=>((rank[a.g]==null?9:rank[a.g])-(rank[b.g]==null?9:rank[b.g]))||(b.m-a.m));
  const cat={};list.forEach(b=>{cat[b.g]=(cat[b.g]||0)+b.m});
- let h='<div class="d"><section><h2>Where the time went</h2><p class="ssub">'+(ADMIN?'Mark a program once; it counts that way for everyone.':'Grouped by program and website.')+'</p>'+pie(cat);
+ let h='<div class="d"><section><h2>Where the time went</h2><p class="ssub">'+(ADMIN?'Mark a program once; it counts that way for everyone.':'Grouped by program and website.')+'</p><div class="pies">'+pie(cat)+appPie(segs)+'</div>';
  h+=list.map(b=>{const sel=ADMIN&&!b.fixed?'<select data-app="'+esc(b.app)+'">'+['work','ask','not'].map(c=>'<option value="'+c+'"'+(b.g===c?' selected':'')+'>'+C[c][0].replace(' yet','')+'</option>').join('')+'</select>':
     '<span class="ro">'+(b.g==='work'?'Work (auto)':b.g==='idle'?'':C[b.g][0].replace(' yet',''))+'</span>';
   return '<div class="p"><span><b><i class="k" style="background:var('+C[b.g][1]+')"></i>'+esc(b.lab)+'</b>'+(b.det?'<small>'+esc(b.det)+'</small>':'')+'</span><span class="num">'+hm(b.m)+'</span>'+sel+'</div>'}).join('')||'<p class="ssub">No programs recorded.</p>';
