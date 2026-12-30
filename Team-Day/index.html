@@ -54,11 +54,11 @@ h1{font-size:26px;font-weight:800;display:flex;align-items:center}h1:before{cont
 .bar span{position:absolute;top:0;bottom:0;border-right:2px solid var(--card)}
 .bar i.gl{position:absolute;top:0;bottom:0;width:0;border-left:1px solid var(--quiet);pointer-events:none}
 .bar i.zone{position:absolute;top:0;bottom:0;pointer-events:none}.bar i.zone.m{background:var(--box)}.bar i.zone.l{background:var(--lunchz)}
-.pies{display:flex;flex-wrap:nowrap;gap:16px;margin:2px 0 14px;padding-bottom:14px;border-bottom:1px solid var(--line)}
-.pie{display:flex;flex-direction:column;align-items:flex-start;gap:9px;flex:1 1 0;min-width:0}
-.pie svg{flex:none;width:106px;height:106px}.pie .pt{font-size:15px;font-weight:800;fill:var(--ink)}.pie .ptl{font-size:9px;fill:var(--quiet);text-transform:uppercase;letter-spacing:.05em}
-.pcap{width:100%;font-size:11px;font-weight:700;color:var(--quiet);text-transform:uppercase;letter-spacing:.04em;margin-bottom:2px}
-.pleg{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--ink);width:100%;min-width:0}.pleg span{display:flex;align-items:baseline}.pleg .k{margin-right:7px;flex:none;position:relative;top:1px}
+.pies{display:flex;flex-wrap:nowrap;gap:24px;margin:4px 0 14px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.pie{display:flex;flex-wrap:wrap;align-items:center;gap:12px 22px;flex:1 1 0;min-width:0}
+.pie svg{flex:none;width:172px;height:172px}.pie .pt{font-size:16px;font-weight:800;fill:var(--ink)}.pie .ptl{font-size:9px;fill:var(--quiet);text-transform:uppercase;letter-spacing:.05em}
+.pcap{width:100%;font-size:11px;font-weight:700;color:var(--quiet);text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px}
+.pleg{display:flex;flex-direction:column;gap:7px;font-size:13px;color:var(--ink);flex:1 1 150px;min-width:0}.pleg span{display:flex;align-items:baseline}.pleg .k{margin-right:8px;flex:none;position:relative;top:1px}
 .modal.wide{max-width:980px}
 .pmtop{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.pmx{border:0;background:none;font-size:26px;line-height:1;color:var(--quiet);cursor:pointer;padding:0 4px}
 .pmtot{display:flex;gap:18px;flex-wrap:wrap;margin:10px 0 16px;font-weight:700}.pmtot em{display:block;font-style:normal;font-weight:400;color:var(--quiet);font-size:11px}
@@ -101,7 +101,7 @@ h2{font-size:16px;font-weight:700;margin-bottom:2px}.ssub{color:var(--quiet);fon
 @media(max-width:1000px){main{padding:20px 18px 48px}.r{grid-template-columns:minmax(0,1fr) repeat(6,56px) 20px;gap:9px}.r .bar,.r .ax{grid-column:1/-1;grid-row:2}.r.h .ax{display:none}.d{grid-template-columns:1fr}}
 @media(max-width:640px){.site-header{padding:0 14px}main{padding:16px 14px 44px}.logo-tagline{font-size:12px}.user-name{display:none}.sys-status{display:none!important}
 .r{grid-template-columns:repeat(3,1fr);padding:14px;gap:8px 6px}.r.h{display:none}.n{grid-column:1/-1}.ch{display:none}.r .bar{grid-row:auto;grid-column:1/-1}.num{text-align:left}.num em{display:block;font-style:normal;font-weight:400;font-size:11px;color:var(--quiet)}
-.d{padding:12px}.d section{padding:14px}.p{grid-template-columns:minmax(0,1fr) 54px 108px;gap:8px}.p .num,.p .ro{text-align:right}.t{grid-template-columns:132px minmax(0,1fr) 54px;gap:8px}.two{grid-template-columns:1fr}.day .dlabel{min-width:0;flex:1}}
+.d{padding:12px}.d section{padding:14px}.p{grid-template-columns:minmax(0,1fr) 54px 108px;gap:8px}.p .num,.p .ro{text-align:right}.t{grid-template-columns:132px minmax(0,1fr) 54px;gap:8px}.two{grid-template-columns:1fr}.day .dlabel{min-width:0;flex:1}.pies{flex-wrap:wrap;gap:18px}.pie{flex-basis:100%}}
 </style>
 </head>
 <body>
@@ -198,6 +198,14 @@ async function load(){
  if(!r.ok){$('list').innerHTML='<div class="empty">'+esc(r.error||'Could not load')+'</div>';return}
  DATA=r;ADMIN=!!r.admin;draw()
 }
+// quiet auto-refresh for today — no skeleton flicker, keeps an open popup in place
+async function refresh(){if(day!==todayStr()||document.hidden)return;
+ let r;try{const s=sess(),h={'Content-Type':'application/json'};if(s&&s.token)h['X-Tomahawk-Session']=s.token;
+  r=await (await fetch(WORKER+'?action=pcDay&day='+day,{headers:h})).json()}catch(e){return}
+ if(!r||!r.ok)return;DATA=r;ADMIN=!!r.admin;draw();
+ if(!$('ov').hidden){const n=+($('modal').dataset.n),sc=$('modal').scrollTop;if(!isNaN(n)&&DATA.pcs[n]){openPerson(n);$('modal').scrollTop=sc}}}
+setInterval(refresh,60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
 
 function totals(segs,groups,d0,hrs){const s={work:0,ask:0,not:0,idle:0,extra:0,lunch:0};segs.forEach(x=>{const b=bucketOf(x,groups,regionOf((x.s-d0)/60,hrs));if(b)s[b]+=Math.max(0,x.e-x.s)});return s}
 
