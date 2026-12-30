@@ -3489,7 +3489,7 @@ async function perfRoute(env, act, body, url, user, method) {
 //   pcPush  times from the PC, checked by X-PC-Key
 // ══════════════════════════════════════════════════════════════════
 const PC_KEEP_DAYS = 90;
-const PC_HOURS = { from: 540, to: 1140, days: [1, 2, 3, 4, 5, 6] };   // 9 AM to 7 PM, Monday to Saturday
+const PC_HOURS = { from: 570, to: 1050, days: [1, 2, 3, 4, 5, 6] };   // 9:30 AM to 5:30 PM, Monday to Saturday (Naimuddin, 30-Dec-2026)
 const PC_WORK = ['tomahawk website', 'unicommerce', 'seller central', 'flipkart seller', 'blinkit seller', 'shopify', 'excel', 'word', 'google sheets', 'google docs', 'google drive', 'gmail', 'outlook', 'whatsapp', 'zoho', 'tally', 'delhivery', 'ekart'];
 // Waiting here counts as work: a long AI answer or report is still running (Naimuddin, 30-Dec-2026).
 // Only while the PC is unlocked with this program in front, and at most PC_WAIT_MIN minutes each time.
