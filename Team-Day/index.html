@@ -52,6 +52,7 @@ h1{font-size:26px;font-weight:800;display:flex;align-items:center}h1:before{cont
 .num{text-align:right;font-weight:600}.num em{display:none}
 .bar{position:relative;height:22px;border-radius:4px;background:var(--ground);overflow:hidden}
 .bar span{position:absolute;top:0;bottom:0;border-right:2px solid var(--card)}
+.bar i.gl{position:absolute;top:0;bottom:0;width:0;border-left:1px solid rgba(140,140,140,.45);pointer-events:none}
 .ax{position:relative;height:16px}.ax span{position:absolute;transform:translateX(-50%);white-space:nowrap}.ax span:first-child{transform:none}.ax span:last-child{transform:translateX(-100%)}
 .ch{transition:transform .15s;color:var(--quiet);text-align:center;font-size:18px}.open .ch{transform:rotate(90deg)}
 .join{grid-column:2/-1;color:var(--quiet);font-size:13px}.join b{color:var(--ink)}
@@ -176,6 +177,7 @@ function draw(){
  const d0=d.d0;
  const ticks=[];for(let hh=Math.ceil(hrs.from/60);hh*60<=hrs.to;hh+=(span>7*3600?2:1))ticks.push(hh);
  const axis='<div class="ax">'+ticks.map(h=>'<span style="left:'+((h*60-A)/span*100)+'%">'+((h+11)%12+1)+(h<12?' AM':' PM')+'</span>').join('')+'</div>';
+ const gl=ticks.map(h=>'<i class="gl" style="left:'+((h*60-A)/span*100)+'%"></i>').join('');
  let h='<div class="r h"><span>Person</span>'+axis+Object.values(C).map(c=>'<span class="num">'+c[0].replace(' yet','').replace('Idle or locked','Idle')+'</span>').join('')+'<span></span></div>';
  const pcs=d.pcs;
  if(!pcs.length){h+='<div class="empty">'+(ADMIN?'No PC added yet. Press <b>+ Add PC</b> to start.':'Nothing recorded for you yet.')+'</div>'}
@@ -188,7 +190,7 @@ function draw(){
     '<span class="n"><b>'+esc(pc.name)+'</b><small>'+esc(pc.pc)+(segs.length?'<br>'+first+' to '+last:'')+(quiet?'<br><span class="warn">\u26A0 Not reporting since '+ck(pc.last_seen)+' \u2014 may need a fix</span>':'')+'</small></span>';
   if(!joined){h+='<span class="join">'+(ADMIN?'Waiting for this PC to connect. Open it on that PC with the code.':'Not connected yet.')+'</span><span class="ch">&rsaquo;</span></button>';}
   else{h+='<span class="bar">'+segs.map(o=>{const g=appGroup(o.a,o.k,d.groups),lab=o.k==='l'?'PC locked':o.k==='i'?'Idle':o.k==='w'?'Waiting for '+o.a:o.a;
-     return '<span data-t="'+esc(lab+', '+ck(o.s)+' to '+ck(o.e)+', '+hm(o.e-o.s))+'" style="left:'+((Math.max(o.s,d0+A)-d0-A)/span*100)+'%;width:'+(Math.max(0,(Math.min(o.e,d0+B)-Math.max(o.s,d0+A)))/span*100)+'%;background:var('+C[g][1]+')"></span>'}).join('')+'</span>'+
+     return '<span data-t="'+esc(lab+', '+ck(o.s)+' to '+ck(o.e)+', '+hm(o.e-o.s))+'" style="left:'+((Math.max(o.s,d0+A)-d0-A)/span*100)+'%;width:'+(Math.max(0,(Math.min(o.e,d0+B)-Math.max(o.s,d0+A)))/span*100)+'%;background:var('+C[g][1]+')"></span>'}).join('')+gl+'</span>'+
     Object.keys(C).map(c=>'<span class="num"><em>'+C[c][0].replace(' yet','').replace('Idle or locked','Idle')+'</em>'+(s[c]?hm(s[c]):'0m')+'</span>').join('')+'<span class="ch">&rsaquo;</span></button>';
    }
    if(open===n){if(joined)h+=detail(segs,d.groups);if(ADMIN)h+='<div class="rm"><button class="btn sm red" data-rm="'+pc.id+'" type="button">Remove this PC</button></div>'}
