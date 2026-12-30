@@ -205,7 +205,7 @@ html[data-theme="light"]       .icon-moon { display: none; }
      BLOCK 3 — RETURNS VERIFIER LAYOUT
 ============================================================ -->
 <style>
-.site-body { max-width: 1640px; margin: 0 auto; padding: 22px 36px 60px; }
+.site-body { margin: 0 auto; padding: 22px 36px 60px; }
 
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
 .page-title { font-family: var(--font-display); font-weight: 800; font-size: 24px; letter-spacing: -.01em; }
@@ -339,8 +339,74 @@ html:not([data-theme="light"]) .input { color-scheme: dark; }
 .wa-item.is-open { border-color: var(--accent); }
 .wa-info { flex: 1; min-width: 150px; font-size: 13px; overflow-wrap: anywhere; }
 .wa-info b { display: block; font-size: 13.5px; }
+.wa-who { font-style: normal; }
 .wa-info span { color: var(--text-secondary); }
 .state-pill.st-check { cursor: pointer; }
+
+/* — One screen on a PC: photo left, 13 lines per page right, the page itself never scrolls — */
+.pager { display: none; }
+@media (min-width: 1100px) and (min-height: 560px) {
+  .site-body:has(> #view-verify:not([hidden])) { height: calc(100dvh - var(--hdr, 60px)); padding: 10px 16px 12px; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; gap: 10px 16px; box-sizing: border-box; }
+  .site-body:has(> #view-verify:not([hidden])) .page-head { grid-area: 1 / 2; margin: 0; }
+  .site-body:has(> #view-verify:not([hidden])) .page-head > div:first-child { display: none; }
+  #view-verify { grid-area: 2 / 1 / 3 / 3; min-height: 0; grid-template-columns: minmax(360px, 4fr) 8fr; gap: 14px; align-items: stretch; }
+  .wa-drafts { grid-area: 1 / 1; margin: 0; display: flex; align-items: center; min-width: 0; border: 0; background: none; }
+  .wa-drafts[hidden], #view-verify[hidden] { display: none; }
+  .wa-head { padding: 0 12px 0 2px; white-space: nowrap; font-size: 13.5px; }
+  .wa-list { display: flex; gap: 6px; padding: 2px; overflow-x: auto; scrollbar-width: thin; }
+  .wa-item { flex: none; flex-wrap: nowrap; padding: 0 5px 0 12px; height: 36px; cursor: pointer; }
+  .wa-item:not(.is-open) { padding-right: 12px; }
+  .wa-item:not(.is-open) .btn, .wa-item .state-pill, .wa-info span, .wa-item .wa-who { display: none; }
+  .wa-info { min-width: 0; white-space: nowrap; }
+  .wa-info b { display: inline; font-size: 13px; }
+  .photo-panel { position: relative; top: 0; height: auto; min-height: 0; }
+  .entry-panel { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+  .entry-top { padding: 8px 16px; align-items: center; }
+  .entry-top .field { display: flex; align-items: center; gap: 8px; }
+  .entry-top .field label { margin: 0; }
+  .entry-top .input { padding: 5px 8px; }
+  .tally-item { display: flex; align-items: baseline; gap: 6px; }
+  .tally-num { font-size: 19px; } .tally-lbl { margin: 0; }
+  .lines { flex: 1; min-height: 0; padding: 0; display: flex; flex-direction: column; }
+  .line-head { position: static; padding-top: 6px; padding-bottom: 6px; }
+  .line-head, .line-row { grid-template-columns: 28px minmax(110px, 1fr) minmax(0, 4.4fr) 60px 68px 28px; gap: 10px; }
+  .line-head .c-sku { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(0, 1.25fr); gap: 10px; }
+  #line-list { flex: 1; min-height: 0; display: grid; grid-template-rows: repeat(13, minmax(0, 1fr)); }
+  .line-row, .line-row.is-skip { padding-top: 0; padding-bottom: 0; align-items: center; min-height: 0; }
+  .line-row.off-page { display: none; }
+  .line-row > *, .line-row.is-skip > * { min-height: 0; }
+  .line-row.is-skip { grid-template-columns: 28px minmax(0, 1fr) auto auto; }
+  .line-row.is-skip .btn { padding: 2px 10px; }
+  .line-num { line-height: 1; }
+  .line-slip { padding: 0; font-size: 13px; line-height: 1.2; max-height: 2.4em; overflow: hidden; }
+  .line-slip .q { display: inline; margin-left: 6px; }
+  .line-sku-wrap { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(0, 1.25fr); gap: 10px; align-items: center; }
+  .line-row .input { padding: 3px 9px; height: clamp(24px, 3.6vh, 34px); box-sizing: border-box; font-size: 13.5px; }
+  .line-opt { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 5px; overflow: hidden; max-height: clamp(24px, 5.2vh, 50px); }
+  .line-opt .sugg { margin: 0; gap: 3px 5px; }
+  .line-opt .sugg-chip, .line-opt .use-anyway { font-size: 12px; padding: 1px 8px; white-space: nowrap; }
+  .line-opt .line-note { order: 2; margin: 0; line-height: 1.25; }
+  .line-state, .line-del { height: 26px; }
+  .ac-list { right: auto; width: min(100%, 460px); }
+  .ac-list.is-up { top: auto; bottom: calc(100% + 4px); }
+  .entry-foot { padding: 8px 16px; gap: 8px; flex-wrap: nowrap; }
+  .pager { display: flex; align-items: center; gap: 6px; }
+  .pager[hidden], .not-last-page #submit-btn, .not-last-page #submit-push-btn { display: none; }
+  .pg-btn .pg-warn { color: var(--c-orange); } .pg-btn .pg-warn.is-fix { color: #f87171; }
+  .pg-btn[aria-current="page"] { border-color: var(--accent); }
+  .tally-item.is-check, .tally-item.is-warn { cursor: pointer; }
+}
+@media (min-width: 1100px) and (max-width: 1600px) and (min-height: 560px) {
+  #view-verify .entry-hint { visibility: hidden; min-width: 0; height: 0; overflow: hidden; }
+  #view-verify .photo-name { visibility: hidden; min-width: 0; }
+}
+@media (min-width: 1100px) and (min-height: 560px) and (max-height: 800px) {   /* laptop: one line per row, more chips by swiping sideways */
+  .line-opt, .line-opt .sugg { flex-wrap: nowrap; }
+  .line-opt { overflow-x: auto; scrollbar-width: none; }
+  .line-opt .line-note, .line-slip { white-space: nowrap; }
+  .line-slip { text-overflow: ellipsis; }
+  .line-opt > * { flex: none; }
+}
 
 /* — History — */
 .hist-wrap { overflow-x: auto; }
@@ -869,7 +935,7 @@ html .site-header { background: var(--tmh-bg); }
       <input type="file" id="photo-input" accept="image/*" hidden>
     </section>
 
-    <section class="panel" aria-label="Slip lines">
+    <section class="panel entry-panel" id="entry-panel" aria-label="Slip lines">
       <div class="entry-top">
         <div class="field">
           <label for="slip-date">Slip date</label>
@@ -884,7 +950,7 @@ html .site-header { background: var(--tmh-bg); }
       </div>
 
       <div class="lines">
-        <div class="line-head"><span class="r">#</span><span class="c-slip">Slip reads</span><span>UC SKU</span><span class="r">Qty</span><span class="c-state">Status</span><span></span></div>
+        <div class="line-head"><span class="r">#</span><span class="c-slip">Slip reads</span><span class="c-sku">UC SKU</span><span class="r">Qty</span><span class="c-state">Status</span><span></span></div>
         <div id="line-list"></div>
       </div>
 
@@ -892,6 +958,7 @@ html .site-header { background: var(--tmh-bg); }
         <button class="btn btn-sm" id="add-line-btn">+ Add line</button>
         <button class="btn btn-sm" id="clear-btn">Clear slip</button>
         <span class="entry-hint">Type 2–3 letters, pick with <kbd>↑</kbd><kbd>↓</kbd> <kbd>Enter</kbd>. <kbd>Enter</kbd> on Qty adds the next line.</span>
+        <div class="pager" id="pager" hidden></div>
         <button class="btn" id="submit-btn" title="Save now, push later from the Push tab">Submit only</button>
         <button class="btn btn-primary" id="submit-push-btn" hidden>Submit &amp; Push</button>
       </div>
@@ -1132,6 +1199,48 @@ html .site-header { background: var(--tmh-bg); }
     return seen;
   }
 
+  // ---- PAGES (PC only) ---------------------------------------------
+  // On a PC everything fits on one screen: 13 lines per page (a full slip = 2 pages).
+  // Submit shows on the last page only, so nobody can push without seeing every line.
+  var PER_PAGE = 13, page = 0;
+  var wide = window.matchMedia('(min-width: 1100px) and (min-height: 560px)');
+  function pageCount() { return wide.matches ? Math.max(1, Math.ceil(lines.length / PER_PAGE)) : 1; }
+  function needs(l) { return l.skip ? (l.check ? 'check' : '') : !(l.sku.trim() || String(l.qty).trim()) ? '' : (lineStatus(l) === 'bad' || lineStatus(l) === 'empty' || !(parseInt(l.qty, 10) > 0)) ? 'fix' : (l.check || lineStatus(l) === 'noe3') ? 'check' : ''; }
+  function renderPager() {
+    var n = pageCount(), no = lineNos(), h = '';
+    page = Math.min(page, n - 1);
+    Array.prototype.forEach.call(document.querySelectorAll('.line-row'), function (row, i) { row.classList.toggle('off-page', n > 1 && Math.floor(i / PER_PAGE) !== page); });
+    for (var p = 0; p < n; p++) {
+      var part = lines.slice(p * PER_PAGE, (p + 1) * PER_PAGE), fix = 0, chk = 0;
+      part.forEach(function (l) { var x = needs(l); if (x === 'fix') fix++; if (x === 'check') chk++; });
+      h += '<button class="btn btn-sm pg-btn" data-page="' + p + '"' + (p === page ? ' aria-current="page"' : '') + '>Lines ' + no[p * PER_PAGE] + '–' + no[p * PER_PAGE + part.length - 1] +
+        (fix ? ' <span class="pg-warn is-fix">' + fix + ' to fix</span>' : '') + (chk ? ' <span class="pg-warn">' + chk + ' to check</span>' : '') + '</button>';
+    }
+    if (page > 0) h = '<button class="btn" data-page="' + (page - 1) + '">‹ Back</button>' + h;
+    if (page < n - 1) h += '<button class="btn btn-primary" data-page="' + (page + 1) + '">Next page ›</button>';
+    $('pager').hidden = n < 2;
+    if ($('pager').innerHTML !== h) $('pager').innerHTML = h;
+    $('entry-panel').classList.toggle('not-last-page', page < n - 1);
+  }
+  // The photo moves along: top of the slip on the first page, bottom on the last.
+  function goPage(p) {
+    page = Math.max(0, Math.min(p, pageCount() - 1)); closeAc(); renderPager();
+    if (pageCount() > 1) stage.scrollTo({ top: (stage.scrollHeight - stage.clientHeight) * page / (pageCount() - 1), behavior: 'smooth' });
+  }
+  function showLine(l) { var p = Math.floor(lines.indexOf(l) / PER_PAGE); if (pageCount() > 1 && p !== page) goPage(p); }
+  $('pager').addEventListener('click', function (e) { var b = e.target.closest('[data-page]'); if (b) goPage(+b.dataset.page); });
+  wide.addEventListener('change', renderPager);
+  // Click on "To check" / "To fix" = go to the next such line.
+  function jumpTo(kind) {
+    var start = page * PER_PAGE, order = lines.slice(start).concat(lines.slice(0, start));
+    var l = order.filter(function (x) { return needs(x) === kind; })[0]; if (!l) return;
+    showLine(l); if (!l.skip) focusSku(l.id);
+  }
+  $('t-check-wrap').addEventListener('click', function () { jumpTo('check'); });
+  $('t-bad-wrap').addEventListener('click', function () { jumpTo('fix'); });
+  function setHeaderHeight() { var h = document.querySelector('header'); if (h) document.documentElement.style.setProperty('--hdr', Math.ceil(h.getBoundingClientRect().height) + 'px'); }
+  setHeaderHeight(); if (window.ResizeObserver && document.querySelector('header')) new ResizeObserver(setHeaderHeight).observe(document.querySelector('header'));
+
   function renderLines() {
     var list = $('line-list'), no = lineNos();
     list.innerHTML = lines.map(function (l, i) {
@@ -1148,13 +1257,13 @@ html .site-header { background: var(--tmh-bg); }
         : '<span class="none">typed</span>';
       return '<div class="line-row" data-id="' + l.id + '">' +
         '<span class="line-num">' + no[i] + '</span>' +
-        '<div class="line-slip">' + slipCell + '</div>' +
+        '<div class="line-slip" title="' + esc(l.raw) + '">' + slipCell + '</div>' +
         '<div class="line-sku-wrap">' +
           '<input class="input line-sku" type="text" autocomplete="off" spellcheck="false" placeholder="Type SKU…" value="' + esc(l.sku) + '" aria-label="UC SKU line ' + no[i] + '">' +
-          '<div class="line-note"></div>' +
+          '<div class="line-opt"><div class="line-note"></div>' +
           '<div class="sugg e3-sugg"></div>' +
           '<div class="line-read-m">' + (l.raw ? 'Slip reads “' + esc(l.raw) + '”' : '') + '</div>' +
-          '<div class="sugg scan-sugg">' + (l.check && l.sugg.length ? l.sugg.map(function (s) { return '<button class="sugg-chip" data-sku="' + esc(s) + '">' + esc(s) + '</button>'; }).join('') : '') + '</div>' +
+          '<div class="sugg scan-sugg">' + (l.check && l.sugg.length ? l.sugg.map(function (s) { return '<button class="sugg-chip" data-sku="' + esc(s) + '">' + esc(s) + '</button>'; }).join('') : '') + '</div></div>' +
         '</div>' +
         '<input class="input line-qty" type="number" min="1" step="1" inputmode="numeric" value="' + esc(l.qty) + '" aria-label="Qty line ' + no[i] + '">' +
         '<div class="line-state"><span class="state-pill"></span></div>' +
@@ -1192,7 +1301,7 @@ html .site-header { background: var(--tmh-bg); }
         tw.dataset.for = twFor;
         tw.innerHTML = twFor ? e3Twins(l.sku).map(function (s) { return '<button class="sugg-chip" data-sku="' + esc(s) + '">' + esc(s) + '</button>'; }).join('') + '<button class="use-anyway">Use anyway</button>' : '';
       }
-      row.querySelector('.line-note').textContent = note;
+      row.querySelector('.line-note').textContent = note; row.querySelector('.line-opt').title = wide.matches ? note : '';
       var pill = row.querySelector('.state-pill');
       var qOk = parseInt(l.qty, 10) > 0;
       if (st === 'empty' || st === 'typing') { pill.textContent = ''; pill.className = 'state-pill'; }
@@ -1204,6 +1313,7 @@ html .site-header { background: var(--tmh-bg); }
   }
 
   function refreshTotals() {
+    renderPager();
     var filled = lines.filter(function (l) { return l.sku.trim() || String(l.qty).trim(); });
     var qty = filled.reduce(function (a, l) { return a + (parseInt(l.qty, 10) || 0); }, 0);
     var bad = filled.filter(function (l) { return lineStatus(l) !== 'ok' || !(parseInt(l.qty, 10) > 0); }).length;
@@ -1223,7 +1333,7 @@ html .site-header { background: var(--tmh-bg); }
 
   function getLine(id) { for (var i = 0; i < lines.length; i++) if (lines[i].id === id) return lines[i]; return null; }
   function rowOf(el) { var r = el.closest('.line-row'); return r ? getLine(+r.dataset.id) : null; }
-  function focusSku(id) { var r = document.querySelector('.line-row[data-id="' + id + '"] .line-sku'); if (r) r.focus(); }
+  function focusSku(id) { var l = getLine(id); if (l) showLine(l); var r = document.querySelector('.line-row[data-id="' + id + '"] .line-sku'); if (r) r.focus(); }
 
   function addLineAfter(line) {
     var nl = newLine();
@@ -1245,7 +1355,7 @@ html .site-header { background: var(--tmh-bg); }
     if (!ac.el || ac.input !== input) {
       closeAc();
       ac.el = document.createElement('div');
-      ac.el.className = 'ac-list';
+      ac.el.className = 'ac-list' + (wide.matches && innerHeight - input.getBoundingClientRect().bottom < 300 ? ' is-up' : '');
       ac.el.setAttribute('role', 'listbox');
       input.parentNode.appendChild(ac.el);
       ac.input = input;
@@ -1616,6 +1726,7 @@ html .site-header { background: var(--tmh-bg); }
     return out;
   }
   function showRead(res) {
+    page = 0;
     var pair = pairReads(res.lines, res.lines2);
     lines = withSkipped(res.lines.map(function (l, i) { return scannedToLine(l, pair[i]); }), res);
     var d = parseSlipDate(res.date); if (d) $('slip-date').value = d;
@@ -1736,11 +1847,12 @@ html .site-header { background: var(--tmh-bg); }
     $('wa-drafts').hidden = !drafts.length || $('view-verify').hidden;
     $('wa-count').textContent = drafts.length || '';
     $('wa-list').innerHTML = drafts.map(function (d) {
-      return '<div class="wa-item' + (d.id === draftId ? ' is-open' : '') + '"><div class="wa-info"><b>' + (d.return_no ? esc(d.return_no) + ' · ' : '') +
-        (d.status === 'ready' ? esc(d.line_count) + ' lines' : 'Not read, fill in the lines') + '</b><span>' + esc(fmtDateTime(d.created_at)) + (d.sender ? ' · ' + esc(d.sender) : '') + '</span></div>' +
+      return '<div class="wa-item' + (d.id === draftId ? ' is-open' : '') + '" data-id="' + d.id + '" title="' + esc(fmtDateTime(d.created_at) + (d.sender ? ' · ' + d.sender : '')) + '"><div class="wa-info"><b>' + (d.return_no ? esc(d.return_no) + ' · ' : '') +
+        (d.status === 'ready' ? esc(d.line_count) + ' lines' : 'Not read') + '</b><span>' + esc(fmtDateTime(d.created_at)) + (d.sender ? '<i class="wa-who"> · ' + esc(d.sender) + '</i>' : '') + '</span></div>' +
         (d.id === draftId ? '<span class="state-pill st-ok">Open</span>' : '<button class="btn btn-sm btn-primary" data-draft="' + d.id + '">Open</button>') +
         (canSubmit ? '<button class="btn btn-sm" data-drop="' + d.id + '">Not needed</button>' : '') + '</div>';
     }).join('');
+    var op = $('wa-list').querySelector('.is-open'); if (op && wide.matches) $('wa-list').scrollLeft = op.offsetLeft - $('wa-list').offsetLeft - 60;
   }
   async function loadDrafts() {
     try {
@@ -1768,6 +1880,8 @@ html .site-header { background: var(--tmh-bg); }
   $('wa-list').addEventListener('click', async function (e) {
     var open = e.target.closest('[data-draft]'), drop = e.target.closest('[data-drop]');
     if (open) return openDraft(+open.dataset.draft);
+    var item = e.target.closest('.wa-item');   // PC: the whole small card opens the draft
+    if (!drop && item && wide.matches && +item.dataset.id !== draftId) return openDraft(+item.dataset.id);
     if (!drop || !confirm('Remove this draft? Nothing is sent to Unicommerce.')) return;
     var id = +drop.dataset.drop; drop.disabled = true;
     try {
