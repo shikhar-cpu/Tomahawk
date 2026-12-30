@@ -396,6 +396,8 @@ body.cc-fit .pager { padding: 6px 0 4px; margin-top: 0; }
 .grp-line { white-space: normal; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 3px; }
 .grp-line .grp-chip { margin-top: 0; white-space: nowrap; }
 .grp-line .rep-chip { margin-left: 0; }
+.req-card[data-k="waiting"] { flex-shrink: 0; min-width: 92px; max-width: 112px; }   /* "Pending from customer" is never cut: two lines */
+.req-card[data-k="waiting"] span { white-space: normal; line-height: 1.15; }
 .grp-line .badge, .case-row td .grp-of { white-space: normal; overflow-wrap: anywhere; }
 .grp-chip.has-open { border-color: var(--warn); color: var(--warn); }
 .grp-sub td { background: var(--surface2); font-size: 12.5px; padding-left: 28px !important; cursor: pointer; }
@@ -6547,7 +6549,7 @@ window.TMSku = (function () {
     if (self && done[2] && !rv.received_at) notes[2] = courierName(rv) + (rv.waybill ? ' · ' + rv.waybill : '');
     var cur = done.indexOf(false), outcome = null, warn = false;
     // Current step: what's pending
-    if (cur === 0) notes[0] = r && r.status === 'waiting_customer' ? 'Waiting for customer' : 'Verify the order';
+    if (cur === 0) notes[0] = r && isPending(r) ? 'Waiting for customer' : 'Verify the order';
     if (cur === 1) {
       if (pay && oow && pay.logistics && pay.logistics.status === 'pending') notes[1] = 'Waiting for pickup payment · ' + rupees(pay.logistics.total);
       else if (pay && oow && !paid('logistics') && !payWaived(pay)) notes[1] = 'Send pickup link';
@@ -6709,7 +6711,7 @@ window.TMSku = (function () {
     // Header: ID + status · received · courier order numbers
     var rb = r ? reqBadge(r) || [r.status, 'b-gray'] : null;
     document.getElementById('case-title').innerHTML = esc(r ? r.claim_id : c.caseNo) + (c ? ' ' + badgeHtml(c.st) : '') +
-      (rb && (!c || fin) ? ' <span class="badge ' + rb[1] + '">' + esc(rb[0]) + '</span>' : '') + repeatChip(r) + againChip(r) + (r ? mcfChip(r) + waitChip(r) : '');
+      (rb && (!c || fin) ? ' <span class="badge ' + rb[1] + '">' + esc(rb[0]) + '</span>' : '') + repeatChip(r) + againChip(r) + uploadChip(r) + (r ? mcfChip(r) + waitChip(r) : '');
     document.getElementById('case-sub').innerHTML = [
       r ? 'Received ' + esc(fmtWhen(r.created_at)) + ageText(r.created_at) : '',
       r && r.repeat_of ? 'earlier ' + esc(r.repeat_of) : '',
@@ -7161,6 +7163,12 @@ window.TMSku = (function () {
       // Free part: under warranty and delivery issues, also instead of re-booking a cancelled pickup
       if ((open || (dead && !fin)) && !nv && !oow && !mcfOpenList(r).length) q += '<button type="button" class="case-act' + (mcfT ? ' soft-lock' : '') + '" id="req-foc"' +
         (mcfT || (r.case_id ? ' title="Send the part instead of re-booking the cancelled pickup ' + esc(r.case_id) + '"' : '')) + '>Send FOC part</button>';
+      // Ask for video (30-Dec-2026): same link and same conditions as "Ask again" under Photos & video
+      if (['closed', 'not_covered'].indexOf(r.status) === -1 && !r.case_id) q += '<button type="button" class="case-act" id="req-video">&#127909; Ask for video</button>';
+      // Waiting on customer / back again: status only, nothing is sent
+      if (!r.case_id && !fin && !(isPending(r) && WAIT_STATUSES.indexOf(r.status) === -1)) q += isPending(r)
+        ? '<button type="button" class="case-act" id="req-back" title="Moves it back to New requests. Nothing is sent.">Back to review</button>'
+        : '<button type="button" class="case-act" id="req-wait" title="Moves it to Pending from customer. Nothing is sent.">Waiting on customer</button>';
       // Out of warranty: "Customer self-shipped" sits in Payments beside "Get quote & send link"
       if (open && !nv && !oow && !drn && !mcfEv(r)) q += '<button type="button" class="case-act" id="req-self">Customer self-shipped</button>';
       // Approve with choices (30-Dec-2026): one approval mail with the customer's options (spare part / courier / pickup)
@@ -7198,6 +7206,8 @@ window.TMSku = (function () {
     on('req-drn-refund', function (b) { if (another()) startPickup(r, b, 'refund'); });
     on('req-self', function () { if (another() && noteGate()) selfShipPanel(r); });
     on('req-more', function () { markPanel(r); });
+    on('req-wait', function (b) { sendReq(r, 'hold_customer', '', b); });
+    on('req-back', function (b) { sendReq(r, 'back_review', '', b); });
     on('req-dnp', function (b) { didNotPickUp(r, b); });
     on('req-fix-part', function () { if (noteGate()) fixChoicePanel(r, 'part'); });
     on('req-fix-back', function () { if (noteGate()) fixChoicePanel(r, 'return'); });
@@ -7526,7 +7536,35 @@ window.TMSku = (function () {
     tip_sent: ['Tip sent', 'b-blue'], quote_sent: ['Quote sent', 'b-blue'],
     approved: ['Pickup booked', 'b-green'], closed: ['Closed', 'b-gray'], not_covered: ['Not covered', 'b-gray']
   };
+  // Pending from customer (30-Dec-2026): waiting status or unpaid link, and nothing from the customer since the ask
+  var WAIT_STATUSES = ['waiting_customer', 'tip_sent', 'quote_sent'];
+  function custBack(r) {
+    var ev = r.events || [];
+    for (var i = ev.length - 1; i >= 0; i--) {
+      if (/^(hold_customer|ask_info|tip|quote|media_request|invoice_request|address_request|payment_link)$/.test(ev[i].kind)) return false;
+      if (/^(media_uploaded|invoice_uploaded|address_received|customer_again|consent)$/.test(ev[i].kind)) return true;
+    }
+    return false;
+  }
+  function isPending(r) { return (WAIT_STATUSES.indexOf(r.status) !== -1 && !custBack(r)) || isAwaitingPay(r); }
+  // The customer uploaded and no one has acted since (note, answered call, or any staff event) → badge + top of list
+  function newUpload(r) {
+    if (!r || r.case_id || ['closed', 'not_covered'].indexOf(r.status) !== -1) return null;
+    var ev = r.events || [], i = ev.length - 1;
+    while (i >= 0 && ev[i].kind !== 'media_uploaded') i--;
+    if (i < 0) return null;
+    var at = Date.parse(ev[i].at), n = r.last_note;
+    if (ev.slice(i + 1).some(function (e) { return e.by !== 'customer' && e.by !== 'system'; })) return null;
+    if (n && n.by !== 'customer' && n.by !== 'system' && Date.parse(n.at) >= at) return null;
+    if (r.called_at && Date.parse(r.called_at) >= at) return null;
+    return ev[i];
+  }
+  function uploadChip(r) {
+    var e = newUpload(r);
+    return e ? ' <span class="badge b-red rep-chip new-up" title="' + esc(e.note || '') + '">New ' + (/video/i.test(e.note || '') ? 'video' : 'photos') + ': check</span>' : '';
+  }
   function reqBadge(r) { if (mcfEv(r) && !cameBack(r) && !r.case_id && ['closed', 'not_covered'].indexOf(r.status) === -1) return ['Part on the way', 'b-blue'];
+    if (WAIT_STATUSES.indexOf(r.status) !== -1 && custBack(r)) return REQ_STATUS['new'];
     return r.status === 'approved' && pickupCancelled(r) ? ['Pickup cancelled', 'b-red'] : REQ_STATUS[isAwaitingPay(r) ? 'waiting_customer' : r.status || 'new']; }
   // Tab order: All → Delivery issues (DRN-) → NV → Service (SRN-) → Warranty (WRN-) → Waiting → Closed.
   // Once a pickup is booked the request moves to the cases list (case ID = request ID).
@@ -7546,8 +7584,8 @@ window.TMSku = (function () {
   function isFreeReq(r) { return !!r && (r.warranty_status === 'Under warranty' || r.warranty_status === 'Delivery issue'); }
   // Payment link sent, not paid yet (26-Dec-2026) → "Waiting for customer". Once paid (or the link
   // is voided) r.pay changes and the request is back in its own tab. Same rule in perfCases (worker.js).
-  function isAwaitingPay(r) { return (r.status || 'new') === 'new' && !isNV(r) && r.pay === 'pending'; }
-  function isToReview(r) { return (r.status || 'new') === 'new' && !isNV(r) && !isAwaitingPay(r); }
+  function isAwaitingPay(r) { return (r.status || 'new') === 'new' && !isNV(r) && r.pay === 'pending' && !custBack(r); }
+  function isToReview(r) { return ((r.status || 'new') === 'new' || (WAIT_STATUSES.indexOf(r.status) !== -1 && custBack(r))) && !isNV(r) && !isAwaitingPay(r); }
   // Pickup booked (or booked and since closed) → it lives on as a normal case
   // under the same request ID, so it leaves New requests (29-Oct-2026).
   // Courier cancelled the pickup → not booked any more, it steps back here to be re-booked (22-Dec-2026).
@@ -7561,13 +7599,13 @@ window.TMSku = (function () {
     // Card order (17-Nov-2026): Delivery issues (DRN) first, then NV, Service, Warranty
     { key: 'delivery', label: 'Delivery issues', test: function (r) { return isToReview(r) && isDRN(r); } },
     // NV- = order not found when submitted → verified in its own tab first, then it becomes WRN-/SRN- and moves to its review tab
-    { key: 'verify', label: 'Verify order (NV)', test: function (r) { return isNV(r) && ['closed', 'not_covered'].indexOf(r.status) === -1; } },
+    { key: 'verify', label: 'Verify order (NV)', test: function (r) { return isNV(r) && ['closed', 'not_covered'].indexOf(r.status) === -1 && !isPending(r); } },
     { key: 'service', label: 'Service requests', test: function (r) { return isToReview(r) && isSRN(r) && !isTech(r); } },
     { key: 'warranty', label: 'Warranty requests', test: function (r) { return isToReview(r) && !isSRN(r) && !isDRN(r) && !isTech(r); } },
     // Moved by hand (30-Dec-2026): how-to questions (e.g. tightening a chain) need a video, not a warranty claim
-    { key: 'tech', label: 'Technical questions', test: function (r) { return isTech(r) && ['closed', 'not_covered'].indexOf(r.status) === -1; } },
+    { key: 'tech', label: 'Technical questions', test: function (r) { return isTech(r) && ['closed', 'not_covered'].indexOf(r.status) === -1 && !isPending(r); } },
     { key: 'rebook', label: 'Pickup cancelled', test: function (r) { return r.status === 'approved' && pickupCancelled(r); } },
-    { key: 'waiting', label: 'Waiting for customer', test: function (r) { return ['waiting_customer', 'tip_sent', 'quote_sent'].indexOf(r.status) !== -1 || isAwaitingPay(r); } },
+    { key: 'waiting', label: 'Pending from customer', test: isPending },
     { key: 'done', label: 'Closed', test: function (r) { return !isBooked(r) && (r.status === 'closed' || r.status === 'not_covered'); } }
     // Free parts the self-help robot booked are normal cases (27-Dec-2026): Going out / Open cases, with the "Auto free part" tag
   ];
@@ -7601,7 +7639,8 @@ window.TMSku = (function () {
     media_request: 'Asked for photos / video again', media_uploaded: 'Customer uploaded photos / video', whatsapp: 'WhatsApp', closed: 'Closed', call_try: 'Call not connected', customer_again: 'Customer submitted again', merged: 'Merged from another request', feedback: 'Customer feedback',
     handed_over: 'Customer collected', converted: 'Converted to warranty request',
     address_request: 'Asked for a new address', address_received: 'Customer sent a new address',
-    pickup_cancelled: 'Pickup cancelled by courier', rebooked: 'Pickup re-booked' };
+    pickup_cancelled: 'Pickup cancelled by courier', rebooked: 'Pickup re-booked',
+    hold_customer: 'Put on waiting for customer', back_review: 'Back to review' };
   function canActReq() { return window.TM_ROLE === 'admin' || window.TM_ROLE === 'manager'; }
   function isNV(r) { return /^(TEST-)?NV-/.test(r.claim_id || ''); }
   // Waiting for customer → WHAT we're waiting on (23-Nov-2026): the latest "ask" in the
@@ -7614,7 +7653,7 @@ window.TMSku = (function () {
       var pl = (r.events || []).filter(function (e) { return e.kind === 'payment_link'; }).pop() || {};
       return { label: 'Payment', note: String(pl.note || ''), at: pl.at || '' };
     }
-    if (['waiting_customer', 'tip_sent', 'quote_sent'].indexOf(r.status) === -1) return null;
+    if (WAIT_STATUSES.indexOf(r.status) === -1 || custBack(r)) return null;
     var ev = r.events || [];
     for (var i = ev.length - 1; i >= 0; i--) {
       var k = ev[i].kind;
@@ -7662,11 +7701,12 @@ window.TMSku = (function () {
     if ((r.status || 'new') === 'new' && !isAwaitingPay(r)) cls = h >= 48 ? 'tat-red' : h >= 24 ? 'tat-amber' : 'tat-grey';
     return '<div class="tat-b ' + cls + '" title="Received ' + esc(fmtWhen(r.created_at)) + '"><b>' + d + 'd</b><span>' + (d === 0 ? 'Today' : 'Old') + '</span></div>';
   }
-  // "New requests" tile = every open request in the tab (27-Nov-2026):
-  // Delivery + Verify (NV) + Service + Warranty + Pickup cancelled + Waiting for customer. Closed excluded.
+  // "New requests" tile = every open request that needs the team (30-Dec-2026):
+  // Delivery + Verify (NV) + Service + Warranty + Technical + Pickup cancelled.
+  // Closed and "Pending from customer" (its own card in the list) are not counted.
   // Union, so a request matching two tabs is counted once.
   function reqToReview() {
-    var open = ['delivery', 'verify', 'service', 'warranty', 'tech', 'rebook', 'waiting'].map(reqTest);
+    var open = ['delivery', 'verify', 'service', 'warranty', 'tech', 'rebook'].map(reqTest);
     return requests.filter(function (r) { return open.some(function (t) { return t(r); }); });
   }
 
@@ -7931,7 +7971,7 @@ window.TMSku = (function () {
     // Sort (30-Dec-2026): newest / oldest first by received date, or longest waiting (open first, then oldest)
     var ts = function (r) { return String(r.created_at || ''); }, fin2 = function (r) { return ['closed', 'not_covered'].indexOf(r.status) !== -1 ? 1 : 0; };
     rows = rows.map(function (r, i) { return [r, i]; }).sort(function (a, b) {
-      return hp(a[0]) - hp(b[0]) || (reqSort === 'old' ? ts(a[0]).localeCompare(ts(b[0])) : reqSort === 'tat' ? fin2(a[0]) - fin2(b[0]) || ts(a[0]).localeCompare(ts(b[0])) : ts(b[0]).localeCompare(ts(a[0]))) || a[1] - b[1];
+      return (newUpload(a[0]) ? 0 : 1) - (newUpload(b[0]) ? 0 : 1) || hp(a[0]) - hp(b[0]) || (reqSort === 'old' ? ts(a[0]).localeCompare(ts(b[0])) : reqSort === 'tat' ? fin2(a[0]) - fin2(b[0]) || ts(a[0]).localeCompare(ts(b[0])) : ts(b[0]).localeCompare(ts(a[0]))) || a[1] - b[1];
     }).map(function (x) { return x[0]; });
     // Same customer (30-Dec-2026): closed older requests fold under the customer's newer row on screen.
     // Open ones are never hidden: they keep their own row with "grouped with <newest>".
@@ -7966,11 +8006,11 @@ window.TMSku = (function () {
         return '<tr class="grp-sub" data-grp="' + esc(r.claim_id) + '" data-id="' + esc(o.claim_id) + '" hidden><td colspan="9">&#8627; <b class="mono">' + esc(o.claim_id) + '</b> · ' + esc(fmtDay(o.created_at)) +
           ' · ' + esc(grpStatus(o)) + ' · ' + esc(shortTitle(o.confirmed_product || o.product || '')) + ' <span class="grp-of">grouped with ' + esc(r.claim_id) + '</span></td></tr>';
       }).join('');
-      return '<tr class="case-row' + (isFreshReq(r) ? ' attn' : '') + '" data-id="' + esc(r.claim_id) + '">' +
+      return '<tr class="case-row' + (isFreshReq(r) || newUpload(r) ? ' attn' : '') + '" data-id="' + esc(r.claim_id) + '">' +
         '<td class="mono">' + esc(r.claim_id) + repeatChip(r) + againChip(r) + issueChip(r) + (isMarketDRN(r) ? ' <span class="badge b-blue">' + esc(r.platform) + '</span>' : '') +
           '<div class="sub">' + esc(fmtWhen(r.created_at)) + (r.prev_claim_id ? ' · was ' + esc(r.prev_claim_id) : '') + '</div>' +
           (newer ? '<div class="grp-of">&#8627; grouped with ' + esc(newer.claim_id) + '</div>' : '') +
-          (older.length || back || mcfChip(r) || waitChip(r) ? '<div class="grp-line">' + mcfChip(r) + waitChip(r) +
+          (older.length || back || mcfChip(r) || waitChip(r) || newUpload(r) ? '<div class="grp-line">' + uploadChip(r) + mcfChip(r) + waitChip(r) +
             (olderAll && !newer ? (older.length ? '<button type="button" class="grp-chip' + (openOld ? ' has-open' : '') + '" data-grp-toggle="' + esc(r.claim_id) + '" title="Earlier requests from this customer \u2014 click to show the closed ones">' : '<span class="grp-chip">') +
               '&#8627; ' + olderAll + ' earlier' + (below ? ' \u00b7 ' + below + ' open below' : '') + (older.length ? '</button>' : '</span>') : '') +
             (back ? '<span class="badge b-amber rep-chip" title="' + esc(back.claim_id + ' was closed before this came in') + '">Back after close</span>' : '') + '</div>' : '') +
@@ -8431,42 +8471,55 @@ window.TMSku = (function () {
   // ── Ask for photos / video again (04-Nov-2026) ──
   // Sends WhatsApp "media_reupload" with a single-use upload link (7 days);
   // the request waits for the customer and comes back to review when they upload.
+  var VIDEO_ASK_REASON = 'Clear video needed, as discussed on call';
+  var VIDEO_ASK_MSG = 'Hi sir, as discussed on call we need a clear video. Please upload it here: ';
   function wireMediaAsk(r) {
-    var btn = document.getElementById('req-media'), box = document.getElementById('req-media-box');
-    if (!btn || !box) return;
-    btn.addEventListener('click', function () {
-      if (!box.hidden) { box.hidden = true; return; }   // second click closes it
-      box.hidden = false;
-      box.innerHTML = '<label class="cm-k" for="rm-msg">What was wrong with the upload? (kept in History)</label>' +
-        '<div class="rm-row"><textarea class="sb-input" id="rm-msg" rows="1" placeholder="e.g. Photo is blurry, the problem is not visible"></textarea>' +
+    var box = document.getElementById('req-media-box');
+    if (!box) return;
+    var open = function (video) {
+      var mode = video ? 'video' : 'again';
+      if (!box.hidden && box.dataset.mode === mode) { box.hidden = true; return; }   // second click closes it
+      box.hidden = false; box.dataset.mode = mode;
+      box.innerHTML = '<label class="cm-k" for="rm-msg">' + (video ? 'Ask for a clear video: reason (kept in History)' : 'What was wrong with the upload? (kept in History)') + '</label>' +
+        (video ? '<div class="pay-hint">The customer gets a WhatsApp with a 7-day upload link. No email is sent.</div>' : '') +
+        '<div class="rm-row"><textarea class="sb-input" id="rm-msg" rows="' + (video ? 2 : 1) + '" placeholder="e.g. Photo is blurry, the problem is not visible">' + (video ? VIDEO_ASK_REASON : '') + '</textarea>' +
         '<button class="case-act primary" id="rm-send">Send upload link</button>' +
         '<button class="case-act" id="rm-cancel">Cancel</button></div>';
-      box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      document.getElementById('rm-msg').focus({ preventScroll: true });
+      box.scrollIntoView({ behavior: 'smooth', block: video ? 'center' : 'nearest' });
+      if (!video) document.getElementById('rm-msg').focus({ preventScroll: true });   // prefilled: no phone keyboard over Send
       document.getElementById('rm-cancel').addEventListener('click', function () { box.hidden = true; });
       document.getElementById('rm-send').addEventListener('click', async function () {
         var send = this, msg = document.getElementById('rm-msg').value.trim();
-        if (!msg) { alert('Write what was wrong with the photos / video.'); return; }
+        if (!msg) { alert(video ? 'Write the reason for asking.' : 'Write what was wrong with the photos / video.'); return; }
         send.disabled = true; send.textContent = 'Sending…';
         try {
-          var x = await post('ccMediaRequest', { claim_id: r.claim_id, message: msg });
-          if (!x || !x.ok) throw new Error((x && x.error) || 'failed');
+          var x = await post('ccMediaRequest', { claim_id: r.claim_id, message: msg, ask: video ? 'video' : undefined }).catch(function () { return null; });   // empty / broken reply
+          if (!x || !x.ok || !x.link) throw new Error((x && x.error) || 'no proper reply from the server, please try again');
           box.innerHTML = '<div class="pay-hint" style="margin-bottom:6px">' +
             (x.whatsapp ? '<div><span style="color:var(--green)">&#10003; WhatsApp sent</span></div>'
-              : '<div><span style="color:var(--accent)">&#9888; WhatsApp not sent</span> <span class="muted">(' + esc(x.whatsapp_note || '') + ')</span> — copy the link below and send it.</div>') +
+              : '<div><span style="color:var(--accent)">&#9888; WhatsApp not sent</span> <span class="muted">(' + esc(x.whatsapp_note || '') + ')</span> — copy the ' + (video ? 'message' : 'link') + ' below and send it.</div>') +
             '<div style="margin-top:4px">Request is now <b>Waiting for customer</b>; it comes back to review when they upload.</div></div>' +
-            '<div style="display:flex;gap:8px"><input class="sb-input" id="rm-link" readonly value="' + esc(x.link) + '" style="flex:1">' +
-            '<button class="case-act primary" id="rm-copy">Copy link</button></div>';
-          document.getElementById('rm-copy').addEventListener('click', function () {
-            var b = this, inp = document.getElementById('rm-link');
-            var done = function () { b.textContent = '✓ Copied'; setTimeout(function () { b.textContent = 'Copy link'; }, 1500); };
-            if (navigator.clipboard) navigator.clipboard.writeText(inp.value).then(done, function () { inp.select(); });
-            else { inp.select(); document.execCommand('copy'); done(); }
-          });
+            '<div class="rm-row"><input class="sb-input" id="rm-link" readonly value="' + esc(x.link) + '" style="flex:1 1 200px;min-width:0">' +
+            (video ? '<button class="case-act primary" id="rm-copy-msg">Copy message</button>' : '') +
+            '<button class="case-act' + (video ? '' : ' primary') + '" id="rm-copy">Copy link</button></div>';
+          var wireCopy = function (id, text) {
+            var b = document.getElementById(id); if (!b) return;
+            var label = b.textContent;
+            b.addEventListener('click', function () {
+              var done = function () { b.textContent = '✓ Copied'; setTimeout(function () { b.textContent = label; }, 1500); };
+              var manual = function () { window.prompt('Copy this:', text); };
+              if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual); else manual();
+            });
+          };
+          wireCopy('rm-copy', x.link);
+          wireCopy('rm-copy-msg', VIDEO_ASK_MSG + x.link);
           loadRequests().then(function () { renderTiles(); renderRequests(); });
         } catch (e) { alert("Couldn't send: " + e.message); send.disabled = false; send.textContent = 'Send upload link'; }
       });
-    });
+    };
+    var again = document.getElementById('req-media'), video = document.getElementById('req-video');
+    if (again) again.addEventListener('click', function () { open(false); });
+    if (video) video.addEventListener('click', function () { open(true); });
   }
 
   // ── Ask for invoice again (29-Oct-2026) ──

@@ -11989,7 +11989,10 @@ const SR_KINDS = {
   approve:     { status: 'approved',          subject: 'Pickup booked' },
   resolve:     { status: 'closed',            subject: 'Your request is resolved' },
   reopen:      { status: 'new',               subject: null },
-  note:        { status: null,                subject: null }   // internal note only
+  note:        { status: null,                subject: null },  // internal note only
+  // "Pending from customer" (30-Dec-2026): status only, nothing is sent
+  hold_customer: { status: 'waiting_customer', subject: null },
+  back_review:   { status: 'new',              subject: null }
 };
 
 // Speed-up (23-Nov-2026): this used to run CREATE TABLE + ~38 ALTER TABLE calls
@@ -12557,6 +12560,10 @@ async function srAction(env, user, b) {
   const held = srMarkWaitNow(row);
   if (held && held.on === 'hold' && kind !== 'note' && !(user && (user.role === 'admin' || String(user.username || '').toLowerCase() === 'shikhar')))
     return { ok: false, error: 'On hold by Shikhar — only notes until he releases it' };
+  if ((kind === 'hold_customer' || kind === 'back_review') && (SR_FINAL.includes(row.status) || row.case_id))
+    return { ok: false, error: row.case_id ? 'A pickup / parcel is already booked for this request' : 'This request is closed' };
+  if (kind === 'back_review' && !['waiting_customer', 'tip_sent', 'quote_sent'].includes(row.status))
+    return { ok: false, error: 'This request is not waiting on the customer' };
   // Part already sent outside the portal (Amazon MCF / warehouse): a booking needs an explicit "send another"
   if ((kind === 'resolve' || kind === 'not_covered') && row.foc_state === 'sent_mcf' && !row.case_id && !canApproveRefund(user))
     return { ok: false, error: 'Free part already sent. Only Shikhar can close.' };
@@ -14610,13 +14617,51 @@ async function srMediaRequest(env, user, b) {
   await env.DB.prepare("UPDATE warranty_claims SET med_token_hash = ?, med_token_expires = datetime('now', '+7 days'), med_request_note = ?, med_prev_status = ? WHERE claim_id = ?")
     .bind(await sha256Hex(token), note, prev, row.claim_id).run();
   const by = (user && user.username) || 'unknown';
-  let wa = { sent: false };
-  try { wa = await srSendWhatsAppFollowup(env, row, 'media_reupload', { 'Upload Token': token }, (await sha256Hex(token)).slice(0, 12), by); }
-  catch (e) { wa = { sent: false, error: e.message }; }
+  // "Ask for video": official number first (null = not possible yet → the Desk template as before, never both)
+  let wa = b.ask === 'video' ? await srVideoAskWa(env, row, token, by) : null;
+  if (!wa) {
+    try { wa = await srSendWhatsAppFollowup(env, row, 'media_reupload', { 'Upload Token': token }, (await sha256Hex(token)).slice(0, 12), by); }
+    catch (e) { wa = { sent: false, error: e.message }; }
+  }
   await srAddEvent(env.DB, row.claim_id, { by, kind: 'media_request',
-    note: note + ' · link sent by ' + (wa.sent ? 'WhatsApp' : 'nothing yet — copy the link (' + (wa.skipped || wa.error || 'not sent') + ')') },
+    note: note + ' · link sent by ' + (wa.sent ? 'WhatsApp' + (wa.official ? ' (official number)' : '') : 'nothing yet — copy the link (' + (wa.skipped || wa.error || 'not sent') + ')') },
     { status: 'waiting_customer' });
   return { ok: true, link, whatsapp: !!wa.sent, whatsapp_note: wa.sent ? '' : (wa.skipped || wa.error || '') };
+}
+
+// "Ask for video" from the official number +91 93211 25554 (30-Dec-2026). Template care_wr_video_needed (en):
+// {{1}} name, {{2}} request number, {{3}} product; URL button {{1}} = upload token.
+// null = not sent for certain (no token / gated / Meta refused, e.g. template not APPROVED yet) → caller uses the
+// Desk template. Any unclear answer is NOT null, so the customer can never get both.
+const SR_VIDEO_PHONE_ID = '1063969510135846', SR_VIDEO_TEMPLATE = 'care_wr_video_needed';
+async function srVideoAskWa(env, row, token, by) {
+  const key = env.META_CARE_WA_TOKEN || env.META_WA_TOKEN;
+  const phone = String(row.phone || '').replace(/\D/g, '').slice(-10);
+  const mode = String(env.SR_WA_MODE || 'test').toLowerCase();
+  if (!key || !/^[6-9]\d{9}$/.test(phone) || mode === 'off' || srWaTestOnly(mode, row.claim_id, phone)) return null;
+  const one = v => ({ type: 'text', text: String(v).replace(/\s+/g, ' ').trim().slice(0, 200) });
+  const first = String(row.name || '').trim().split(/\s+/)[0] || 'there';
+  const product = row.confirmed_sku || row.confirmed_product || row.product || 'your Tomahawk product';
+  const unclear = { sent: false, skipped: 'no clear answer from the official number, it may have gone: check before sending again' };
+  let res, data;
+  try {
+    res = await fetch(META_GRAPH_URL + '/' + SR_VIDEO_PHONE_ID + '/messages', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
+      body: JSON.stringify({ messaging_product: 'whatsapp', to: '91' + phone, type: 'template',
+        template: { name: SR_VIDEO_TEMPLATE, language: { code: 'en' }, components: [
+          { type: 'body', parameters: [one(first), one(row.claim_id), one(product)] },
+          { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: token }] }] } }) });
+    data = await res.json().catch(() => ({}));
+  } catch (e) { return unclear; }
+  if (res.ok && data.messages && data.messages[0] && data.messages[0].id) {
+    await srLogSent(env, row.claim_id, { by, channel: 'whatsapp', to: phone, subject: 'Video request (official number)', text: 'Template ' + SR_VIDEO_TEMPLATE + ' with the upload button' });
+    return { sent: true, official: true };
+  }
+  if (res.status >= 400 && res.status < 500 && data.error) {
+    await srWaLog(env, row.claim_id, false, SR_VIDEO_TEMPLATE + ' refused', 'HTTP ' + res.status + ' code ' + data.error.code);
+    return null;
+  }
+  return unclear;
 }
 
 // ── New pickup address from the customer (30-Dec-2026) ──
