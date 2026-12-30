@@ -5975,7 +5975,7 @@ const portalWorker = {
           if (d.status !== 'ready' && d.status !== 'unread') return json({ ok: false, error: d.status === 'submitted' ? 'This slip is already submitted' : 'This draft was removed' }, 409);
           const read = JSON.parse(d.read_json || '{}');
           return json({ ok: true, id: d.id, return_no: d.return_no, status: d.status, sender: d.sender, sent_at: d.sent_at, caption: d.caption,
-            date: read.date || '', lines: read.lines || [], lines2: read.lines2 || null, data_url: 'data:image/jpeg;base64,' + (d.data_b64 || '') });
+            date: read.date || '', lines: read.lines || [], skipped: read.skipped || [], lines2: read.lines2 || null, data_url: 'data:image/jpeg;base64,' + (d.data_b64 || '') });
         }
 
         // ── RETURNS VERIFIER — bundle SKU codes to exclude ─────────────
@@ -21091,9 +21091,12 @@ const RSLIP_PAGE = 'https://team.tomahawk.tools/Tomahawk/Returns-Verifier/?draft
 const RSLIP_PROMPT =
   'This is a photo from a warehouse. Usually it is a handwritten TOMAHAWK "Returns Slip": a printed table with columns #, SKU and QTY ' +
   '(rows numbered 1 to 25) and a Date near the top right. If it is any other kind of picture (parcel, product, screen, bill), reply {"is_slip":false,"date":"","lines":[]}.\n' +
-  'Transcribe EVERY filled row exactly as written, top to bottom, including hard-to-read ones. Keep words such as "And TPER-A Combo". ' +
-  'A ditto mark means the same words as the row above: write those words out. Skip crossed-out rows. Copy the QTY exactly as written (e.g. "2" or "8+1").\n' +
-  'Reply with JSON only: {"is_slip":true,"date":"date as written or empty","lines":[{"row":1,"sku":"MGK-3000","qty":"6"}]}';
+  'Transcribe the table row by row, from printed row 1 down to the last filled row, exactly as written, including hard-to-read ones. ' +
+  '"row" is the small number PRINTED at the left of that row. Keep words such as "And TPER-A Combo". ' +
+  'A ditto mark means the same words as the row above: write those words out. Do not leave out any printed row number: ' +
+  'for an empty row write {"row":N,"skip":"blank"}, for a row whose writing is crossed out completely write {"row":N,"skip":"crossed out"}. ' +
+  'Copy the QTY exactly as written (e.g. "2" or "8+1").\n' +
+  'Reply with JSON only: {"is_slip":true,"date":"date as written or empty","lines":[{"row":1,"sku":"MGK-3000","qty":"6"},{"row":2,"skip":"blank"},{"row":3,"sku":"T-80","qty":"1"}]}';
 
 async function ensureReturnsDraftsTable(DB) {
   await DB.prepare(`CREATE TABLE IF NOT EXISTS returns_slip_drafts (
@@ -21101,7 +21104,7 @@ async function ensureReturnsDraftsTable(DB) {
     message_id TEXT NOT NULL UNIQUE,          -- WhatsApp message: one photo can never make two drafts
     sender     TEXT, sent_at TEXT, caption TEXT,
     status     TEXT NOT NULL DEFAULT 'unread', -- unread | ready | not_slip | submitted | dismissed
-    read_json  TEXT,                          -- { date, lines, lines2 } as read, before SKU matching
+    read_json  TEXT,                          -- { date, lines, skipped, lines2 } as read, before SKU matching
     line_count INTEGER DEFAULT 0,
     data_b64   TEXT,                          -- the photo (JPEG); empty for not_slip
     tries      INTEGER DEFAULT 0, busy_until TEXT,
@@ -21149,11 +21152,17 @@ async function rslipAsk(env, model, b64, waitMs) {
     r = JSON.parse(r.slice(a, b + 1));
   }
   if (!r || !Array.isArray(r.lines)) throw new Error('no readable JSON');
-  return { is_slip: r.is_slip !== false, date: String(r.date || '').slice(0, 40),
-    lines: r.lines.slice(0, 60).map(l => ({ sku: String((l && l.sku) || '').trim().slice(0, 80), qty: String(l && l.qty != null ? l.qty : '').trim().slice(0, 20) })).filter(l => l.sku || l.qty) };
+  const all = r.lines.slice(0, 60).map(l => ({ row: parseInt(l && l.row, 10) || 0, skip: String((l && l.skip) || '').trim().slice(0, 20),
+    sku: String((l && l.sku) || '').trim().slice(0, 80), qty: String(l && l.qty != null ? l.qty : '').trim().slice(0, 20) }));
+  // Printed row numbers are used only when they go up line by line; else the page counts 1, 2, 3 …
+  const rowsOk = all.every((l, i) => l.row > (i ? all[i - 1].row : 0) && l.row <= 60);
+  const lines = all.filter(l => !l.skip && (l.sku || l.qty)).map(l => ({ row: rowsOk ? l.row : 0, sku: l.sku, qty: l.qty }));
+  const end = lines.length ? lines[lines.length - 1].row : 0;   // empty rows at the bottom of the slip are not "skipped"
+  return { is_slip: r.is_slip !== false, date: String(r.date || '').slice(0, 40), lines,
+    skipped: all.filter(l => (l.skip || !(l.sku || l.qty)) && rowsOk && l.row < end).map(l => ({ row: l.row, why: /cross/i.test(l.skip) ? 'crossed out' : 'blank' })) };
 }
 
-// -> { is_slip, date, lines, lines2 }. lines2 = the second reader, null when it did not answer.
+// -> { is_slip, date, lines, skipped, lines2 }. skipped = blank / crossed-out rows between the lines. lines2 = the second reader, null when it did not answer.
 async function rslipRead(env, b64) {
   let first;
   try { first = await rslipAsk(env, RSLIP_MODELS[0], b64, RSLIP_WAIT.first); }
@@ -21166,7 +21175,7 @@ async function rslipRead(env, b64) {
     try { const s = await rslipAsk(env, RSLIP_MODELS[1], b64, RSLIP_WAIT.second); if (s.lines.length) lines2 = s.lines; }
     catch (e) { console.error('slip second reader:', e.message); }
   }
-  return { is_slip: first.is_slip, date: first.date, lines: first.lines, lines2 };
+  return { is_slip: first.is_slip, date: first.date, lines: first.lines, skipped: first.skipped, lines2 };
 }
 
 // ok:true = done, SK's job never sends this message again · 400 = bad data, no retry · 503 = try again.

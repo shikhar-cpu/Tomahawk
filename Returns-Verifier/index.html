@@ -284,6 +284,12 @@ html:not([data-theme="light"]) .input { color-scheme: dark; }
 .line-row.is-noe3:not(.is-ok) .line-sku { border-color: var(--c-orange-border); }
 .use-anyway { font: 600 12.5px var(--font-body); background: var(--c-orange-dim); border: 1px solid var(--c-orange-border); color: var(--c-orange); border-radius: 20px; padding: 3px 10px; cursor: pointer; }
 .use-anyway:hover { border-color: var(--c-orange); }
+/* Blank or crossed-out row on the slip: keeps the numbers in step with the photo */
+.line-row.is-skip { grid-template-columns: 40px minmax(0, 1fr) auto auto; align-items: center; padding-top: 4px; padding-bottom: 4px; }
+.line-row.is-skip > * { min-height: 0; }
+.line-row.is-skip .line-num, .skip-text { color: var(--text-secondary); }
+.skip-text { font-size: 13px; line-height: 1.35; }
+.skip-text b { font-weight: 700; margin-right: 6px; }
 .line-row.is-check { background: var(--c-orange-dim); box-shadow: inset 3px 0 0 var(--c-orange); }
 .line-row.is-bad { box-shadow: inset 3px 0 0 #f87171; }
 .line-state { display: flex; align-items: center; height: 38px; }
@@ -295,6 +301,7 @@ html:not([data-theme="light"]) .input { color-scheme: dark; }
 .line-read-m { display: none; }
 @media (max-width: 760px) {
   .line-head, .line-row { grid-template-columns: 28px minmax(0, 1fr) 64px 28px; gap: 8px; padding: 0 10px; }
+  .line-row.is-skip { grid-template-columns: 28px minmax(0, 1fr) auto auto; }
   .line-head .c-slip, .line-head .c-state, .line-slip, .line-state { display: none; }
   .line-read-m { display: block; font-size: 12px; color: var(--text-secondary); margin-top: 4px; }
   .line-row.is-check.is-ok .line-state { display: flex; order: 5; grid-column: 2 / -1; height: auto; padding: 0 0 8px; }
@@ -1061,7 +1068,7 @@ html .site-header { background: var(--tmh-bg); }
   // sugg = up to 3 suggested UC SKUs shown as chips under the line.
   function newLine(sku, qty, extra) {
     var l = { id: nextId++, sku: sku || '', qty: qty == null ? '' : qty, raw: '', qtyRaw: '', check: false, sugg: [] };
-    if (extra) { l.e3ok = extra.e3ok || ''; l.raw = extra.raw || ''; l.qtyRaw = extra.qtyRaw || ''; l.check = !!extra.check; l.sugg = extra.sugg || []; }
+    if (extra) { l.e3ok = extra.e3ok || ''; l.raw = extra.raw || ''; l.qtyRaw = extra.qtyRaw || ''; l.check = !!extra.check; l.sugg = extra.sugg || []; l.row = extra.row || 0; l.skip = extra.skip || ''; l.alt = extra.alt || null; }
     return l;
   }
 
@@ -1113,33 +1120,45 @@ html .site-header { background: var(--tmh-bg); }
     return out.slice(0, 3).map(function (x) { return x.sku; });
   }
 
+  // Line number = the number printed on the slip, so photo and lines can be compared
+  // side by side. Typed lines simply continue the count.
+  function lineNos() { var n = 0; return lines.map(function (l) { return (n = l.row > n ? l.row : n + 1); }); }
+
   // Returns { sku: [lineNumbers] } for SKUs that appear on 2+ lines.
   function duplicates() {
-    var seen = {};
-    lines.forEach(function (l, i) { if (ucSet[l.sku]) (seen[l.sku] = seen[l.sku] || []).push(i + 1); });
+    var seen = {}, no = lineNos();
+    lines.forEach(function (l, i) { if (ucSet[l.sku]) (seen[l.sku] = seen[l.sku] || []).push(no[i]); });
     Object.keys(seen).forEach(function (k) { if (seen[k].length < 2) delete seen[k]; });
     return seen;
   }
 
   function renderLines() {
-    var list = $('line-list');
+    var list = $('line-list'), no = lineNos();
     list.innerHTML = lines.map(function (l, i) {
+      if (l.skip) {
+        // Blank or crossed-out row on the slip: shown only to keep both sides in step, never saved or pushed.
+        var why = l.alt ? 'One reading says skipped, the other “' + l.alt.sku + '” qty ' + (l.alt.qty || '?') + '. Please look at the photo.' :
+          l.skip === 'missing' ? 'This row was not read. Please look at the photo.' : l.skip === 'crossed out' ? 'Crossed out on the slip' : 'Blank on the slip';
+        return '<div class="line-row is-skip' + (l.check ? ' is-check' : '') + '" data-id="' + l.id + '"><span class="line-num">' + no[i] + '</span>' +
+          '<div class="skip-text"><b>Skipped</b> ' + esc(why) + '</div>' +
+          (l.check ? '<button class="btn btn-sm skip-ok">Skip is right</button>' : '') + '<button class="btn btn-sm skip-add">Add line</button></div>';
+      }
       var slipCell = l.raw
         ? esc(l.raw) + (l.qtyRaw && l.qtyRaw !== String(l.qty) ? '<span class="q">qty written “' + esc(l.qtyRaw) + '”</span>' : '')
         : '<span class="none">typed</span>';
       return '<div class="line-row" data-id="' + l.id + '">' +
-        '<span class="line-num">' + (i + 1) + '</span>' +
+        '<span class="line-num">' + no[i] + '</span>' +
         '<div class="line-slip">' + slipCell + '</div>' +
         '<div class="line-sku-wrap">' +
-          '<input class="input line-sku" type="text" autocomplete="off" spellcheck="false" placeholder="Type SKU…" value="' + esc(l.sku) + '" aria-label="UC SKU line ' + (i + 1) + '">' +
+          '<input class="input line-sku" type="text" autocomplete="off" spellcheck="false" placeholder="Type SKU…" value="' + esc(l.sku) + '" aria-label="UC SKU line ' + no[i] + '">' +
           '<div class="line-note"></div>' +
           '<div class="sugg e3-sugg"></div>' +
           '<div class="line-read-m">' + (l.raw ? 'Slip reads “' + esc(l.raw) + '”' : '') + '</div>' +
           '<div class="sugg scan-sugg">' + (l.check && l.sugg.length ? l.sugg.map(function (s) { return '<button class="sugg-chip" data-sku="' + esc(s) + '">' + esc(s) + '</button>'; }).join('') : '') + '</div>' +
         '</div>' +
-        '<input class="input line-qty" type="number" min="1" step="1" inputmode="numeric" value="' + esc(l.qty) + '" aria-label="Qty line ' + (i + 1) + '">' +
+        '<input class="input line-qty" type="number" min="1" step="1" inputmode="numeric" value="' + esc(l.qty) + '" aria-label="Qty line ' + no[i] + '">' +
         '<div class="line-state"><span class="state-pill"></span></div>' +
-        '<button class="line-del" title="Remove line" aria-label="Remove line ' + (i + 1) + '">×</button>' +
+        '<button class="line-del" title="Remove line" aria-label="Remove line ' + no[i] + '">×</button>' +
       '</div>';
     }).join('');
     refreshStates();
@@ -1148,13 +1167,13 @@ html .site-header { background: var(--tmh-bg); }
   // Updates per-row colours/notes and the tally without re-rendering
   // inputs (so focus and cursor position are never lost while typing).
   function refreshStates() {
-    var dups = duplicates();
+    var dups = duplicates(), nos = lineNos();
     Array.prototype.forEach.call(document.querySelectorAll('.line-row'), function (row) {
-      var l = getLine(+row.dataset.id); if (!l) return;
+      var l = getLine(+row.dataset.id); if (!l || l.skip) return;
       var st = lineStatus(l);
       // Don't shout "not enabled" while the person is still typing that SKU.
       if (st === 'bad' && document.activeElement === row.querySelector('.line-sku')) st = 'typing';
-      var idx = lines.indexOf(l) + 1;
+      var idx = nos[lines.indexOf(l)];
       var note = '';
       row.classList.toggle('is-ok', st === 'ok');
       row.classList.toggle('is-bad', st === 'bad');
@@ -1191,7 +1210,7 @@ html .site-header { background: var(--tmh-bg); }
     $('t-lines').textContent = filled.length;
     $('t-qty').textContent = qty;
     $('t-bad').textContent = bad;
-    var chk = filled.filter(function (l) { return l.check; }).length;
+    var chk = lines.filter(function (l) { return l.check; }).length;
     $('t-check').textContent = chk;
     $('t-check-wrap').classList.toggle('is-check', chk > 0);
     $('t-bad-wrap').classList.toggle('is-warn', bad > 0);
@@ -1287,7 +1306,8 @@ html .site-header { background: var(--tmh-bg); }
       if (lineStatus(l) === 'ok') { clearCheck(l, t); refreshStates(); saveDraft(); }
       var i = lines.indexOf(l);
       // Enter on the last line adds a new one; otherwise go to the next line.
-      if (i === lines.length - 1) addLineAfter(l); else focusSku(lines[i + 1].id);
+      var next = lines.slice(i + 1).filter(function (x) { return !x.skip; })[0];
+      if (!next) addLineAfter(lines[lines.length - 1]); else focusSku(next.id);
     }
   });
 
@@ -1302,6 +1322,17 @@ html .site-header { background: var(--tmh-bg); }
 
   // Leaving a line (e.g. moving to the next one): if its SKU is now valid
   // and a pick was made, hide its suggestion chips.
+  // Skipped row: "Skip is right" clears the orange, "Add line" turns it into a normal line.
+  listEl.addEventListener('click', function (e) {
+    var add = e.target.classList.contains('skip-add'); if (!add && !e.target.classList.contains('skip-ok')) return;
+    var l = rowOf(e.target); if (!l) return;
+    if (add) {
+      var nl = l.alt ? scannedToLine(l.alt, null) : newLine();
+      nl.row = l.row; lines[lines.indexOf(l)] = nl; renderLines(); focusSku(nl.id);
+    } else { l.check = false; l.alt = null; if (l.skip === 'missing') l.skip = 'blank'; renderLines(); }
+    saveDraft();
+  });
+
   listEl.addEventListener('focusout', function (e) {
     var row = e.target.closest('.line-row'); if (!row) return;
     if (e.relatedTarget && row.contains(e.relatedTarget)) return;   // still inside this line
@@ -1342,7 +1373,7 @@ html .site-header { background: var(--tmh-bg); }
     if (!e.target.classList.contains('line-del')) return;
     var l = rowOf(e.target); if (!l) return;
     lines.splice(lines.indexOf(l), 1);
-    if (!lines.length) lines.push(newLine());
+    if (!lines.some(function (x) { return !x.skip; })) lines.push(newLine());
     renderLines(); saveDraft();
   });
 
@@ -1400,7 +1431,7 @@ html .site-header { background: var(--tmh-bg); }
     var slipDate = $('slip-date').value;
     if (!slipDate) { toast('Pick the slip date first', 'err'); $('slip-date').focus(); return; }
     if (!filled.length) return;
-    var chk = filled.filter(function (l) { return l.check; }).length;
+    var chk = lines.filter(function (l) { return l.check; }).length;
     if (chk && !confirm(chk + ' orange line(s) are not checked against the photo yet. ' + (push ? 'Push to Unicommerce anyway?' : 'Submit anyway?'))) return;
     var items = mergedItems(filled);
     saving = true;
@@ -1479,7 +1510,8 @@ html .site-header { background: var(--tmh-bg); }
     return last === -1 ? text : w.slice(0, last + 1).join(' ');
   }
   // Codes the warehouse writes its own way (checked on past slips). Always shown orange.
-  var SLIP_ALIAS = { TLLA05: 'TLL-05A', TLLA5: 'TLL-05A', TLLAS: 'TLL-05A', TLL02C: 'TLL-2C' };
+  var SLIP_ALIAS = { TLLA05: 'TLL-05A', TLLA5: 'TLL-05A', TLLAS: 'TLL-05A', TLL02C: 'TLL-2C',
+    TCD12R: 'TCD-12K_1B', TCD1251B: 'TCD-12J_1B-1.5Ah', TCD125: 'TCD-12J_1B-1.5Ah' };   // no such SKUs: K reads as R, J as 5
   function plain(s) { return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
   // canon() of the SKU + the lengths at which one of its parts ends ("TLL-16-16-…": after TLL, TLL16, …)
   function skuShape(sku) {
@@ -1550,7 +1582,7 @@ html .site-header { background: var(--tmh-bg); }
     if (other && parseQty(other.qty) !== qty) { sure = false; if (other.qty) qtyRaw = sl.qty + '” or “' + other.qty; }
     // Only offer chips that are reasonably close — no random suggestions.
     var sugg = top.filter(function (t) { return t.score <= 0.5; }).map(function (t) { return t.sku; });
-    return newLine(best && best.score <= 0.4 ? best.sku : sl.sku, qty > 0 ? qty : '', { raw: sl.sku, qtyRaw: qtyRaw, check: !sure, sugg: sure ? [] : sugg });
+    return newLine(best && best.score <= 0.4 ? best.sku : sl.sku, qty > 0 ? qty : '', { raw: sl.sku, qtyRaw: qtyRaw, check: !sure, sugg: sure ? [] : sugg, row: sl.row });
   }
   // Pairs the two readings line by line, in order, even when one of them skipped a line.
   function pairReads(a, b) {
@@ -1570,14 +1602,28 @@ html .site-header { background: var(--tmh-bg); }
     }
     return out;
   }
+  // Puts a "Skipped" row wherever the slip has a row without a line. A row that nobody
+  // explained, or where the second reader did see a line, is orange.
+  function withSkipped(read, res) {
+    if (!read.every(function (l) { return l.row; })) return read;   // no row numbers (older draft)
+    var why = {}, seen2 = {}, out = [], n = 0;
+    (res.skipped || []).forEach(function (s) { why[s.row] = s.why; });
+    (res.lines2 || []).forEach(function (l) { if (l.row) seen2[l.row] = l; });
+    read.forEach(function (l) {
+      while (++n < l.row) out.push(newLine('', '', { row: n, skip: why[n] || 'missing', alt: seen2[n], check: !why[n] || !!seen2[n] }));
+      out.push(l);
+    });
+    return out;
+  }
   function showRead(res) {
     var pair = pairReads(res.lines, res.lines2);
-    lines = res.lines.map(function (l, i) { return scannedToLine(l, pair[i]); });
+    lines = withSkipped(res.lines.map(function (l, i) { return scannedToLine(l, pair[i]); }), res);
     var d = parseSlipDate(res.date); if (d) $('slip-date').value = d;
     renderLines(); saveDraft();
     var chk = lines.filter(function (l) { return l.check; }).length;
     var more = res.lines2 && res.lines2.length > res.lines.length ? ' · the slip may have ' + (res.lines2.length - res.lines.length) + ' more line(s), please count them' : '';
-    toast('Read ' + lines.length + ' lines · ' + chk + ' to check against the photo' + more, more ? 'err' : '');
+    var skipped = lines.length - res.lines.length;
+    toast('Read ' + res.lines.length + ' lines' + (skipped ? ', ' + skipped + ' skipped' : '') + ' · ' + chk + ' to check against the photo' + more, more ? 'err' : '');
   }
 
   // ---- SCAN (Cloudflare Workers AI via the Worker) ------------------
