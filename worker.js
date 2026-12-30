@@ -628,11 +628,11 @@ function rotpGroupText(dateLabel, data) {
 }
 
 // Posts one text to the group through SK's bot. Throws if the bot refuses it.
-async function rotpGroupPost(env, text) {
+async function rotpGroupPost(env, text, group, mentions) {
   const res = await fetch(ROTP_GROUP_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Authorization': 'Basic ' + btoa('naimuddin:' + env.TEAM_PASSWORD), 'X-Alert-Key': env.ALERT_KEY },
-    body: JSON.stringify({ group: ROTP_GROUP_NAME, text })
+    body: JSON.stringify({ group: group || ROTP_GROUP_NAME, text, ...(mentions ? { mentions } : {}) })
   });
   const out = await res.json().catch(() => ({}));
   if (!res.ok || out.ok !== true) throw new Error('SK bot ' + res.status + ': ' + String(out.error || out.message || 'send failed').slice(0, 200));
@@ -686,6 +686,111 @@ async function rotpGroupTest(env) {
   await saSetSetting(DB, 'rotp_test_id', ROTP_TEST_ID);
   await rotpLog(DB, '', '', 'group-sent', 'TEST with sample numbers');
   return { sent: true };
+}
+
+// ══════════════════════════════════════════════════════════════════
+// ALL TASK DASHBOARD (30-Dec-2026) — pending customer care work to the
+// WhatsApp group "All Task Dashboard" by SK's bot: one message per person,
+// 10 AM IST, Monday to Saturday. Naimuddin's split:
+//   Nitesh = DRN, SRN, Pickup cancelled · Faique = WRN, NV, In process (send back)
+// Same tests as the Dashboard cards (REQ_FILTERS + caseStatus): change both together.
+// Waiting for customer is left out. More than 5 = the oldest 3 and "+N more".
+// ══════════════════════════════════════════════════════════════════
+const TASK_GROUP_NAME = 'All Task Dashboard';   // allowed on SK's side (request 333)
+const TASK_SEND_H = 10;                         // IST hour; a failed send is retried on the */15 ticks of this hour and the next
+const TASK_TEST_ID = '2026-12-30';              // change + push = one TEST message on the next */15 tick (9 AM–8 PM)
+
+// Pure: rows from D1 in, lists of request numbers (oldest first) out.
+function taskLists(claims, orders, pays) {
+  const pay = {};
+  for (const p of pays) {
+    const s = p.status === 'skipped' && p.doc_type === 'waived' ? 'free' : /^(pending|paid)$/.test(p.status) ? p.status : null, c = pay[p.claim_id];
+    if (s) pay[p.claim_id] = c === 'free' || s === 'free' ? 'free' : c === 'pending' || s === 'pending' ? 'pending' : 'paid';
+  }
+  const byId = {}, next = {};
+  for (const o of orders) byId[o.order_id] = byId[o.order_id] || o;
+  for (const o of orders) if (o.direction !== 'reverse' && o.prev_order_id && o.delhivery_ok && !o.cancelled_at) next[o.prev_order_id] = next[o.prev_order_id] || o;
+  const isNew = r => (r.status || 'new') === 'new' && pay[r.claim_id] !== 'pending';
+  const isTech = r => { try { const e = JSON.parse(r.events_json || '[]').filter(x => x.kind === 'recat').pop(); return !!e && e.to === 'tech'; } catch (x) { return false; } };
+  const cancelled = r => {
+    const o = r.status === 'approved' && r.case_id ? byId[r.case_id] : null;
+    return !!o && o.direction === 'reverse' && !!o.delhivery_ok && !o.cancelled_at && !o.received_at && !o.self_courier && o.track_stage === 'Cancelled';
+  };
+  const out = { DRN: [], SRN: [], WRN: [], NV: [], cancelled: [], process: [] }, bornAt = {};
+  const add = (k, id, at) => out[k].push({ id, at: String(at || '') });
+  for (const r of claims) {
+    const id = r.claim_id || '';
+    bornAt[id] = r.created_at;
+    if (!id || /^TEST-/.test(id)) continue;
+    if (/^NV-/.test(id)) { if (!/^(closed|not_covered)$/.test(r.status || '')) add('NV', id, r.created_at); }
+    else if (cancelled(r)) add('cancelled', id, r.created_at);
+    else if (isNew(r)) { if (/^DRN-/.test(id)) add('DRN', id, r.created_at); else if (!isTech(r)) add(/^SR?N-/.test(id) ? 'SRN' : 'WRN', id, r.created_at); }
+  }
+  // In process: parcel is here and nothing live has gone out yet
+  const used = {}, cases = [];
+  for (const o of orders) {
+    if (o.direction !== 'reverse') continue;
+    let f = o.linked_order_id ? byId[o.linked_order_id] : null;
+    for (let n = 0; f && next[f.order_id] && n < 10; n++) f = next[f.order_id];
+    for (let p = f, n = 0; p && n < 10; n++) { used[p.order_id] = 1; p = p.prev_order_id ? byId[p.prev_order_id] : null; }
+    cases.push([o, f]);
+  }
+  for (const o of orders) if (o.direction !== 'reverse' && !used[o.order_id] && !next[o.order_id]) cases.push([null, o]);
+  for (const [r, f] of cases) {
+    const lead = r || f, no = (r && r.claim_id) || (f && f.claim_id) || lead.order_id;
+    if (lead.cancelled_at || /^R?F?TEST-/.test(no)) continue;
+    const live = f && f.delhivery_ok && f.track_stage !== 'Cancelled';
+    let here;
+    if (r && !r.delhivery_ok) here = false;
+    else if (r && r.refunded_at) here = false;
+    else if (live) here = /^RTO/.test(f.track_stage || '') && !f.rto_closed_at && !!(f.received_at || f.arrived_at);
+    else if (!r) here = !!f.delhivery_ok && (!!f.claim_id || String(f.created_at || '') >= '2026-12-01');   // free part cancelled by the courier: send again
+    else here = !r.handed_over_at && !!(r.resolution === 'refund' || r.received_at || r.in_process_at || r.arrived_at);
+    if (here) add('process', no, bornAt[no] || lead.created_at);
+  }
+  for (const k in out) out[k] = out[k].sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : 0).map(x => x.id);
+  return out;
+}
+const TASK_PEOPLE = [
+  { name: 'Nitesh', parts: [['DRN Cases', 'DRN'], ['SRN Cases', 'SRN'], ['Pickup cancelled', 'cancelled']] },
+  { name: 'Faique', parts: [['WRN Cases', 'WRN'], ['NV Cases', 'NV'], ['In process, send back pending', 'process']] }
+];
+function taskText(person, lists, when) {
+  return '@' + person.name + ' pending cases, ' + when + '\n\n' + person.parts.map(([label, k]) => {
+    const a = lists[k], show = a.length > 5 ? a.slice(0, 3).concat('+' + (a.length - 3) + ' more') : a;
+    return ['*' + label + ' : ' + a.length + '*'].concat(show).join('\n');
+  }).join('\n\n');
+}
+async function taskLoad(DB) {
+  const q = s => DB.prepare(s).all().then(r => r.results || []);
+  const [claims, orders, pays] = await Promise.all([
+    q("SELECT claim_id, created_at, status, case_id, events_json FROM warranty_claims WHERE created_at > datetime('now', '-90 days') OR COALESCE(status, 'new') NOT IN ('closed', 'not_covered') ORDER BY created_at DESC LIMIT 500"),
+    q('SELECT order_id, claim_id, direction, self_courier, delhivery_ok, cancelled_at, track_stage, linked_order_id, prev_order_id, received_at, arrived_at, in_process_at, refunded_at, handed_over_at, resolution, rto_closed_at, created_at FROM delhivery_orders ORDER BY created_at DESC LIMIT 500'),
+    q("SELECT claim_id, status, doc_type FROM repair_payments WHERE id IN (SELECT MAX(id) FROM repair_payments WHERE COALESCE(kind, 'repair') <> 'final' GROUP BY claim_id, COALESCE(kind, 'repair'))")
+  ]);
+  return taskLists(claims, orders, pays);
+}
+// */15 tick. Each person's message is marked on its own, so a retry never repeats the one that went.
+async function taskGroupSend(env, ts) {
+  const DB = env.DB, ist = new Date((ts || Date.now()) + 5.5 * 3600 * 1000), h = ist.getUTCHours();
+  const daily = ist.getUTCDay() !== 0 && (h === TASK_SEND_H || h === TASK_SEND_H + 1);
+  if (!env.TEAM_PASSWORD || !env.ALERT_KEY || h < 9 || h >= 20) return;
+  await ensureRotpTables(DB);
+  const jobs = [];
+  for (const p of TASK_PEOPLE) {
+    if (daily && (await saGetSetting(DB, 'task_sent_' + p.name)) !== rotpTodayIST()) jobs.push([p, 'task_sent_' + p.name, rotpTodayIST(), '']);
+    else if ((await saGetSetting(DB, 'task_test_' + p.name)) !== TASK_TEST_ID) jobs.push([p, 'task_test_' + p.name, TASK_TEST_ID, 'TEST MESSAGE\n']);
+  }
+  if (!jobs.length) return;
+  const lists = await taskLoad(DB);
+  for (const [p, key, val, head] of jobs) {
+    try {
+      await rotpGroupPost(env, head + taskText(p, lists, rotpDateLabel()), TASK_GROUP_NAME, [p.name]);
+      await saSetSetting(DB, key, val);
+      if (!head) await saSetSetting(DB, 'task_test_' + p.name, TASK_TEST_ID);   // a real message went: no test needed any more
+      await rotpLog(DB, '', '', 'group-sent', (head ? 'TEST ' : '') + 'pending cases: ' + p.name);
+    } catch (e) { await rotpLog(DB, '', '', 'group-failed', 'pending cases ' + p.name + ': ' + e.message); }
+  }
 }
 
 // Cron: 8:00 PM–8:59 PM IST ticks clear the day's OTPs and lists (also from the log).
@@ -9352,6 +9457,7 @@ const portalWorker = {
       ctx.waitUntil(rotpGroupSend(env).catch(err => console.error('return otp group:', err.message)));
       ctx.waitUntil(rotpGroupTest(env).catch(err => console.error('return otp test:', err.message)));
     }
+    ctx.waitUntil(taskGroupSend(env, event.scheduledTime).catch(err => console.error('pending cases group:', err.message)));   // 30-Dec-2026
     if (rotpIsClearWindow(event.scheduledTime || Date.now())) {
       ctx.waitUntil(rotpClearDay(env).catch(err => console.error('return otp clear:', err.message)));
     }
