@@ -1977,6 +1977,8 @@ function parseCSVRow(row) {
 
 const ACTION_TIERS = {
   // — Public: no session needed —
+  pcPair: 'public', pcPush: 'public', // Team Day PC tracker — one-time code / X-PC-Key, checked in the handler (30-Dec-2026)
+  pcDay: 'any_role', pcAdd: 'admin_only', pcOff: 'admin_only', pcRule: 'admin_only', pcHoursSave: 'admin_only', pcPassSave: 'admin_only', // Team Day page — others see only their own PC
   ping: 'public', login: 'public', logout: 'public', authStatus: 'public',
   ssoLogin: 'public', // team.tomahawk.tools single login — signed one-time note, checked in ssoVerify (SK 21-Dec-2026)
   returnOtpSave: 'public', // Return OTP Watcher extension — checked by X-Otp-Key == env.ROTP_KEY inside the handler (12-Dec-2026)
@@ -2343,7 +2345,7 @@ const ACTION_TIERS = {
 
 // Actions that need a valid session + role even when enforce_auth = '0'.
 // Only add actions whose frontend already sends X-Tomahawk-Session.
-const ALWAYS_GATED = new Set(['fbrLoad', 'fbrGet', 'fbrArrive', 'fbrReceive', 'fbrClose', 'fbrReopen', 'fbrTask', 'fbrPutaway', 'fbrPoPlan', 'fbrPoCreate', 'fbrPoCancel', 'fbrSkuSet', 'fbrExtraOk', 'fbrApprove', 'fbrPhotoAdd', 'fbrPhotoDel', 'ccDeliveredDate', 'mailBotList', 'mailBotZohoOpen', 'mailBotThread', 'mailBotRefine', 'mailBotRedraft', 'mailBotLearn', 'mailBotLessons', 'mailBotLessonDelete', 'mailBotRate', 'mailBotTest', 'mailBotSend', 'mailBotTemplates', 'ccNotesList', 'ccNoteAdd', 'ccCallTry', 'ccCallStart', 'ccCallList', 'ccApprovalPending', 'ccApprovalCreate', 'ccApprovalList', 'ccApprovalGet', 'ccApprovalDraftGet', 'ccApprovalDraftSave', 'ccApprovalDraftDelete', 'ccResolutionGet', 'ccResolutionSave', 'ccRemarkDraft', 'ccSlipPrints', 'ccSlipPrinted', 'otherCourierCreate', 'otherCourierUpdate', 'ccDrnToWrn', 'ccClaimsList', 'ccClaimGet', 'ccClaimFiles', 'ccCaseInterpret', 'ccCaseSummary', 'ccInvoiceRead', 'ccClaimAction', 'ccInvoiceRequest', 'ccMediaRequest', 'ccCloseRequest', 'ccAnalyticsData',
+const ALWAYS_GATED = new Set(['pcDay', 'fbrLoad', 'fbrGet', 'fbrArrive', 'fbrReceive', 'fbrClose', 'fbrReopen', 'fbrTask', 'fbrPutaway', 'fbrPoPlan', 'fbrPoCreate', 'fbrPoCancel', 'fbrSkuSet', 'fbrExtraOk', 'fbrApprove', 'fbrPhotoAdd', 'fbrPhotoDel', 'ccDeliveredDate', 'mailBotList', 'mailBotZohoOpen', 'mailBotThread', 'mailBotRefine', 'mailBotRedraft', 'mailBotLearn', 'mailBotLessons', 'mailBotLessonDelete', 'mailBotRate', 'mailBotTest', 'mailBotSend', 'mailBotTemplates', 'ccNotesList', 'ccNoteAdd', 'ccCallTry', 'ccCallStart', 'ccCallList', 'ccApprovalPending', 'ccApprovalCreate', 'ccApprovalList', 'ccApprovalGet', 'ccApprovalDraftGet', 'ccApprovalDraftSave', 'ccApprovalDraftDelete', 'ccResolutionGet', 'ccResolutionSave', 'ccRemarkDraft', 'ccSlipPrints', 'ccSlipPrinted', 'otherCourierCreate', 'otherCourierUpdate', 'ccDrnToWrn', 'ccClaimsList', 'ccClaimGet', 'ccClaimFiles', 'ccCaseInterpret', 'ccCaseSummary', 'ccInvoiceRead', 'ccClaimAction', 'ccInvoiceRequest', 'ccMediaRequest', 'ccCloseRequest', 'ccAnalyticsData',
   'ccPaymentInfo', 'ccPaymentCreate', 'ccPaymentGet', 'ccPaymentVoid', 'ccPaymentFinal', 'ccPaymentSkipRepair', 'ccPaymentWaive', 'ccCouponGet', 'ccCouponSend', 'ccCouponCancel', 'ccLogisticsQuote', 'ccVersion',
   'shopShipList', 'shopShipRefresh', 'shopShipReceived', 'amzClaimList', 'amzClaimSet',
   'dsProducts', 'dsList', 'dsCreate', 'dsCancel', 'dsHandover',
@@ -3474,6 +3476,177 @@ async function perfRoute(env, act, body, url, user, method) {
   return json(r, r.ok ? 200 : 400);
 }
 
+// ══════════════════════════════════════════════════════════════════
+// TEAM DAY — PC time (30-Dec-2026) — /Team-Day/ + the "Tomahawk PC Tracker" Windows program
+// Each office PC runs a small visible program (tray icon) that sends which program / website was in
+// front and for how long. It never sends typed text, pictures of the screen or message contents;
+// mail, chat and bank pages arrive as the name only (cut in the program AND again here).
+// Only inside the hours saved on the page (IST). Kept 90 days, then deleted.
+// Admins see everyone; everybody else sees only their own PC.
+//   pcPair  one-time code from the page → the PC's own key (only its hash is saved)
+//   pcPush  times from the PC, checked by X-PC-Key
+// ══════════════════════════════════════════════════════════════════
+const PC_KEEP_DAYS = 90;
+const PC_HOURS = { from: 540, to: 1140, days: [1, 2, 3, 4, 5, 6] };   // 9 AM to 7 PM, Monday to Saturday
+const PC_WORK = ['tomahawk website', 'unicommerce', 'seller central', 'flipkart seller', 'blinkit seller', 'shopify', 'excel', 'word', 'google sheets', 'google docs', 'google drive', 'gmail', 'outlook', 'whatsapp', 'zoho', 'tally', 'delhivery', 'ekart'];
+// Waiting here counts as work: a long AI answer or report is still running (Naimuddin, 30-Dec-2026).
+// Only while the PC is unlocked with this program in front, and at most PC_WAIT_MIN minutes each time.
+const PC_WAIT = ['claude', 'chatgpt', 'gemini', 'tomahawk portal', 'tomahawk team site'];
+const PC_WAIT_MIN = 30;
+const PC_NOT = ['youtube', 'facebook', 'instagram', 'netflix', 'hotstar', 'prime video', 'cricbuzz', 'spotify', 'games'];
+const PC_PRIVATE = new Set(['gmail', 'outlook', 'whatsapp', 'telegram', 'teams', 'google chat', 'slack', 'bank site', 'google search', 'private window', 'password manager']);
+
+const ensurePcTables = onceEnsure('ensurePcTables', async function (DB) {
+  await DB.batch([
+    DB.prepare("CREATE TABLE IF NOT EXISTS pc_devices (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT, name TEXT NOT NULL, pc TEXT NOT NULL, code_hash TEXT, code_until INTEGER, key_hash TEXT, active INTEGER DEFAULT 1, last_seen INTEGER, version TEXT, created_by TEXT, created_at TEXT DEFAULT (datetime('now')), off_by TEXT, off_at TEXT)"),
+    DB.prepare('CREATE INDEX IF NOT EXISTS idx_pc_devices_key ON pc_devices (key_hash)'),
+    // c = the start as the PC sent it: the same block sent again (now longer) replaces itself
+    DB.prepare('CREATE TABLE IF NOT EXISTS pc_time (device_id INTEGER NOT NULL, c INTEGER NOT NULL, s INTEGER NOT NULL, e INTEGER NOT NULL, k TEXT NOT NULL, app TEXT, detail TEXT, PRIMARY KEY (device_id, c)) WITHOUT ROWID'),
+    DB.prepare('CREATE INDEX IF NOT EXISTS idx_pc_time_s ON pc_time (s)'),
+    DB.prepare("CREATE TABLE IF NOT EXISTS pc_rules (app TEXT PRIMARY KEY, grp TEXT NOT NULL, by_user TEXT, at TEXT DEFAULT (datetime('now')))"),
+    DB.prepare("CREATE TABLE IF NOT EXISTS pc_set (id INTEGER PRIMARY KEY AUTOINCREMENT, k TEXT NOT NULL, v TEXT NOT NULL, by_user TEXT, at TEXT DEFAULT (datetime('now')))")
+  ]);
+});
+async function pcQuitHash(DB) {
+  const r = await DB.prepare("SELECT v FROM pc_set WHERE k = 'quit' ORDER BY id DESC LIMIT 1").first();
+  return r ? r.v : '';
+}
+async function pcHours(DB) {
+  const r = await DB.prepare("SELECT v FROM pc_set WHERE k = 'hours' ORDER BY id DESC LIMIT 1").first();
+  try { return Object.assign({}, PC_HOURS, r ? JSON.parse(r.v) : {}); } catch (e) { return PC_HOURS; }
+}
+const pcDayStart = day => Date.parse(day + 'T00:00:00+05:30') / 1000;
+const pcDayOf = sec => new Date(sec * 1000 + 19800000).toISOString().slice(0, 10);
+const pcText = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n);
+const pcHash = v => sha256Hex('pc-tracker:' + v);
+const pcConf = h => ({ from: h.from, to: h.to, days: h.days });
+
+async function pcPair(env, b) {
+  const code = String(b.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (code.length !== 8) return { ok: false, error: 'The code has 8 letters and numbers' };
+  const now = Math.floor(Date.now() / 1000), key = randomHex(32), h = await pcHash(code);
+  const d = await env.DB.prepare('SELECT id, name, pc FROM pc_devices WHERE code_hash = ? AND code_until > ? AND active = 1').bind(h, now).first();
+  if (!d) return { ok: false, error: 'This code is wrong or too old. Make a new one on the Team Day page.' };
+  const r = await env.DB.prepare('UPDATE pc_devices SET key_hash = ?, code_hash = NULL, code_until = NULL, version = ?, last_seen = ? WHERE id = ? AND code_hash = ?')
+    .bind(await pcHash(key), pcText(b.version, 20), now, d.id, h).run();
+  if (!r.meta || !r.meta.changes) return { ok: false, error: 'This code was just used' };
+  return { ok: true, key, name: d.name, pc: d.pc, now, hours: pcConf(await pcHours(env.DB)), quit: await pcQuitHash(env.DB) };
+}
+
+async function pcPush(env, request, b, ctx) {
+  const key = request.headers.get('X-PC-Key') || '';
+  const d = /^[0-9a-f]{64}$/.test(key) ? await env.DB.prepare('SELECT id, active FROM pc_devices WHERE key_hash = ?').bind(await pcHash(key)).first() : null;
+  if (!d || !d.active) return { ok: false, off: true, error: 'This PC is switched off on the Team Day page' };
+  const now = Math.floor(Date.now() / 1000), hours = await pcHours(env.DB);
+  const diff = Number.isInteger(b.now) && Math.abs(now - b.now) > 120 ? now - b.now : 0;   // PC clock is wrong: move the times
+  const rows = [];
+  for (const x of (Array.isArray(b.rows) ? b.rows.slice(0, 500) : [])) {
+    if (!x || !Number.isInteger(x.s) || !Number.isInteger(x.e) || !/^[ail]$/.test(x.k)) continue;
+    let s = x.s + diff, e = Math.min(x.e + diff, now + 60);
+    const day = pcDayOf(s), d0 = pcDayStart(day), wd = new Date(day + 'T00:00:00Z').getUTCDay();
+    if (!hours.days.includes(wd) || s < now - 15 * 86400) continue;
+    s = Math.max(s, d0 + hours.from * 60); e = Math.min(e, d0 + hours.to * 60);
+    if (e <= s) continue;
+    const app = x.k === 'l' ? '' : pcText(x.a, 60) || 'Unknown';   // idle keeps the program in front, see PC_WAIT
+    rows.push([d.id, x.s, s, e, x.k, app, x.k === 'a' && !PC_PRIVATE.has(app.toLowerCase()) ? pcText(x.t, 90) : '']);
+  }
+  const st = rows.map(r => env.DB.prepare('INSERT INTO pc_time (device_id, c, s, e, k, app, detail) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(device_id, c) DO UPDATE SET e = excluded.e').bind(...r));
+  st.push(env.DB.prepare('UPDATE pc_devices SET last_seen = ?, version = ? WHERE id = ?').bind(now, pcText(b.version, 20), d.id));
+  await env.DB.batch(st);
+  if (ctx && Math.random() < 0.005) ctx.waitUntil(env.DB.prepare('DELETE FROM pc_time WHERE s < ?').bind(now - PC_KEEP_DAYS * 86400).run().catch(() => {}));
+  return { ok: true, saved: rows.length, now, hours: pcConf(hours), quit: await pcQuitHash(env.DB) };
+}
+
+function pcGroup(app, rules) {
+  const a = String(app || '').toLowerCase();
+  return rules[a] || (PC_WAIT.includes(a) ? 'wait' : PC_WORK.includes(a) ? 'work' : PC_NOT.includes(a) ? 'not' : 'ask');
+}
+async function pcDay(env, user, day) {
+  const all = user.role === 'admin', me = String(user.username).toLowerCase(), d0 = pcDayStart(day);
+  const [dv, tm, rl, hours, us] = await Promise.all([
+    env.DB.prepare('SELECT id, username, name, pc, key_hash IS NOT NULL AS joined, active, last_seen, version, code_until FROM pc_devices' + (all ? '' : ' WHERE lower(username) = ?') + ' ORDER BY name, id').bind(...(all ? [] : [me])).all(),
+    env.DB.prepare('SELECT device_id d, s, e, k, app a, detail t FROM pc_time WHERE s >= ? AND s < ?' + (all ? '' : ' AND device_id IN (SELECT id FROM pc_devices WHERE lower(username) = ?)') + ' ORDER BY s').bind(...(all ? [d0, d0 + 86400] : [d0, d0 + 86400, me])).all(),
+    env.DB.prepare('SELECT app, grp FROM pc_rules').all(), pcHours(env.DB),
+    all ? env.DB.prepare("SELECT username, display_name FROM tm_users WHERE active = 1 AND username NOT IN ('admin', 'selfhelp=bot') ORDER BY username").all() : { results: [] }
+  ]);
+  const rules = Object.fromEntries((rl.results || []).map(r => [r.app, r.grp])), rows = [], groups = {};
+  (tm.results || []).forEach(r => {
+    const g = r.k === 'l' ? '' : (groups[r.a] = pcGroup(r.a, rules));
+    if (r.k !== 'i' || g !== 'wait') { rows.push(r); return; }
+    const cut = Math.min(r.e, r.s + PC_WAIT_MIN * 60);
+    rows.push(Object.assign({}, r, { k: 'w', e: cut }));   // w = waiting, counts as work
+    if (r.e > cut) rows.push(Object.assign({}, r, { s: cut }));
+  });
+  const has = new Set(rows.map(r => r.d));
+  return { ok: true, admin: all, day, d0, now: Math.floor(Date.now() / 1000), hours: pcConf(hours), keep_days: PC_KEEP_DAYS, has_pass: !!(await pcQuitHash(env.DB)), groups, rows,
+    pcs: (dv.results || []).filter(x => x.active || has.has(x.id)), users: (us.results || []).map(u => ({ u: u.username, n: u.display_name || u.username })) };
+}
+
+async function pcAdd(env, user, b) {
+  const pc = pcText(b.pc, 40), un = pcText(b.username, 60).toLowerCase();
+  let name = pcText(b.name, 60);
+  if (un) {
+    const u = await env.DB.prepare('SELECT username, display_name FROM tm_users WHERE lower(username) = ?').bind(un).first();
+    if (!u) return { ok: false, error: 'This login was not found' };
+    name = u.display_name || u.username;
+  }
+  if (!name || !pc) return { ok: false, error: 'Fill in the person and the PC name' };
+  const c = await pcNewCode(), by = String(user.username).toLowerCase();
+  const id = Number(b.id) || 0;
+  if (id) {   // same PC again (Windows was installed new, or the code was too old)
+    const r = await env.DB.prepare('UPDATE pc_devices SET code_hash = ?, code_until = ?, active = 1, off_by = NULL, off_at = NULL WHERE id = ?').bind(c.hash, c.until, id).run();
+    return r.meta && r.meta.changes ? { ok: true, code: c.code } : { ok: false, error: 'PC not found' };
+  }
+  await env.DB.prepare('INSERT INTO pc_devices (username, name, pc, code_hash, code_until, created_by) VALUES (?, ?, ?, ?, ?, ?)').bind(un || null, name, pc, c.hash, c.until, by).run();
+  return { ok: true, code: c.code };
+}
+async function pcNewCode() {
+  const abc = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';   // no 0 O 1 I L
+  let code = '';
+  while (code.length < 8) { const n = crypto.getRandomValues(new Uint8Array(1))[0]; if (n < 248) code += abc[n % 31]; }
+  return { code: code.slice(0, 4) + '-' + code.slice(4), hash: await pcHash(code), until: Math.floor(Date.now() / 1000) + 86400 };
+}
+
+async function pcRoute(env, act, body, url, user, request, ctx) {
+  await ensurePcTables(env.DB);
+  const b = body || {}, post = request.method === 'POST';
+  if (act === 'pcPair' && post) { const r = await pcPair(env, b); return json(r, r.ok ? 200 : 400); }
+  if (act === 'pcPush' && post) { const r = await pcPush(env, request, b, ctx); return json(r, r.ok ? 200 : 403); }
+  if (!user) return json({ ok: false, error: 'Please log in again' }, 401);
+  if (act === 'pcDay') {
+    const day = url.searchParams.get('day') || pcDayOf(Date.now() / 1000);
+    if (!perfDayOk(day)) return json({ ok: false, error: 'Wrong day' }, 400);
+    return json(await pcDay(env, user, day));
+  }
+  if (!post || user.role !== 'admin') return json({ ok: false, error: 'Not found' }, 404);
+  const by = String(user.username).toLowerCase();
+  let r = { ok: false, error: 'Not found' };
+  if (act === 'pcAdd') r = await pcAdd(env, user, b);
+  if (act === 'pcOff') {
+    const x = await env.DB.prepare("UPDATE pc_devices SET active = 0, key_hash = NULL, code_hash = NULL, off_by = ?, off_at = datetime('now') WHERE id = ?").bind(by, Number(b.id) || 0).run();
+    r = x.meta && x.meta.changes ? { ok: true } : { ok: false, error: 'PC not found' };
+  }
+  if (act === 'pcRule') {
+    const app = pcText(b.app, 60).toLowerCase();
+    if (!app || !/^(work|wait|not|ask)$/.test(String(b.grp))) return json({ ok: false, error: 'Choose Work or Not work' }, 400);
+    await env.DB.prepare("INSERT INTO pc_rules (app, grp, by_user) VALUES (?, ?, ?) ON CONFLICT(app) DO UPDATE SET grp = excluded.grp, by_user = excluded.by_user, at = datetime('now')").bind(app, b.grp, by).run();
+    r = { ok: true };
+  }
+  if (act === 'pcPassSave') {
+    const pass = String(b.pass == null ? '' : b.pass);
+    if (pass && pass.length < 4) return json({ ok: false, error: 'Use at least 4 characters' }, 400);
+    await env.DB.prepare("INSERT INTO pc_set (k, v, by_user) VALUES ('quit', ?, ?)").bind(pass ? await pcHash('quit:' + pass) : '', by).run();
+    return json({ ok: true });
+  }
+  if (act === 'pcHoursSave') {
+    const f = b.from, t = b.to, days = Array.isArray(b.days) ? [...new Set(b.days)].filter(x => Number.isInteger(x) && x >= 0 && x <= 6) : [];
+    if (!Number.isInteger(f) || !Number.isInteger(t) || f < 0 || t > 1439 || f >= t || !days.length) return json({ ok: false, error: 'Check the hours and days' }, 400);
+    await env.DB.prepare("INSERT INTO pc_set (k, v, by_user) VALUES ('hours', ?, ?)").bind(JSON.stringify({ from: f, to: t, days }), by).run();
+    r = { ok: true };
+  }
+  return json(r, r.ok ? 200 : 400);
+}
+
 const portalWorker = {
   async fetch(request, env, ctx) {
     const res = await portalWorker.handle(request, env, ctx);
@@ -3514,6 +3687,7 @@ const portalWorker = {
       }
       perfNote(request, act, body, url, authResult.user);
       if (/^perf[A-Z]/.test(act || '')) return await perfRoute(env, act, body, url, authResult.user, request.method);
+      if (/^pc[A-Z]/.test(act || '')) return await pcRoute(env, act, body, url, authResult.user, request, ctx);   // Team Day (30-Dec-2026)
 
       // ══ CC INWARD (05-Dec-2026) ═══════════════════════════════════════
       // Customer Care "Received" → the unit is queued here (UC SKU, qty, GOOD/BAD).

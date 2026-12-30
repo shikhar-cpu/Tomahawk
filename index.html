@@ -1394,6 +1394,33 @@ html .site-header { background: var(--tmh-bg); }
         </div>
       </a>
 
+      <!-- Team Day — PC time tracking (admin only, hidden by default like System Health). 30-Dec-2026. -->
+      <a href="./Team-Day/" data-app-slug="Team-Day" class="app-card"
+         style="--card-color:var(--accent);--card-color-dim:var(--accent-dim);--card-color-border:var(--accent-border);">
+        <div class="card-corner-glow"></div>
+        <div class="card-top">
+          <div class="card-icon">
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+              <circle cx="10" cy="10" r="7.5" stroke="var(--accent)" stroke-width="1.5"/>
+              <path d="M10 5.5V10l3 2" stroke="var(--accent)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <span class="card-badge">Admin only</span>
+        </div>
+        <div class="card-name">Team Day</div>
+        <div class="card-version">PC time &middot; who did what</div>
+        <div class="card-desc">What each person worked on and where the time went on every office PC &mdash; program, website, idle and locked time, with waiting for Claude or the portal counted as work</div>
+        <div class="card-chips">
+          <span class="chip chip-colored">PC tracker</span>
+          <span class="chip chip-colored">Per person</span>
+          <span class="chip">Daily</span>
+        </div>
+        <div class="card-footer">
+          <span class="card-open-label">Open app</span>
+          <div class="card-open-arrow">&rarr;</div>
+        </div>
+      </a>
+
       <!-- Card 12: Manage Users — admin only, hidden by default; JS reveals it
            once the logged-in user's role is confirmed to be admin. Opens the
            /Manage-Users/ page (page itself also blocks non-admins).
