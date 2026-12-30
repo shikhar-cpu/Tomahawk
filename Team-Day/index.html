@@ -71,6 +71,7 @@ h1{font-size:26px;font-weight:800;display:flex;align-items:center}h1:before{cont
 .ccn{flex:1 1 130px;background:var(--box);border-radius:12px;padding:14px 16px}
 .ccn b{display:block;font-size:28px;font-weight:800;line-height:1.05}
 .ccn span{font-size:12px;color:var(--quiet);font-weight:600}
+.kpg{margin-top:12px}.kpg .kph{font-size:12px;font-weight:700;color:var(--quiet);text-transform:uppercase;letter-spacing:.03em;margin-bottom:4px}
 .pmx{border:0;background:var(--box);color:var(--quiet);width:34px;height:34px;border-radius:9px;font-size:20px;line-height:1;cursor:pointer;flex:none}
 .chips{display:flex;flex-wrap:wrap;gap:9px;margin:14px 0 2px}
 .chip{display:flex;flex-direction:column;gap:2px;background:var(--box);border-radius:12px;padding:9px 13px;min-width:88px;flex:1 1 88px}
@@ -214,29 +215,54 @@ function appPie(segs){const by={};segs.forEach(o=>{if(o.k==='i'||o.k==='l')retur
  const top=arr.slice(0,8).map((x,i)=>({label:x.a,m:x.m,color:APP_COLORS[i]}));const other=arr.slice(8).reduce((s,x)=>s+x.m,0);
  if(other>0)top.push({label:'Other apps',m:other,color:APP_COLORS[8]});
  return donut(top,'apps','By app',true)}
-// ── Customer-care productive numbers (same counts as the Performance page) ──
-const CC_TASKS=new Set(['call','wa','media','invoice','query','chat','note','remark','share','open','find','verify','edit','close','reopen','approval','gp','amz','book','cancel','received','parcel','repair','hand','chase','called','slip','label','foc','rstart','refund','pay','payadj','coupon','sale']);
-const CC_LOOK=/^(open|find|gp|approval|parcel|slip|label)$/;
-function ccCounted(e){return !e.no && CC_TASKS.has(e.k)}
-function ccAttended(L,u,a,b){const o={},cu=L.cust||{};(L.list||[]).forEach(e=>{const d=e.t.slice(0,10);if(e.u!==u||d<a||d>b||!ccCounted(e)||CC_LOOK.test(e.k)||!e.r)return;const c=cu[e.r]||['r'+e.r,''];o[c[0]]=1});return Object.keys(o).length}
-function ccHit(c,k,u,a,b){const x=c[k],d=x&&x.at.slice(0,10);return !!x&&d>=a&&d<=b&&x.u.indexOf(u)>=0}
-function ccCards(L,login){
- const att=ccAttended(L,login,day,day),cs=L.cases||[],
-  hand=cs.filter(c=>ccHit(c,'h',login,day,day)).length,clos=cs.filter(c=>ccHit(c,'c',login,day,day)).length,
-  calls=(L.list||[]).filter(e=>e.u===login&&e.k==='call'&&ccCounted(e)).length,
-  cards=[['Customers attended',att],['Requests handled',hand],['Requests closed',clos],['Calls made',calls]];
- return '<div class="ccnums">'+cards.map(c=>'<div class="ccn"><b>'+c[1]+'</b><span>'+c[0]+'</span></div>').join('')+'</div>'+
-  '<p class="ssub" style="margin:10px 0 0">Same counts as the <a href="../Customer-Care/Performance/" style="color:var(--hero)">Performance</a> page. Zoho chat and email replies share one login, so messages aren\u2019t split per person.</p>';}
+// ── Customer-care KPIs per person (same case data as the Performance page) ──
+const CC_HOW={pickup:'Pickup booked',sent:'Item or part sent',refund:'Refund',solved:'Closed \u2014 solved',noresp:'Closed \u2014 no response',declined:'Closed \u2014 declined',dup:'Closed \u2014 duplicate',notcov:'Closed \u2014 not covered',other:'Closed',repaired:'Repaired and sent back',replaced:'Replacement sent',collected:'Collected'};
+const CC_LAB={verify:'Verified a new order',book:'Booked',close:'Closed the request',cancel:'Cancelled a booking',call:'Called',foc:'FOC part sent',refund:'Refund paid/approved',rstart:'Refund started',pay:'Payment link',remark:'Main note',note:'Note',received:'Received a return',hand:'Handed over',repair:'Repair done',chase:'Courier complaint',coupon:'Coupon',amz:'Amazon claim',edit:'Edited details',reopen:'Reopened',sale:'Direct sale'};
+function ccType(id){id=String(id||'');const i=id.indexOf('-'),p=i>0?id.slice(0,i).toUpperCase():'';return ['WRN','SRN','DRN','NV'].indexOf(p)>=0?p:'OTHER'}
+function ccClk(at){at=String(at||'');return mins2(+at.slice(11,13)*60 + +at.slice(14,16))}
+function ccHandled(L,u){return (L.cases||[]).filter(c=>c.h&&c.h.u.indexOf(u)>=0&&String(c.h.at).slice(0,10)===day)}
+function ccActs(L,u,re){return (L.list||[]).filter(e=>e.u===u&&!e.no&&e.r&&e.t.slice(0,10)===day&&re.test(e.k))}
+function ccUniq(items){const seen={},out=[];items.forEach(x=>{const k=x.id+'|'+x.what;if(!seen[k]){seen[k]=1;out.push(x)}});return out}
+function ccCaseItems(cs){return cs.map(c=>({id:c.id,what:CC_HOW[c.h.how]||'Handled',at:c.h.at}))}
+function ccActItems(acts){return acts.map(e=>({id:e.r,what:CC_LAB[e.k]||e.k,at:e.t}))}
+// KPI set per login: each {label, list:[{id,what,at}]}
+function ccKpis(L,login){
+ if(login==='faique')return [
+  {label:'WRN handled',list:ccUniq(ccCaseItems(ccHandled(L,'faique').filter(c=>ccType(c.id)==='WRN')))},
+  {label:'NV verified',list:ccUniq(ccActItems(ccActs(L,'faique',/^verify$/)))},
+  {label:'Send-backs booked',list:ccUniq(ccActItems(ccActs(L,'faique',/^book$/).filter(e=>/\/forward$/i.test(e.d||'')&&/^(Replacement|Repair)/i.test(e.d||''))))}
+ ];
+ if(login==='nitesh'){const cx={};(L.list||[]).forEach(e=>{if(e.k==='cancel'&&e.r)cx[e.r]=1});
+  return [
+   {label:'DRN handled',list:ccUniq(ccCaseItems(ccHandled(L,'nitesh').filter(c=>ccType(c.id)==='DRN')))},
+   {label:'SRN handled',list:ccUniq(ccCaseItems(ccHandled(L,'nitesh').filter(c=>ccType(c.id)==='SRN')))},
+   {label:'Pickup cancelled handled',list:ccUniq(ccActItems(ccActs(L,'nitesh',/^(book|close)$/).filter(e=>cx[e.r])))}
+  ];
+ }
+ return [];
+}
+function ccPanel(L,login){
+ const kpis=ccKpis(L,login),KT=login==='faique'?['WRN']:['DRN','SRN'];
+ const cards='<div class="ccnums">'+kpis.map(k=>'<div class="ccn"><b>'+k.list.length+'</b><span>'+esc(k.label)+'</span></div>').join('')+'</div>';
+ const calls=ccActs(L,login,/^call$/).length,foc=ccActs(L,login,/^foc$/).length,ref=ccActs(L,login,/^(refund|rstart)$/).length,
+  otherCases=ccHandled(L,login).filter(c=>KT.indexOf(ccType(c.id))<0),bits=[];
+ if(otherCases.length)bits.push(otherCases.length+' other request'+(otherCases.length>1?'s':'')+' handled');
+ if(calls)bits.push(calls+' call'+(calls>1?'s':''));if(foc)bits.push(foc+' FOC');if(ref)bits.push(ref+' refund'+(ref>1?'s':''));
+ const other=bits.length?'<p class="ssub" style="margin:10px 0 0"><b>Other work:</b> '+bits.join(' \u00B7 ')+'</p>':'';
+ const grp=kpis.filter(k=>k.list.length).map(k=>'<div class="kpg"><div class="kph">'+esc(k.label)+' \u00B7 '+k.list.length+'</div>'+
+   k.list.slice().sort((a,b)=>a.at<b.at?1:-1).map(x=>'<div class="t"><span class="tm">'+ccClk(x.at)+'</span><span class="ev"><span class="tx"><b>'+esc(x.id)+'</b><small>'+esc(x.what)+'</small></span></span></div>').join('')+'</div>').join('');
+ const det=grp?'<button class="logbtn'+(popExp.kpi?' open':'')+'" data-kpilist type="button">\u{1F4CB} <span class="lbl">'+(popExp.kpi?'Hide the requests':'Show the requests behind these numbers')+'</span> <span class="cv">\u25BE</span></button><div id="kpilist"'+(popExp.kpi?'':' hidden')+'>'+grp+'</div>':'';
+ return cards+other+det+'<p class="ssub" style="margin:10px 0 0">Same case data as the <a href="../Customer-Care/Performance/" style="color:var(--hero)">Performance</a> page. Time per KPI isn\u2019t shown \u2014 the tracker sees the page open, not which request it is for.</p>';}
 let PERF=null;   // {day, data, at} — one day's perfLoad, shared by both CC people
-function ccHtml(login){return (PERF&&PERF.day===day&&PERF.data)?ccCards(PERF.data,login):'<div style="padding:4px 0">'+Array(4).fill('<div class="sk" style="width:60%;margin:8px 0"></div>').join('')+'</div>'}
+function ccHtml(login){return (PERF&&PERF.day===day&&PERF.data)?ccPanel(PERF.data,login):'<div style="padding:4px 0">'+Array(4).fill('<div class="sk" style="width:60%;margin:8px 0"></div>').join('')+'</div>'}
 async function ccLoad(login,n){
- if(PERF&&PERF.day===day&&PERF.data&&(day!==todayStr()||Date.now()-PERF.at<45000)){const el=$('ccbody');if(el)el.innerHTML=ccCards(PERF.data,login);return}
+ if(PERF&&PERF.day===day&&PERF.data&&(day!==todayStr()||Date.now()-PERF.at<45000)){const el=$('ccbody');if(el)el.innerHTML=ccPanel(PERF.data,login);return}
  let r;try{const s=sess(),h={};if(s&&s.token)h['X-Tomahawk-Session']=s.token;
   r=await (await fetch(WORKER+'?action=perfLoad&from='+day+'&to='+day,{headers:h})).json()}catch(e){r=null}
  if(r&&r.ok){PERF={day,data:r,at:Date.now()}}
  if($('ov').hidden||+($('modal').dataset.n)!==n)return;   // popup closed or changed
- const el=$('ccbody');if(el)el.innerHTML=(r&&r.ok)?ccCards(r,login):'<p class="ssub" style="margin:0">Could not load the customer-care numbers.</p>';}
-let DATA=null, day=null, open=null, ADMIN=false, popExp={apps:false,logs:false};
+ const el=$('ccbody');if(el)el.innerHTML=(r&&r.ok)?ccPanel(r,login):'<p class="ssub" style="margin:0">Could not load the customer-care numbers.</p>';}
+let DATA=null, day=null, open=null, ADMIN=false, popExp={apps:false,logs:false,kpi:false};
 
 function fmtDay(d){const [y,m,dd]=d.split('-').map(Number),dt=new Date(Date.UTC(y,m-1,dd));
  return ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][dt.getUTCDay()]+' '+dd+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m-1]}
@@ -349,8 +375,10 @@ function openPerson(n){
 }
 
 // — events —
-$('list').addEventListener('click',e=>{const r=e.target.closest('.r[data-n]');if(r){popExp={apps:false,logs:false};openPerson(+r.dataset.n)}});
-$('ov').addEventListener('click',async e=>{const tg=e.target.closest('[data-applist],[data-fdlog]');
+$('list').addEventListener('click',e=>{const r=e.target.closest('.r[data-n]');if(r){popExp={apps:false,logs:false,kpi:false};openPerson(+r.dataset.n)}});
+$('ov').addEventListener('click',async e=>{const kt=e.target.closest('[data-kpilist]');
+ if(kt){const l=$('kpilist');if(l){const o=l.hasAttribute('hidden');l.toggleAttribute('hidden');popExp.kpi=o;kt.classList.toggle('open',o);const lbl=kt.querySelector('.lbl');if(lbl)lbl.textContent=o?'Hide the requests':'Show the requests behind these numbers'}return}
+ const tg=e.target.closest('[data-applist],[data-fdlog]');
  if(tg){const isA=tg.hasAttribute('data-applist'),l=$(isA?'applist':'fdlog');if(l){const o=l.hasAttribute('hidden');l.toggleAttribute('hidden');popExp[isA?'apps':'logs']=o;tg.classList.toggle('open',o);const lbl=tg.querySelector('.lbl');if(lbl)lbl.textContent=o?(isA?'Hide app breakdown':'Hide full day logs'):(isA?'Show app breakdown ('+l.children.length+' apps)':'Show full day logs ('+l.children.length+' entries)')}return}
  const rm=e.target.closest('[data-rm]');if(!rm)return;
  if(!confirm('Remove this PC from Team Day?\n\nIts past times stay in the records. If the tracker is still running on it, it will stop and remove itself within a few minutes.'))return;
