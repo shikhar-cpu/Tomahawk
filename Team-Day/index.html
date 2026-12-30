@@ -34,7 +34,8 @@ html:not([data-theme=dark]) .icon-sun{display:none}html[data-theme=dark] .icon-m
 .header-logout-btn[hidden]{display:none}.header-logout-btn:hover{border-color:var(--not);color:var(--not)}
 .btn{min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:10px;background:var(--card);font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap}
 .btn:hover{background:var(--ground)}.btn.main{background:var(--hero);border-color:var(--hero);color:#181818}.btn.main:hover{background:var(--hero-hover)}
-.btn.sm{min-height:38px;padding:0 13px;font-size:13.5px}.btn.red{color:var(--not);border-color:var(--not)}
+.btn.sm{min-height:38px;padding:0 13px;font-size:13.5px}.btn.red{color:var(--not);border-color:var(--not)}.btn.red:hover{background:var(--not);color:#fff}.btn[disabled]{opacity:.55;pointer-events:none}
+.rm{padding:10px 2px 2px;text-align:right}
 main{padding:24px 32px 56px;max-width:1680px;margin:0 auto}
 .top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
 h1{font-size:26px;font-weight:800;display:flex;align-items:center}h1:before{content:"";display:inline-block;width:6px;height:20px;background:var(--hero);transform:skewX(-18deg);margin-right:11px;border-radius:1px}
@@ -189,7 +190,8 @@ function draw(){
   else{h+='<span class="bar">'+segs.map(o=>{const g=appGroup(o.a,o.k,d.groups),lab=o.k==='l'?'PC locked':o.k==='i'?'Idle':o.k==='w'?'Waiting for '+o.a:o.a;
      return '<span data-t="'+esc(lab+', '+ck(o.s)+' to '+ck(o.e)+', '+hm(o.e-o.s))+'" style="left:'+((Math.max(o.s,d0+A)-d0-A)/span*100)+'%;width:'+(Math.max(0,(Math.min(o.e,d0+B)-Math.max(o.s,d0+A)))/span*100)+'%;background:var('+C[g][1]+')"></span>'}).join('')+'</span>'+
     Object.keys(C).map(c=>'<span class="num"><em>'+C[c][0].replace(' yet','').replace('Idle or locked','Idle')+'</em>'+(s[c]?hm(s[c]):'0m')+'</span>').join('')+'<span class="ch">&rsaquo;</span></button>';
-   if(open===n)h+=detail(segs,d.groups)}
+   }
+   if(open===n){if(joined)h+=detail(segs,d.groups);if(ADMIN)h+='<div class="rm"><button class="btn sm red" data-rm="'+pc.id+'" type="button">Remove this PC</button></div>'}
  });
  $('list').innerHTML=h;
  $('foot').innerHTML=(ADMIN?'Kept for '+d.keep_days+' days, then removed. ':'')+'Times are India time. Hours: '+ck(d0+A)+' to '+ck(d0+B)+'. "Waiting for Claude" or the portal counts as work.';
@@ -211,7 +213,10 @@ function detail(segs,groups){
 }
 
 // — events —
-$('list').addEventListener('click',e=>{const r=e.target.closest('.r[data-n]');if(r&&!e.target.closest('select')){open=open===+r.dataset.n?null:+r.dataset.n;draw()}});
+$('list').addEventListener('click',async e=>{
+ const rm=e.target.closest('[data-rm]');
+ if(rm){e.stopPropagation();if(!confirm('Remove this PC from Team Day?\n\nIts past times stay in the records. If the tracker is still running on it, it will stop and remove itself within a few minutes.'))return;rm.disabled=true;const res=await api('pcOff',{method:'POST',body:{id:+rm.dataset.rm}});if(res.ok){toast('PC removed');open=null;load()}else{rm.disabled=false;toast(res.error||'Could not remove')}return}
+ const r=e.target.closest('.r[data-n]');if(r&&!e.target.closest('select')){open=open===+r.dataset.n?null:+r.dataset.n;draw()}});
 $('list').addEventListener('change',async e=>{const sel=e.target.closest('select[data-app]');if(!sel)return;
  const res=await api('pcRule',{method:'POST',body:{app:sel.dataset.app,grp:sel.value}});if(res.ok){DATA.groups[sel.dataset.app.toLowerCase()]=sel.value;toast('Saved');draw()}else toast(res.error||'Could not save')});
 $('list').addEventListener('mousemove',e=>{const t=e.target.dataset.t,tip=$('tip');if(!t){tip.style.display='none';return}tip.style.display='block';tip.textContent=t;tip.style.left=Math.min(e.clientX+12,innerWidth-270)+'px';tip.style.top=(e.clientY+16)+'px'});
