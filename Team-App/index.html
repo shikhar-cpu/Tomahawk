@@ -37,6 +37,7 @@ h1{font-size:26px;font-weight:800;line-height:1.25;overflow-wrap:anywhere}
 .op:active{background:var(--soft)}
 .op:focus-visible,.hb:focus-visible{outline:2px solid var(--hero);outline-offset:2px}
 @media(hover:hover){.op:hover{border-color:var(--hero)}}
+.pend{flex:none;margin-left:auto;padding:4px 12px;border-radius:999px;background:var(--hero);color:#181818;font-size:13px;font-weight:700;white-space:nowrap}
 .ic{flex:none;width:48px;height:48px;border-radius:10px;background:var(--soft);color:var(--icon);display:grid;place-items:center}
 .net{display:inline-flex;align-items:center;gap:8px;margin-top:12px;padding:6px 12px;border:1px solid var(--line);border-radius:999px;background:var(--card);font-size:13px;font-weight:600}
 .net i{width:9px;height:9px;border-radius:9px;background:var(--ok);flex:none}
@@ -58,13 +59,13 @@ h1{font-size:26px;font-weight:800;line-height:1.25;overflow-wrap:anywhere}
 <main>
 <h1 id="hi"></h1><p class="date" id="date"></p><p class="net" id="net" role="status"><i></i><span></span></p>
 <div class="mods grid">
-<a class="op" id="scan" href="../Scan-Returns/"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M7 12h10"/></svg></span><span><b data-en="Scan Returns" data-hi="रिटर्न स्कैन करें"></b><small data-en="Scan the barcode of a returned parcel" data-hi="वापस आए पार्सल का बारकोड स्कैन करें"></small></span></a>
+<a class="op" id="scan" href="../Scan-Returns/"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M7 12h10"/></svg></span><span><b data-en="Scan Returns" data-hi="रिटर्न स्कैन करें"></b><small data-en="Scan the barcode of a returned parcel" data-hi="वापस आए पार्सल का बारकोड स्कैन करें"></small></span><span class="pend" id="pend" hidden></span></a>
 </div>
 </main>
 <div class="toast" id="toast" role="status"></div>
 <script>
 const $=i=>document.getElementById(i),root=document.documentElement;
-let L='en',name='',tm,state='ok';
+let L='en',name='',tm,state='ok',pend=null;
 try{name=((JSON.parse(localStorage.getItem('tm_session_v1'))||{}).display_name||'').trim()}catch(e){}
 function draw(){
   const h=new Date().getHours(),p=h<12?0:h<17?1:2,hi=L==='hi';
@@ -79,6 +80,7 @@ $('theme').onclick=()=>{const d=root.dataset.theme==='dark'?'light':'dark';root.
 const T=(e,h)=>L==='hi'?h:e;
 function toast(m){$('toast').textContent=m;$('toast').classList.add('on');clearTimeout(tm);tm=setTimeout(()=>$('toast').classList.remove('on'),2200)}
 function paint(){
+  $('pend').hidden=pend===null;$('pend').textContent=pend+T(' Pending',' बाकी');
   $('net').className='net'+(state==='ok'?'':' off');
   $('net').lastElementChild.textContent=state==='ok'?T('Online','ऑनलाइन'):state==='login'?T('Please log in again','फिर से लॉगिन करें'):T('No connection','कनेक्शन नहीं है');
 }
@@ -89,11 +91,37 @@ async function check(){
   paint();
 }
 $('scan').onclick=e=>{if(!navigator.onLine){e.preventDefault();toast(T('No internet. Scan Returns needs internet.','इंटरनेट नहीं है। स्कैन के लिए इंटरनेट चाहिए।'))}};
+// "1 Pending" on the card: customer care parcels delivered to us, not scanned yet (Naimuddin, 30-Dec-2026).
+// Same single login as Scan Returns (signIn there): the team login in use always wins on a shared phone.
+const KEY='tm_session_v1',sess=()=>{try{return JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){return null}};
+async function api(action,body){const s=sess(),h={'Content-Type':'application/json'};if(s&&s.token)h['X-Tomahawk-Session']=s.token;
+  return(await fetch('https://tomahawk-returns.naimuddin.workers.dev?action='+action,{method:'POST',headers:h,body:JSON.stringify({action,...body})})).json()}
+async function signIn(){
+  if(location.hostname!=='team.tomahawk.tools')return;
+  const r=await fetch('/Tomahawk/_sso',{credentials:'same-origin',cache:'no-store'}),n=r.ok?await r.json():null,s=sess();
+  if(!r.ok&&r.status!==401&&r.status!==404)return;
+  const drop=async()=>{await api('logout',{}).catch(()=>{});localStorage.removeItem(KEY)};
+  if(!n||!n.ok||!n.a){if(s&&s.sso)await drop();return}
+  if(s&&s.token&&s.username===n.u)return;
+  if(s&&s.token)await drop();
+  const a=await api('ssoLogin',{note:n.a});
+  if(a.ok&&a.token)localStorage.setItem(KEY,JSON.stringify({token:a.token,username:a.user.username,role:a.user.role,display_name:a.user.display_name,allowedApps:a.user.allowedApps||null,sso:true}));
+}
+let counting=false;
+async function count(){
+  if(counting)return;counting=true;
+  try{await signIn();let r=sess()?await api('ccScanToday',{count:true}):{};
+    if(r.authError&&sess()&&sess().sso){localStorage.removeItem(KEY);await signIn();r=sess()?await api('ccScanToday',{count:true}):{}}
+    pend=r.ok&&typeof r.pending==='number'?r.pending:null}catch(e){pend=null}finally{counting=false}
+  paint();
+}
+addEventListener('pageshow',e=>{if(e.persisted)count()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)count()});
 addEventListener('online',check);addEventListener('offline',check);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()});
 setInterval(()=>{if(!document.hidden)check()},30000);
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
-draw();check();
+draw();check();count();
 </script>
 </body>
 </html>
