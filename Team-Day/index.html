@@ -59,7 +59,7 @@ h1{font-size:26px;font-weight:800;display:flex;align-items:center}h1:before{cont
 .pie svg{flex:none;width:150px;height:150px}.pie .pt{font-size:16px;font-weight:800;fill:var(--ink)}.pie .ptl{font-size:9px;fill:var(--quiet);text-transform:uppercase;letter-spacing:.05em}
 .pcap{width:100%;font-size:11px;font-weight:700;color:var(--quiet);text-transform:uppercase;letter-spacing:.05em;margin-bottom:2px}
 .pleg{display:flex;flex-direction:column;gap:8px;font-size:12.5px;color:var(--ink);flex:1 1 150px;min-width:0}
-.pleg span{display:flex;align-items:center}.pleg i.d{width:9px;height:9px;border-radius:50%;flex:none;margin-right:8px}.pleg .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pleg .amt{margin-left:auto;color:var(--quiet);font-variant-numeric:tabular-nums;padding-left:10px;white-space:nowrap}
+.pleg span{display:flex;align-items:center}.pleg i.mk{width:11px;height:11px;border-radius:3px;flex:none;margin-right:8px}.pleg .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pleg .amt{margin-left:auto;color:var(--quiet);font-variant-numeric:tabular-nums;padding-left:10px;white-space:nowrap}
 .ic{position:relative;width:20px;height:20px;flex:none;display:inline-flex;align-items:center;justify-content:center;margin-right:9px;border-radius:5px;background:var(--box)}
 .ic em{font-style:normal;font-size:13px;line-height:1}.ic.svg{background:#fff}.ic.svg svg{width:13px;height:13px}.ic.badge{font-size:11px;font-weight:800;line-height:1}
 .modal.wide{max-width:min(1320px,95vw)}
@@ -70,7 +70,7 @@ h1{font-size:26px;font-weight:800;display:flex;align-items:center}h1:before{cont
 .chip{display:flex;flex-direction:column;gap:2px;background:var(--box);border-radius:12px;padding:9px 13px;min-width:88px;flex:1 1 88px}
 .chip b{font-size:17px;font-weight:800}
 .chip span{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--quiet);font-weight:600;text-transform:uppercase;letter-spacing:.03em}
-.chip i{width:9px;height:9px;border-radius:50%;flex:none}
+.chip i{width:10px;height:10px;border-radius:3px;flex:none}
 .ax{position:relative;height:16px}.ax span{position:absolute;transform:translateX(-50%);white-space:nowrap}.ax span:first-child{transform:none}.ax span:last-child{transform:translateX(-100%)}
 .ch{transition:transform .15s;color:var(--quiet);text-align:center;font-size:18px}.open .ch{transform:rotate(90deg)}
 .join{grid-column:2/-1;color:var(--quiet);font-size:13px}.join b{color:var(--ink)}
@@ -198,7 +198,7 @@ function donut(slices,clab,title,icons){slices=slices.filter(s=>s.m>0);const tot
  slices.forEach(sl=>{const frac=sl.m/tot;if(frac>=0.9999){seg+='<circle cx="'+cx+'" cy="'+cy+'" r="'+((R+r)/2)+'" fill="none" stroke="'+sl.color+'" stroke-width="'+(R-r)+'"/>';return}
   const a1=a0+frac*2*Math.PI,big=frac>0.5?1:0,x0=cx+R*Math.cos(a0),y0=cy+R*Math.sin(a0),x1=cx+R*Math.cos(a1),y1=cy+R*Math.sin(a1),xi1=cx+r*Math.cos(a1),yi1=cy+r*Math.sin(a1),xi0=cx+r*Math.cos(a0),yi0=cy+r*Math.sin(a0);
   seg+='<path d="M'+x0.toFixed(2)+' '+y0.toFixed(2)+'A'+R+' '+R+' 0 '+big+' 1 '+x1.toFixed(2)+' '+y1.toFixed(2)+'L'+xi1.toFixed(2)+' '+yi1.toFixed(2)+'A'+r+' '+r+' 0 '+big+' 0 '+xi0.toFixed(2)+' '+yi0.toFixed(2)+'Z" fill="'+sl.color+'"/>';a0=a1});
- const leg=slices.map(sl=>'<span>'+(icons?appIcon(sl.label):'<i class="d" style="background:'+sl.color+'"></i>')+'<span class="nm">'+esc(sl.label)+'</span><span class="amt">'+hm(sl.m)+' \u00B7 '+Math.round(sl.m/tot*100)+'%</span></span>').join('');
+ const leg=slices.map(sl=>'<span>'+(icons?appIcon(sl.label):'<i class="mk" style="background:'+sl.color+'"></i>')+'<span class="nm">'+esc(sl.label)+'</span><span class="amt">'+hm(sl.m)+' \u00B7 '+Math.round(sl.m/tot*100)+'%</span></span>').join('');
  return '<div class="pie">'+(title?'<div class="pcap">'+title+'</div>':'')+'<svg viewBox="0 0 120 120" aria-hidden="true">'+seg+'<text x="60" y="57" text-anchor="middle" class="pt">'+hm(tot)+'</text><text x="60" y="72" text-anchor="middle" class="ptl">'+clab+'</text></svg><div class="pleg">'+leg+'</div></div>'}
 // donut of time by category (Work / Not sorted / …)
 function pie(cat){return donut(COLS.filter(c=>cat[c]>0).map(c=>({label:C[c][0].replace(' yet','').replace('Idle or locked','Idle'),m:cat[c],color:'var('+C[c][1]+')'})),'total','By type',false)}
