@@ -2010,11 +2010,13 @@ const ACTION_TIERS = {
   ccCloseRequest: 'manager_up',   // Customer Care: close a request with a reason (+ WhatsApp request_closed)
   ccMediaRequest: 'manager_up',   // Customer Care: ask for photos / video again (WhatsApp + upload link)
   ccInvoiceRequest: 'manager_up', // Customer Care: ask the customer to upload the invoice again (makes the link)
-  ccClaimsList: 'viewer_read', ccClaimGet: 'viewer_read', ccClaimFiles: 'viewer_read', // Customer Care: New requests
+  ccClaimsList: 'viewer_read', ccClaimGet: 'viewer_read', ccSentList: 'viewer_read', ccClaimFiles: 'viewer_read', // Customer Care: New requests
   ccInvoiceRead: 'viewer_read', // NV popup: AI read of the invoice photo → pre-fills Verify order (23-Dec-2026); reading only, never converts from here
   ccCaseSummary: 'viewer_read',   // case popup: AI summary (status, who handled it, resolution) — same data the viewer can already open; AI runs capped like AI READ
   ccCaseInterpret: 'viewer_read', // Customer Care popups: AI READ of the customer's words (23-Dec-2026) — same data the viewer can already open; AI runs are capped (cache + 2-min ↻ gap + daily cap)
   ccClaimAction: 'manager_up',
+  ccFixChoice: 'manager_up',
+  ccCaseMark: 'manager_up',   // Customer Care: sent outside the portal (MCF) / move to Technical questions / waiting on… / hold (30-Dec-2026)   // Customer Care: approve with choices (spare part / must come back) + approval mail (30-Dec-2026)
   ccPaymentInfo: 'manager_up', ccPaymentCreate: 'manager_up', ccPaymentVoid: 'manager_up', ccPaymentGet: 'viewer_read', ccPaymentFinal: 'manager_up', ccPaymentSkipRepair: 'manager_up', ccPaymentWaive: 'manager_up', ccCouponGet: 'viewer_read', ccCouponSend: 'manager_up', ccCouponCancel: 'manager_up',
   ccVersion: 'viewer_read', // Customer Care Dashboard: tiny "anything changed?" check (every 15 s) // Repair payments (Zoho Books)
   ccLogisticsQuote: 'manager_up', // Out-of-warranty pickup + delivery quote (Delhivery + Ekart rates, Amazon dimensions)
@@ -2345,7 +2347,7 @@ const ACTION_TIERS = {
 
 // Actions that need a valid session + role even when enforce_auth = '0'.
 // Only add actions whose frontend already sends X-Tomahawk-Session.
-const ALWAYS_GATED = new Set(['pcDay', 'fbrLoad', 'fbrGet', 'fbrArrive', 'fbrReceive', 'fbrClose', 'fbrReopen', 'fbrTask', 'fbrPutaway', 'fbrPoPlan', 'fbrPoCreate', 'fbrPoCancel', 'fbrSkuSet', 'fbrExtraOk', 'fbrApprove', 'fbrPhotoAdd', 'fbrPhotoDel', 'ccDeliveredDate', 'mailBotList', 'mailBotZohoOpen', 'mailBotThread', 'mailBotRefine', 'mailBotRedraft', 'mailBotLearn', 'mailBotLessons', 'mailBotLessonDelete', 'mailBotRate', 'mailBotTest', 'mailBotSend', 'mailBotTemplates', 'ccNotesList', 'ccNoteAdd', 'ccCallTry', 'ccCallStart', 'ccCallList', 'ccApprovalPending', 'ccApprovalCreate', 'ccApprovalList', 'ccApprovalGet', 'ccApprovalDraftGet', 'ccApprovalDraftSave', 'ccApprovalDraftDelete', 'ccResolutionGet', 'ccResolutionSave', 'ccRemarkDraft', 'ccSlipPrints', 'ccSlipPrinted', 'otherCourierCreate', 'otherCourierUpdate', 'ccDrnToWrn', 'ccClaimsList', 'ccClaimGet', 'ccClaimFiles', 'ccCaseInterpret', 'ccCaseSummary', 'ccInvoiceRead', 'ccClaimAction', 'ccInvoiceRequest', 'ccMediaRequest', 'ccCloseRequest', 'ccAnalyticsData',
+const ALWAYS_GATED = new Set(['pcDay', 'fbrLoad', 'fbrGet', 'fbrArrive', 'fbrReceive', 'fbrClose', 'fbrReopen', 'fbrTask', 'fbrPutaway', 'fbrPoPlan', 'fbrPoCreate', 'fbrPoCancel', 'fbrSkuSet', 'fbrExtraOk', 'fbrApprove', 'fbrPhotoAdd', 'fbrPhotoDel', 'ccDeliveredDate', 'mailBotList', 'mailBotZohoOpen', 'mailBotThread', 'mailBotRefine', 'mailBotRedraft', 'mailBotLearn', 'mailBotLessons', 'mailBotLessonDelete', 'mailBotRate', 'mailBotTest', 'mailBotSend', 'mailBotTemplates', 'ccNotesList', 'ccNoteAdd', 'ccCallTry', 'ccCallStart', 'ccCallList', 'ccApprovalPending', 'ccApprovalCreate', 'ccApprovalList', 'ccApprovalGet', 'ccApprovalDraftGet', 'ccApprovalDraftSave', 'ccApprovalDraftDelete', 'ccResolutionGet', 'ccResolutionSave', 'ccRemarkDraft', 'ccSlipPrints', 'ccSlipPrinted', 'otherCourierCreate', 'otherCourierUpdate', 'ccDrnToWrn', 'ccClaimsList', 'ccClaimGet', 'ccSentList', 'ccClaimFiles', 'ccCaseInterpret', 'ccCaseSummary', 'ccInvoiceRead', 'ccClaimAction', 'ccFixChoice', 'ccCaseMark', 'ccInvoiceRequest', 'ccMediaRequest', 'ccCloseRequest', 'ccAnalyticsData',
   'ccPaymentInfo', 'ccPaymentCreate', 'ccPaymentGet', 'ccPaymentVoid', 'ccPaymentFinal', 'ccPaymentSkipRepair', 'ccPaymentWaive', 'ccCouponGet', 'ccCouponSend', 'ccCouponCancel', 'ccLogisticsQuote', 'ccVersion',
   'shopShipList', 'shopShipRefresh', 'shopShipReceived', 'amzClaimList', 'amzClaimSet',
   'dsProducts', 'dsList', 'dsCreate', 'dsCancel', 'dsHandover',
@@ -4714,7 +4716,16 @@ const portalWorker = {
           ns.forEach(n => { noteOf[n.case_key] = { note: n.note, by: n.by_user, at: String(n.created_at || '').replace(' ', 'T') + 'Z' }; });
         } catch (e) { /* no notes table yet */ }
         const lastNote = r => [noteOf[r.claim_id], noteOf[r.prev_claim_id]].filter(Boolean).sort((x, y) => String(y.at).localeCompare(String(x.at)))[0] || null;
-        return json({ ok: true, requests: rows.map(r => ({ ...r, pay: payOf[r.claim_id] || null, last_note: lastNote(r), events: srEvents(r), events_json: undefined })) });
+        // Answered calls (read only): the page uses it to tell "New" from "To review"
+        const calledOf = {};
+        let callsUnknown = false;
+        try {
+          const cs = (await env.DB.prepare("SELECT case_key, MAX(created_at) at FROM cc_calls WHERE result = 'answered' GROUP BY case_key").all()).results || [];
+          cs.forEach(c => { calledOf[c.case_key] = String(c.at || '').replace(' ', 'T') + 'Z'; });
+        } catch (e) {   // "no table yet" = nobody was called; any other failure = we don't know
+          if (!/no such table/i.test(String(e && e.message))) { callsUnknown = true; console.error('ccClaimsList calls:', e.message); }
+        }
+        return json({ ok: true, calls_unknown: callsUnknown, requests: rows.map(r => ({ ...r, calls_unknown: callsUnknown || undefined, pay: payOf[r.claim_id] || null, last_note: lastNote(r), called_at: calledOf[r.claim_id] || calledOf[r.prev_claim_id] || null, events: srEvents(r).map(e => e && e.kind === 'sent_msg' ? { at: e.at, kind: e.kind, by: e.by, channel: e.channel } : e), events_json: undefined })) });
       }
       if (request.method === 'GET' && action === 'ccClaimGet') {
         await ensureServiceRequestCols(env.DB);
@@ -4723,6 +4734,10 @@ const portalWorker = {
         if (!row) return json({ ok: false, error: 'No such request' }, 404);
         delete row.ip;
         return json({ ok: true, request: { ...row, events: srEvents(row), events_json: undefined } });
+      }
+      if (request.method === 'GET' && action === 'ccSentList') {
+        try { return json(await srSentList(env, String(url.searchParams.get('claim_id') || '').trim())); }
+        catch (e) { console.error('ccSentList:', e.message); return json({ ok: false, error: 'Could not read what was sent' }, 500); }
       }
       if (request.method === 'GET' && action === 'ccClaimFiles') {
         await ensureServiceRequestCols(env.DB);
@@ -4863,6 +4878,7 @@ const portalWorker = {
           if (!row) return json({ ok: false, error: 'No such request' }, 404);
           const user = authResult.user || (await resolveSession(request, env.DB));
           const who = (user && user.username) || 'admin';
+          if (await srHoldBlocksId(env.DB, id, user)) return json({ ok: false, error: 'On hold by Shikhar' }, 400);
           // A double click within 2 minutes is the same share
           const dup = await env.DB.prepare("SELECT id, created_at FROM cc_shares WHERE claim_id = ? AND kind = ? AND created_at >= datetime('now', '-2 minutes') LIMIT 1").bind(id, kind).first();
           if (dup) return json({ ok: true, id: dup.id, dup: true });
@@ -5232,6 +5248,20 @@ const portalWorker = {
         const user = authResult.user || (await resolveSession(request, env.DB));
         if (!user) return json({ ok: false, error: 'Please log in again' }, 401);
         const r = await srAction(env, user, body || {});
+        return json(r, r.ok ? 200 : 400);
+      }
+      // ── Case marks (30-Dec-2026) — see srCaseMark ──
+      if (request.method === 'POST' && act === 'ccCaseMark') {
+        const user = authResult.user || (await resolveSession(request, env.DB));
+        if (!user || !roleAllowed(user.role, 'manager_up')) return json({ ok: false, error: 'Please log in again' }, 401);
+        const r = await srCaseMark(env, user, body || {});
+        return json(r, r.ok ? 200 : 400);
+      }
+      // ── Approve with choices (30-Dec-2026) — see srFixChoice ──
+      if (request.method === 'POST' && act === 'ccFixChoice') {
+        const user = authResult.user || (await resolveSession(request, env.DB));
+        if (!user) return json({ ok: false, error: 'Please log in again' }, 401);
+        const r = await srFixChoice(env, user, body || {});
         return json(r, r.ok ? 200 : 400);
       }
       // ── Invoice re-upload (29-Oct-2026) — see srInvoiceRequest / srInvoiceUpload ──
@@ -8293,9 +8323,11 @@ const portalWorker = {
           const jt = body.job_type === 'Replacement' ? 'Replacement' : body.job_type === 'Repair' ? 'Repair' : '';
           const ids = (Array.isArray(body.order_ids) ? body.order_ids : []).map(x => String(x || '').trim()).filter(Boolean).slice(0, 10);
           if (!jt || !ids.length) return json({ ok: false, error: 'order_ids and job_type (Repair / Replacement) required' }, 400);
-          const who = ((await resolveSession(request, env.DB)) || {}).username || 'admin';
+          const sessionUser = await resolveSession(request, env.DB);
+          const who = (sessionUser || {}).username || 'admin';
           const rows = (await env.DB.prepare('SELECT id, order_id, direction, claim_id, payload_json FROM delhivery_orders WHERE order_id IN (' + ids.map(() => '?').join(',') + ')').bind(...ids).all()).results || [];
           if (!rows.length) return json({ ok: false, error: 'Orders not found' }, 404);
+          for (const x of rows) if (await srHoldBlocksBooking(env.DB, { order: x.order_id, claim_id: x.claim_id || body.claim_id }, sessionUser)) return json({ ok: false, error: 'On hold by Shikhar' }, 400);
           const stmts = rows.map(r => {
             if (r.direction === 'reverse') return env.DB.prepare('UPDATE delhivery_orders SET job_type = ? WHERE id = ?').bind(jt, r.id);
             const fj = jt === 'Repair' ? 'Repaired' : 'Replacement';
@@ -8607,12 +8639,13 @@ const portalWorker = {
           const who = ((await resolveSession(request, env.DB)) || {}).username || 'unknown';
           const rv = await env.DB.prepare("SELECT * FROM delhivery_orders WHERE order_id = ? AND direction = 'reverse' AND delhivery_ok = 1").bind(oid).first();
           if (!rv) return json({ ok: false, error: 'No booked reverse pickup with that Order ID' }, 404);
+          if (await srHoldBlocksBooking(env.DB, { order: oid, claim_id: rv.claim_id }, await resolveSession(request, env.DB))) return json({ ok: false, error: 'On hold by Shikhar' }, 400);
           if (!rv.received_at) return json({ ok: false, error: 'Mark the parcel Received first' }, 400);
           if (body.undo) {
             const fw = rv.linked_order_id ? await env.DB.prepare("SELECT track_stage, cancelled_at FROM delhivery_orders WHERE order_id = ? AND delhivery_ok = 1").bind(rv.linked_order_id).first() : null;
             if (fw && !fw.cancelled_at && fw.track_stage !== 'Cancelled') return json({ ok: false, error: 'A send-back is already booked — cancel it first.' }, 400);
             await env.DB.prepare('UPDATE delhivery_orders SET repair_done_at = NULL, repair_done_by = NULL WHERE order_id = ?').bind(oid).run();
-            if (rv.claim_id) await srAddEvent(env.DB, rv.claim_id, { by: who, kind: 'note', note: 'Step 5 reopened (Repair done undone)' }, {});
+            if (rv.claim_id) await srAddEvent(env.DB, rv.claim_id, { by: who, kind: 'note', note: 'Inspect & Repair reopened (Repair done undone)' }, {});
             return json({ ok: true });
           }
           if (rv.claim_id) {
@@ -8651,6 +8684,7 @@ const portalWorker = {
           const amount = body.amount == null || body.amount === '' ? null : Number(body.amount);
           const r = await env.DB.prepare("SELECT * FROM delhivery_orders WHERE order_id = ? AND direction = 'reverse' AND delhivery_ok = 1").bind(oid).first();
           if (!r) return json({ ok: false, error: 'Pickup not found' }, 404);
+          if (await srHoldBlocksBooking(env.DB, { order: oid, claim_id: r.claim_id }, await resolveSession(request, env.DB))) return json({ ok: false, error: 'On hold by Shikhar' }, 400);
           if (!r.received_at) return json({ ok: false, error: 'Mark the parcel received first' }, 400);
           if (r.refunded_at) return json({ ok: false, error: 'Already refunded' }, 400);
           if (amount !== null && !(amount > 0)) return json({ ok: false, error: 'Refund amount must be more than 0' }, 400);
@@ -8785,7 +8819,8 @@ const portalWorker = {
           await ensureDelhiveryTable(env.DB);
           const oid = String(body.order_id || '').trim();
           if (!oid) return json({ ok: false, error: 'order_id required' }, 400);
-          const row = await env.DB.prepare("SELECT received_at, bank_submitted_at, resolution, refund_approved_at FROM delhivery_orders WHERE order_id = ? AND direction = 'reverse' AND delhivery_ok = 1").bind(oid).first();
+          const row = await env.DB.prepare("SELECT claim_id, received_at, bank_submitted_at, resolution, refund_approved_at FROM delhivery_orders WHERE order_id = ? AND direction = 'reverse' AND delhivery_ok = 1").bind(oid).first();
+          if (row && await srHoldBlocksBooking(env.DB, { order: oid, claim_id: row.claim_id }, await resolveSession(request, env.DB))) return json({ ok: false, error: 'On hold by Shikhar' }, 400);
           if (!row || !row.received_at) return json({ ok: false, error: 'Mark the parcel received first' }, 400);
           if (row.resolution === 'refund' && !row.refund_approved_at) return json({ ok: false, error: 'Refund must be approved (Admin / Shikhar) first' }, 400);
           const utr = String(body.utr || '').trim().slice(0, 40);
@@ -8829,6 +8864,7 @@ const portalWorker = {
         if (act === 'ekartCreateOrder') {
           await ensureDelhiveryTable(env.DB);
           const o = body.order || {};
+          if (await srHoldBlocksBooking(env.DB, o, await resolveSession(request, env.DB))) return json({ ok: false, error: 'On hold by Shikhar' }, 400);
           const isReverse = o.direction === 'reverse';
           if (isReverse) o.payment_mode = 'Pickup';
           const required = ['name', 'add', 'pin', 'city', 'state', 'phone', 'order', 'payment_mode', 'products_desc', 'quantity', 'total_amount'];
@@ -8877,6 +8913,7 @@ const portalWorker = {
         if (act === 'selfShipCreate') {
           await ensureDelhiveryTable(env.DB);
           const o = body.order || {};
+          if (await srHoldBlocksBooking(env.DB, o, await resolveSession(request, env.DB))) return json({ ok: false, error: 'On hold by Shikhar' }, 400);
           const required = ['name', 'add', 'pin', 'phone', 'order', 'products_desc', 'job_type', 'self_courier'];
           const missing = required.filter(f => o[f] === undefined || o[f] === null || String(o[f]).trim() === '');
           if (missing.length) return json({ ok: false, error: 'Missing required field(s): ' + missing.join(', ') }, 400);
@@ -8951,6 +8988,7 @@ const portalWorker = {
         if (act === 'otherCourierCreate') {
           await ensureDelhiveryTable(env.DB);
           const o = body.order || {};
+          if (await srHoldBlocksBooking(env.DB, o, await resolveSession(request, env.DB))) return json({ ok: false, error: 'On hold by Shikhar' }, 400);
           if (o.direction === 'reverse') return json({ ok: false, error: 'Other courier is for parcels going out only' }, 400);
           const required = ['name', 'add', 'pin', 'phone', 'order', 'products_desc', 'job_type'];
           const missing = required.filter(f => o[f] === undefined || o[f] === null || String(o[f]).trim() === '');
@@ -9046,6 +9084,8 @@ const portalWorker = {
           const oid = String(body.order_id || '').trim();
           if (!oid) return json({ ok: false, error: 'order_id required' }, 400);
           const sessionUser = (await resolveSession(request, env.DB)) || {};
+          const held = await env.DB.prepare('SELECT claim_id FROM delhivery_orders WHERE order_id = ?').bind(oid).first();
+          if (await srHoldBlocksBooking(env.DB, { order: oid, claim_id: held && held.claim_id }, sessionUser)) return json({ ok: false, error: 'On hold by Shikhar' }, 400);
           const r = await env.DB.prepare(
             "UPDATE delhivery_orders SET cust_called_at = ?, cust_called_by = ? WHERE order_id = ? AND COALESCE(direction, 'forward') = 'forward' AND delhivery_ok = 1"
           ).bind(new Date().toISOString(), sessionUser.username || 'unknown', oid).run();
@@ -9056,6 +9096,7 @@ const portalWorker = {
         if (act === 'delhiveryCreateOrder') {
           await ensureDelhiveryTable(env.DB);
           const o = body.order || {};
+          if (await srHoldBlocksBooking(env.DB, o, await resolveSession(request, env.DB))) return json({ ok: false, error: 'On hold by Shikhar' }, 400);
           // Reverse pickup = same Delhivery create call with payment_mode
           // "Pickup": Delhivery collects from the customer (name/add/pin
           // below) and delivers to our pickup_location warehouse.
@@ -12111,7 +12152,7 @@ async function srEmailCustomer(env, row, subject, bodyLines) {
   ].join('\n');
   try {
     // no-reply@tomahawk.tools via Resend only (20-Nov-2026) — never from a Gmail mailbox
-    await sendNoReplyEmail(env, { to: row.email, subject: subject + ' · ' + row.claim_id, text });
+    await sendNoReplyEmail(env, { to: row.email, subject: subject + ' · ' + row.claim_id, text, claim: row.claim_id });
     return true;
   } catch (e) { console.error('service request email failed', row.claim_id, e.message); return false; }
 }
@@ -12220,8 +12261,12 @@ async function srJoinLostBookings(env, orderId) {
     if (!m) continue;
     // F… is a request's own parcel only when it is a free / spare part; other F… are send-backs
     if (m[1] === 'F' && !/^(foc|spare part)$/i.test(o.job_type || '')) continue;
-    const row = await env.DB.prepare("SELECT claim_id, case_id FROM warranty_claims WHERE claim_id = ? AND COALESCE(status, 'new') NOT IN ('closed', 'not_covered')").bind(m[2]).first();
+    const row = await env.DB.prepare("SELECT claim_id, case_id, foc_state, foc_part, events_json FROM warranty_claims WHERE claim_id = ? AND COALESCE(status, 'new') NOT IN ('closed', 'not_covered')").bind(m[2]).first();
     if (!row) continue;
+    // Hold by Shikhar: the portal doesn't move a held request by itself. It joins after the release
+    // (a booking made by Shikhar / an admin is saved by the browser's own approve).
+    if ((srMarkWaitNow(row) || {}).on === 'hold') continue;
+    const mcfSent = row.foc_state === 'sent_mcf';   // same move as srAction approve, so the MCF banner / guard stop
     let old = null;
     if (row.case_id) {
       // Re-booked pickup whose save was lost: only the backup joins it, and only once the old one is dead.
@@ -12232,7 +12277,8 @@ async function srJoinLostBookings(env, orderId) {
       await srLogPickupCancel(env.DB, row.claim_id, old);
     }
     await srAddEvent(env.DB, row.claim_id, { by: orderId ? (o.created_by || 'system') : 'system', kind: old ? 'rebooked' : 'approve', case_id: o.order_id, emailed: false, auto: 1,
-      note: orderId ? null : 'Joined by the portal: ' + o.order_id + ' was booked by ' + (o.created_by || 'unknown') + (old ? ' and replaces cancelled ' + old.order_id : ' but not saved on this request') }, { status: 'approved', case_id: o.order_id });
+      note: orderId ? null : 'Joined by the portal: ' + o.order_id + ' was booked by ' + (o.created_by || 'unknown') + (old ? ' and replaces cancelled ' + old.order_id : ' but not saved on this request') },
+      { status: 'approved', case_id: o.order_id, ...(mcfSent ? { foc_state: 'sent_mcf_then_booked' } : {}) });
     if (old) await env.DB.prepare('UPDATE delhivery_orders SET prev_order_id = ? WHERE order_id = ?').bind(old.order_id, o.order_id).run();
     await setOrderClaimId(env.DB, o.order_id, row.claim_id);
     n++;
@@ -12250,6 +12296,15 @@ async function srAction(env, user, b) {
   const row = await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ? OR prev_claim_id = ?').bind(claimId, claimId).first();
   if (!row) return { ok: false, error: 'No such request' };
   if (kind === 'approve' && isTestId(row.claim_id)) return { ok: false, error: TEST_NO_BOOKING };
+  // ⛔ Hold by Shikhar (30-Dec-2026): only notes go through until he (or an admin) releases it
+  const held = srMarkWaitNow(row);
+  if (held && held.on === 'hold' && kind !== 'note' && !(user && (user.role === 'admin' || String(user.username || '').toLowerCase() === 'shikhar')))
+    return { ok: false, error: 'On hold by Shikhar — only notes until he releases it' };
+  // Part already sent outside the portal (Amazon MCF / warehouse): a booking needs an explicit "send another"
+  if ((kind === 'resolve' || kind === 'not_covered') && row.foc_state === 'sent_mcf' && !row.case_id && !canApproveRefund(user))
+    return { ok: false, error: 'Free part already sent. Only Shikhar can close.' };
+  if (kind === 'approve' && row.foc_state === 'sent_mcf' && !row.case_id && b.send_another !== true)
+    return { ok: false, error: 'A free ' + (row.foc_part || 'part') + ' was already sent (' + (row.foc_why || 'outside the portal') + '). Use "Send another" only if Shikhar says.' };
   if (kind === 'approve' && /^NV-/.test(row.claim_id)) return { ok: false, error: 'Verify the order first (Verify order tab)' };
   let rebookOf = null;   // set when this approve re-books a courier-cancelled pickup
   let focInsteadOf = null;   // set when an FOC part goes out instead of re-booking a cancelled pickup (10-Dec-2026)
@@ -12292,6 +12347,7 @@ async function srAction(env, user, b) {
       if (!sp || sp.status !== 'paid') return { ok: false, error: 'The spare part payment is not paid yet.' };
     }
     sets.case_id = caseId;
+    if (row.foc_state === 'sent_mcf') sets.foc_state = 'sent_mcf_then_booked';   // the MCF banner / guard stop once something is booked
   }
   // Re-booked from a different address (27-Dec-2026): saved on the request, the old one stays in the history.
   // Name / mobile of the pickup stay on the booking only, the customer's own number is never replaced here.
@@ -12324,7 +12380,394 @@ async function srAction(env, user, b) {
   if (rebookOf) await env.DB.prepare('UPDATE delhivery_orders SET prev_order_id = ? WHERE order_id = ?').bind(rebookOf, sets.case_id).run();
   // The booked pickup now carries the request ID → Dashboard shows it as the case ID.
   if (sets.case_id) { await ensureDelhiveryTable(env.DB); await setOrderClaimId(env.DB, sets.case_id, row.claim_id); }
+  // Free part / spare part booked → the customer gets the "on its way" mail with the AWB (30-Dec-2026). Never blocks the action.
+  if (kind === 'approve' && (b.foc === true || b.spare === true) && sets.case_id) {
+    let fm;
+    try { fm = await srSendFocShipped(env, row, sets.case_id, b.spare === true, (user && user.username) || 'unknown'); }
+    catch (e) { fm = { sent: false, error: e.message }; }
+    if (fm.sent || fm.error || /AWB/.test(fm.skipped || ''))
+      await srAddEvent(env.DB, row.claim_id, { by: 'system', kind: 'part_mail', emailed: !!fm.sent,
+        note: fm.sent ? 'Part mail sent: ' + fm.courier + ' ' + fm.awb + ' (BCC Shikhar)' + (fm.whatsapp && fm.whatsapp.sent ? ' + WhatsApp' : '')
+          : 'Part mail NOT sent: ' + (fm.error || fm.skipped) }, {}).catch(() => {});
+    if (fm.sent) emailed = true;
+  }
   return { ok: true, emailed };
+}
+
+// ══ APPROVE WITH CHOICES (30-Dec-2026, SK approved the design) ════════════
+// Two staff buttons on an under-warranty request:
+//   mode 'part'   → "Approve: spare part can fix it" (part name + "sits inside the machine" tick)
+//   mode 'return' → "Approve: product must come back"
+// The customer gets ONE approval mail, in the same thread as "We've received your request"
+// (In-Reply-To / References = that mail's fixed Message-ID), with tap-to-choose boxes that open
+// WhatsApp with "<CLAIM>: <choice>". BCC shikhar@ (SK's rule for free-replacement mails).
+// Once per request per mode: a tm_settings row is the lock (taken before the send, freed if the
+// send fails) and Resend's Idempotency-Key catches a retry of the same send. Saved as a
+// 'fix_choice' event; the request's status is not changed.
+const SR_FIX_WA = '918928949415';
+const SR_FIX_BCC = 'shikhar@bullet.co.in';
+// OFF until SK gives a named yes for this new customer mail (same idea as SR_CUSTOMER_EMAILS).
+// While off, the buttons answer "switched off" and nothing is sent or saved.
+const SR_FIX_MAIL_ON = false;
+async function srFixChoice(env, user, b) {
+  await ensureServiceRequestCols(env.DB);
+  const claimId = String(b.claim_id || '').trim();
+  const mode = String(b.mode || '');
+  const noMail = b.no_mail === true;   // save the team's choice only: no email, no lock, nothing sent
+  if (!noMail && !SR_FIX_MAIL_ON) return { ok: false, error: 'The approval mail is switched off until Shikhar turns it on.' };
+  if (!claimId || !['part', 'return'].includes(mode)) return { ok: false, error: 'claim_id and mode (part / return) are required' };
+  const part = String(b.part || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  const inside = mode === 'part' && b.inside === true;
+  if (mode === 'part' && !part) return { ok: false, error: 'Write which spare part first' };
+  const row = await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ? OR prev_claim_id = ?').bind(claimId, claimId).first();
+  if (!row) return { ok: false, error: 'No such request' };
+  if (/^(TEST-)?NV-/.test(row.claim_id)) return { ok: false, error: 'Verify the order first (Verify order tab)' };
+  if (SR_FINAL.includes(row.status)) return { ok: false, error: 'This request is closed' };
+  const held = srMarkWaitNow(row);
+  if (held && held.on === 'hold' && !(user && (user.role === 'admin' || String(user.username || '').toLowerCase() === 'shikhar')))
+    return { ok: false, error: 'On hold by Shikhar' };
+  if (row.warranty_status !== 'Under warranty') return { ok: false, error: 'Only for requests under warranty' };
+  if (row.case_id) return { ok: false, error: 'This request already has a case (' + row.case_id + ')' };
+  if (row.foc_state === 'sent_mcf' && b.send_another !== true) return { ok: false, error: 'A free ' + (row.foc_part || 'part') + ' was already sent (' + (row.foc_why || 'outside the portal') + ').' };
+  const by = (user && user.username) || 'unknown';
+  if (noMail) {
+    await srAddEvent(env.DB, row.claim_id, { by, kind: 'fix_choice', mode, part: part || null, inside, emailed: false,
+      note: (mode === 'part' ? 'Spare part can fix it (' + part + (inside ? ', sits inside the machine' : '') + ')' : 'Product must come back') + ' · saved, no email sent' }, {});
+    return { ok: true, emailed: false };
+  }
+  if (!row.email || !validEmail(String(row.email).trim())) return { ok: false, error: 'The request has no valid customer email' };
+  const lockKey = 'fixmail:' + row.claim_id + ':' + mode;
+  const lock = await env.DB.prepare('INSERT OR IGNORE INTO tm_settings (key, value) VALUES (?, ?)')
+    .bind(lockKey, JSON.stringify({ at: new Date().toISOString(), by })).run();
+  if (!lock.meta || !lock.meta.changes) {
+    const was = await env.DB.prepare('SELECT value FROM tm_settings WHERE key = ?').bind(lockKey).first();
+    let w = {}; try { w = JSON.parse((was && was.value) || '{}'); } catch (e) { /* old row */ }
+    return { ok: false, error: 'This approval mail was already sent' + (w.at ? ' (' + fmtDateIN(w.at) + (w.by ? ', by ' + w.by : '') + ')' : '') + '. It goes only once.' };
+  }
+  const mail = srFixChoiceEmail(row, { mode, part, inside });
+  const ref = srThreadMsgId(row.prev_claim_id || row.claim_id);   // the id the "received" mail went out with
+  try {
+    await sendNoReplyEmail(env, { to: String(row.email).trim(), subject: mail.subject, text: mail.text, html: mail.html,
+      bcc: SR_FIX_BCC, headers: { 'In-Reply-To': ref, References: ref }, idempotencyKey: lockKey, claim: row.claim_id });
+  } catch (e) {
+    await env.DB.prepare('DELETE FROM tm_settings WHERE key = ?').bind(lockKey).run().catch(() => {});
+    console.error('approval mail failed', row.claim_id, e.message);
+    return { ok: false, error: 'The approval mail was not sent: ' + e.message };
+  }
+  const what = mode === 'part' ? 'Approved: spare part can fix it (' + part + (inside ? ', sits inside the machine' : '') + ')' : 'Approved: product must come back';
+  const msg = String(b.message || '').trim().slice(0, 500);
+  try {
+    await srAddEvent(env.DB, row.claim_id, { by, kind: 'fix_choice', mode, part: part || null, inside, emailed: true,
+      note: what + ' · approval mail sent with the choices' + (msg ? ' — ' + msg : '') }, {});
+  } catch (e) {   // the mail is out and the lock stays, so it can't go twice; only the history line is missing
+    console.error('approval mail sent but history not saved', row.claim_id, e.message);
+    return { ok: true, emailed: true, warning: 'Mail sent, but the history line was not saved: ' + e.message };
+  }
+  return { ok: true, emailed: true };
+}
+function srFixChoiceEmail(row, ch) {
+  const e = x => String(x == null ? '' : x).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const claim = row.claim_id, first = srFirstName(row), part = ch.part || '';
+  const wa = t => 'https://wa.me/' + SR_FIX_WA + '?text=' + encodeURIComponent(claim + ': ' + t);
+  const track = SR_TRACK_URL + '?id=' + encodeURIComponent(claim);
+  const info = [['Approval number', 'रिक्वेस्ट नंबर', claim], ['Product', 'प्रोडक्ट', row.product || '-'],
+    ['Warranty', 'वारंटी', row.warranty_until ? 'Under warranty until ' + fmtDateIN(row.warranty_until) : 'Under warranty']];
+  const kv = (k, v) => "<tr><td style='padding:8px 0;color:#6E6E68;font-size:14px;width:45%'>" + k +
+    "</td><td style='padding:8px 0;font-weight:bold;font-size:15px'>" + e(v) + '</td></tr>';
+  const box = hi => "<table role='presentation' width='100%' style='border-collapse:collapse;background:#F7F6F2;border-radius:10px;margin:18px 0'>" +
+    "<tr><td style='padding:6px 18px'><table width='100%' style='border-collapse:collapse'>" +
+    info.map(x => kv(hi ? x[1] : x[0], x[2])).join('') + '</table></td></tr></table>';
+  const choice = (href, title, sub, primary) => "<table role='presentation' width='100%' style='border-collapse:collapse;margin:0 0 10px'><tr>" +
+    "<td style='background:" + (primary ? '#F7A600' : '#FFFFFF') + ";border:1.5px solid #F7A600;border-radius:10px;padding:14px 18px'>" +
+    "<a href='" + e(href) + "' style='text-decoration:none;color:#111;display:block'>" +
+    "<span style='font-size:16px;font-weight:bold'>" + title + '</span><br>' +
+    "<span style='font-size:14px;color:#3D3D3A'>" + sub + '</span></a></td></tr></table>';
+  const trackBtn = t => "<table role='presentation' width='100%' style='border-collapse:collapse;margin:18px 0 0'><tr><td align='center' style='background:#F7A600;border-radius:10px'>" +
+    "<a href='" + e(track) + "' style='display:block;padding:16px 18px;color:#111;font-size:17px;font-weight:bold;text-decoration:none'>" + t + '</a></td></tr></table>';
+  const H1 = t => "<p style='margin:0 0 6px;font-size:19px;font-weight:bold'>" + t + '</p>';
+  const P = (t, m) => "<p style='margin:" + (m || '0 0 14px') + "'>" + t + '</p>';
+  const isPart = ch.mode === 'part';
+  const T = {   // choice → [WhatsApp text, EN title, EN line, HI title, HI line]
+    part: ['Send me the free spare part', '🔧 Send me the free spare part',
+      ch.inside ? '⚡ Fastest: 2–5 days. The ' + e(part) + " sits inside the machine, so any local electrician or tool-repair shop can fit it (the fitting charge, if any, is yours). If it doesn't fix it, we take the machine in free."
+        : "⚡ Fastest: 2–5 days. If it doesn't fix it, we take the machine in free.",
+      '🔧 मुफ़्त स्पेयर पार्ट भेजें',
+      ch.inside ? '⚡ सबसे तेज़: 2–5 दिन। ' + e(part) + ' मशीन के अंदर लगता है, इसलिए कोई भी लोकल इलेक्ट्रीशियन या टूल रिपेयर की दुकान इसे लगा सकती है (लगाने का खर्च, अगर हो, आपका होगा)। अगर इससे ठीक न हो, तो हम मशीन फ़्री में रिपेयर करेंगे।'
+        : '⚡ सबसे तेज़: 2–5 दिन। अगर इससे ठीक न हो, तो हम मशीन फ़्री में रिपेयर करेंगे।'],
+    courier: ['I will courier it to you', "📮 I'll courier it to you",
+      'About 1 week to reach us. Any post office (Speed Post) or courier. We refund postage up to ₹180 and repair it first in line.',
+      '📮 मैं खुद कूरियर करूँगा', 'लगभग 1 हफ़्ते में हम तक पहुँचता है। स्पीड पोस्ट या कोई भी कूरियर। ₹180 तक डाक खर्च वापस, रिपेयर सबसे पहले।'],
+    pickup: ['Please pick it up from my home', '🏠 Pick it up from my home', 'Slowest: about 2 weeks to reach us, 3–4 weeks in total.',
+      '🏠 घर से पिकअप करें', 'सबसे धीमा: हम तक लगभग 2 हफ़्ते, कुल 3–4 हफ़्ते।']
+  };
+  const keys = isPart ? ['part', 'courier', 'pickup'] : ['courier', 'pickup'];
+  const choices = hi => keys.map((k, i) => choice(wa(T[k][0]), T[k][hi ? 3 : 1], T[k][hi ? 4 : 2], isPart && i === 0)).join('');
+  const en = P('Hi ' + e(first) + ',') + H1('✅ Your warranty request is approved') +
+    P(isPart ? "Your product is under warranty. Choose how you'd like it fixed:" : 'Your product needs to come to us for repair. Choose how to send it:', '0') +
+    box(false) + choices(false) + trackBtn('📍 Track my request →');
+  const hiHtml = P('नमस्ते ' + e(first) + ',') + H1('✅ आपकी वारंटी रिक्वेस्ट मंज़ूर हो गई है') +
+    P(isPart ? 'आपका प्रोडक्ट वारंटी में है। चुनें कि इसे कैसे ठीक करवाना है:' : 'आपके प्रोडक्ट को रिपेयर के लिए हमारे पास आना होगा। चुनें कि इसे कैसे भेजना है:', '0') +
+    box(true) + choices(true) + trackBtn('📍 मेरी रिक्वेस्ट ट्रैक करें →');
+  const html = "<div style='background:#F2F1EC;padding:20px 0'><table role='presentation' width='100%' " +
+    "style='max-width:600px;margin:0 auto;border-collapse:collapse;font-family:Arial,Helvetica,sans-serif;color:#181818'>" +
+    "<tr><td style='background:#111;padding:26px 28px;border-radius:12px 12px 0 0;border-bottom:4px solid #F7A600'>" +
+    "<table width='100%' style='border-collapse:collapse'><tr><td style='color:#fff;font-size:26px;font-weight:bold;" +
+    "line-height:1.15'>TOMAHAWK&reg;<br>Tools</td><td align='right'><a href='#hi' style='display:inline-block;" +
+    "border:1.5px solid #F7A600;color:#F7A600;padding:8px 14px;border-radius:8px;text-decoration:none;" +
+    "font-weight:bold;font-size:15px'>हिंदी में पढ़ें</a></td></tr></table></td></tr>" +
+    "<tr><td style='background:#fff;padding:28px;border-radius:0 0 12px 12px;font-size:16px;line-height:1.55'>" +
+    en + "<hr style='border:none;border-top:1px solid #E5E3DC;margin:28px 0' id='hi'><a name='hi'></a>" + hiHtml +
+    "<p style='margin:26px 0 0;color:#888;font-size:12px;border-top:1px solid #eee;padding-top:14px'>This is an automated email, " +
+    "please don't reply. Need help? WhatsApp us at " + e(SR_HELP_WHATSAPP) + '.<br>Team TOMAHAWK® Tools · ' +
+    "<a href='" + e(track) + "' style='color:#888'>Track your request</a></p></td></tr></table></div>";
+  const text = ['Hi ' + first + ', your warranty request ' + claim + ' is approved.',
+    isPart ? 'Choose how you would like it fixed:' : 'Your product needs to come to us for repair. Choose how to send it:', '',
+    ...keys.map((k, i) => (i + 1) + ') ' + T[k][1].replace(/^\S+\s/, '') + ': ' + T[k][2].replace(/&amp;/g, '&').replace(/&#39;/g, "'") + '\n   ' + wa(T[k][0])), '',
+    'Track your request: ' + track, '',
+    "This is an automated email, please don't reply. Need help? WhatsApp us at " + SR_HELP_WHATSAPP + '.', 'Team TOMAHAWK® Tools'].join('\n');
+  // Same subject as the first mail (sent with the id the request had then), so mail apps keep one thread
+  return { subject: "Re: We've received your request · " + (row.prev_claim_id || row.claim_id), text, html };
+}
+
+// ══ FREE PART / SPARE PART SENT → CUSTOMER TOLD (30-Dec-2026) ═════════════
+// SR_CUSTOMER_EMAILS stays off. Only this one mail goes out, right after "Send FOC part" or
+// "Dispatch spare part" books the parcel: same thread as "We've received your request",
+// part name, courier + AWB, "Track my parcel" and "Track my request" buttons, BCC shikhar@.
+// Once per parcel: tm_settings lock 'focmail:<case_id>' (delhivery_orders.emailed_at is NOT
+// used — ccEmailForwardOrder already sets it for the internal support mail of the same parcel).
+// No AWB yet (courier still assigning) → nothing sent, nothing locked; the history says so.
+// WhatsApp: SR_FOC_WA_TEMPLATE names an approved Zoho Desk template; '' = no WhatsApp yet.
+const SR_FOC_MAIL_ON = false;      // OFF until SK gives a named yes for this new customer mail
+const SR_FOC_WA_TEMPLATE = '';     // proposed: 'free_part_shipped' (needs Meta approval + Contact fields Courier, AWB)
+function srCourierTrackUrl(courier, awb) {
+  if (!awb) return '';
+  if (/delhivery/i.test(courier || '')) return 'https://www.delhivery.com/track-v2/package/' + encodeURIComponent(awb);
+  if (/ekart/i.test(courier || '')) return 'https://ekartlogistics.com/shipmenttrack/' + encodeURIComponent(awb);
+  return '';
+}
+function srFocPartName(leg) {   // "FOC - SWITCH-TCS8" → "SWITCH-TCS8"; several parts joined
+  let parts = [];
+  try { parts = (JSON.parse(leg.payload_json || '{}').parts || []).map(p => p.sku + (p.qty > 1 ? ' x' + p.qty : '')); } catch (e) { /* none */ }
+  if (parts.length) return parts.join(', ');
+  return String(leg.products_desc || '').replace(/^[A-Za-z ]+\s-\s/, '').trim() || 'part';
+}
+async function srSendFocShipped(env, row, caseId, spare, by) {
+  if (!SR_FOC_MAIL_ON) return { sent: false, skipped: 'free-part mail switched off' };
+  if (!row.email || !validEmail(String(row.email).trim())) return { sent: false, skipped: 'no valid customer email' };
+  const leg = await env.DB.prepare('SELECT * FROM delhivery_orders WHERE order_id = ? ORDER BY id DESC LIMIT 1').bind(caseId).first();
+  if (!leg) return { sent: false, skipped: 'parcel ' + caseId + ' not found' };
+  const awb = String(leg.waybill || leg.tracking || '').trim(), courier = leg.self_courier || leg.courier || 'Delhivery';
+  if (!awb) return { sent: false, skipped: 'no AWB yet — mail not sent' };
+  const lockKey = 'focmail:' + caseId;
+  const lock = await env.DB.prepare('INSERT OR IGNORE INTO tm_settings (key, value) VALUES (?, ?)')
+    .bind(lockKey, JSON.stringify({ at: new Date().toISOString(), by: by || 'system', claim: row.claim_id })).run();
+  if (!lock.meta || !lock.meta.changes) return { sent: false, skipped: 'already mailed' };
+  const mail = srFocShippedEmail(row, { part: srFocPartName(leg), courier, awb, spare });
+  const ref = srThreadMsgId(row.prev_claim_id || row.claim_id);
+  try {
+    await sendNoReplyEmail(env, { to: String(row.email).trim(), subject: mail.subject, text: mail.text, html: mail.html,
+      bcc: SR_FIX_BCC, headers: { 'In-Reply-To': ref, References: ref }, idempotencyKey: lockKey, claim: row.claim_id });
+  } catch (e) {
+    await env.DB.prepare('DELETE FROM tm_settings WHERE key = ?').bind(lockKey).run().catch(() => {});
+    return { sent: false, error: e.message };
+  }
+  let wa = { sent: false, skipped: 'no WhatsApp template yet' };
+  if (SR_FOC_WA_TEMPLATE) {
+    try { wa = await srSendWhatsAppFollowup(env, row, SR_FOC_WA_TEMPLATE, { Courier: courier, AWB: awb }, caseId, by); }
+    catch (e) { wa = { sent: false, error: e.message }; }
+  }
+  return { sent: true, awb, courier, whatsapp: wa };
+}
+function srFocShippedEmail(row, x) {
+  const k = srMailKit(), e = k.e, claim = row.claim_id, first = srFirstName(row);
+  const track = SR_TRACK_URL + '?id=' + encodeURIComponent(claim), parcel = srCourierTrackUrl(x.courier, x.awb);
+  const info = [['Request number', 'रिक्वेस्ट नंबर', claim], ['Product', 'प्रोडक्ट', row.product || '-'], ['Part', 'पार्ट', x.part],
+    ['Courier', 'कूरियर', x.courier], ['AWB / tracking no.', 'AWB / ट्रैकिंग नंबर', x.awb]];
+  const btns = hi => (parcel ? k.btn(parcel, hi ? '🚚 मेरा पार्सल ट्रैक करें →' : '🚚 Track my parcel →', true) : '') +
+    k.btn(track, hi ? '📍 मेरी रिक्वेस्ट ट्रैक करें →' : '📍 Track my request →', !parcel);
+  const en = k.P('Hi ' + e(first) + ',') + k.H1(x.spare ? '📦 Your spare part is on its way' : '📦 Your free part is on its way') +
+    k.P(x.spare ? 'Your spare part is packed and sent. It should reach you in 2–5 days.'
+      : "We've sent the part free under warranty. You don't need to send the product back. It should reach you in 2–5 days.", '0') +
+    k.box(info, false) + btns(false) +
+    (x.spare ? '' : k.P("If the part doesn't fix it, WhatsApp us at " + e(SR_HELP_WHATSAPP) + ' and we take the machine in free.', '18px 0 0'));
+  const hiHtml = k.P('नमस्ते ' + e(first) + ',') + k.H1(x.spare ? '📦 आपका स्पेयर पार्ट भेज दिया गया है' : '📦 आपका मुफ़्त पार्ट भेज दिया गया है') +
+    k.P(x.spare ? 'आपका स्पेयर पार्ट पैक करके भेज दिया गया है। यह 2–5 दिन में पहुँच जाना चाहिए।'
+      : 'वारंटी में पार्ट मुफ़्त भेजा गया है। प्रोडक्ट वापस भेजने की ज़रूरत नहीं है। यह 2–5 दिन में पहुँच जाना चाहिए।', '0') +
+    k.box(info, true) + btns(true) +
+    (x.spare ? '' : k.P('अगर इस पार्ट से ठीक न हो, तो हमें ' + e(SR_HELP_WHATSAPP) + ' पर WhatsApp करें, हम मशीन फ़्री में रिपेयर करेंगे।', '18px 0 0'));
+  const text = ['Hi ' + first + ', ' + (x.spare ? 'your spare part' : 'your free part') + ' for request ' + claim + ' is on its way.', '',
+    'Part    : ' + x.part, 'Courier : ' + x.courier, 'AWB     : ' + x.awb, parcel ? 'Track parcel : ' + parcel : null, 'Track request: ' + track, '',
+    x.spare ? null : "If the part doesn't fix it, WhatsApp us at " + SR_HELP_WHATSAPP + ' and we take the machine in free.',
+    "This is an automated email, please don't reply.", 'Team TOMAHAWK® Tools'].filter(l => l !== null).join('\n');
+  return { subject: "Re: We've received your request · " + (row.prev_claim_id || row.claim_id), text, html: k.shell(en, hiHtml, track) };
+}
+// The warranty-mail look (care/foc_mail.py body()): black header + yellow line, Hindi button, grey box, white card, Hindi below.
+function srMailKit() {
+  const e = x => String(x == null ? '' : x).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const kv = (k, v) => "<tr><td style='padding:8px 0;color:#6E6E68;font-size:14px;width:45%'>" + k +
+    "</td><td style='padding:8px 0;font-weight:bold;font-size:15px'>" + e(v) + '</td></tr>';
+  return {
+    e,
+    box: (info, hi) => "<table role='presentation' width='100%' style='border-collapse:collapse;background:#F7F6F2;border-radius:10px;margin:18px 0'>" +
+      "<tr><td style='padding:6px 18px'><table width='100%' style='border-collapse:collapse'>" +
+      info.map(x => kv(hi ? x[1] : x[0], x[2])).join('') + '</table></td></tr></table>',
+    btn: (href, t, primary) => "<table role='presentation' width='100%' style='border-collapse:collapse;margin:12px 0 0'><tr><td align='center' style='background:" +
+      (primary === false ? '#FFFFFF' : '#F7A600') + ";border:1.5px solid #F7A600;border-radius:10px'>" +
+      "<a href='" + e(href) + "' style='display:block;padding:16px 18px;color:#111;font-size:17px;font-weight:bold;text-decoration:none'>" + t + '</a></td></tr></table>',
+    H1: t => "<p style='margin:0 0 6px;font-size:19px;font-weight:bold'>" + t + '</p>',
+    P: (t, m) => "<p style='margin:" + (m || '0 0 14px') + "'>" + t + '</p>',
+    shell: (en, hi, track) => "<div style='background:#F2F1EC;padding:20px 0'><table role='presentation' width='100%' " +
+      "style='max-width:600px;margin:0 auto;border-collapse:collapse;font-family:Arial,Helvetica,sans-serif;color:#181818'>" +
+      "<tr><td style='background:#111;padding:26px 28px;border-radius:12px 12px 0 0;border-bottom:4px solid #F7A600'>" +
+      "<table width='100%' style='border-collapse:collapse'><tr><td style='color:#fff;font-size:26px;font-weight:bold;" +
+      "line-height:1.15'>TOMAHAWK&reg;<br>Tools</td><td align='right'><a href='#hi' style='display:inline-block;" +
+      "border:1.5px solid #F7A600;color:#F7A600;padding:8px 14px;border-radius:8px;text-decoration:none;" +
+      "font-weight:bold;font-size:15px'>हिंदी में पढ़ें</a></td></tr></table></td></tr>" +
+      "<tr><td style='background:#fff;padding:28px;border-radius:0 0 12px 12px;font-size:16px;line-height:1.55'>" +
+      en + "<hr style='border:none;border-top:1px solid #E5E3DC;margin:28px 0' id='hi'><a name='hi'></a>" + hi +
+      "<p style='margin:26px 0 0;color:#888;font-size:12px;border-top:1px solid #eee;padding-top:14px'>This is an automated email, " +
+      "please don't reply. Need help? WhatsApp us at " + e(SR_HELP_WHATSAPP) + '.<br>Team TOMAHAWK® Tools · ' +
+      "<a href='" + e(track) + "' style='color:#888'>Track your request</a></p></td></tr></table></div>"
+  };
+}
+
+// ══ CASE MARKS (30-Dec-2026): sent outside the portal · move to tab · waiting on… ══════════
+// One staff/Care endpoint (ccCaseMark, manager_up, ALWAYS_GATED — same tier as ccNoteAdd).
+// Everything is an event on the request (events_json); no new columns. Only "sent outside"
+// also sets foc_state = 'sent_mcf' (+ foc_part, foc_why = "how · ref · eta") so the robot that
+// books foc_state 'ready' never books a second part. Never messages the customer.
+//   mark 'sent_outside' { how: 'Amazon MCF'|'Warehouse', ref, part, eta (YYYY-MM-DD), next }
+//   mark 'recat'        { to: 'tech'|'normal' }  — display tab only; WRN/SRN/DRN type is not changed
+//   mark 'waiting'      { on: 'factory'|'staff'|'call'|'customer'|'hold', who, due (ISO), note }
+//   mark 'waiting_clear'
+// 'hold' (⛔ Hold by Shikhar) and clearing a hold: admin or the user 'shikhar' only.
+const SR_MARK_WAIT = { factory: 'Factory', staff: 'Staff', call: 'Call later', customer: 'Customer', hold: 'Hold by Shikhar' };
+function srMarkWaitNow(row) {   // the open "waiting" mark, or null
+  const evs = srEvents(row);
+  for (let i = evs.length - 1; i >= 0; i--) {
+    if (evs[i].kind === 'waiting_clear') return null;
+    if (evs[i].kind === 'waiting') return evs[i];
+  }
+  return null;
+}
+function srHoldBlocks(row, user) {   // held, and this user is not admin / shikhar
+  const w = srMarkWaitNow(row);
+  return !!w && w.on === 'hold' && !(user && (user.role === 'admin' || String(user.username || '').toLowerCase() === 'shikhar'));
+}
+async function srHoldBlocksId(DB, id, user) {   // by Request ID (old or new)
+  if (!id) return false;
+  await ensureServiceRequestCols(DB);
+  const row = await DB.prepare('SELECT events_json FROM warranty_claims WHERE claim_id = ? OR prev_claim_id = ?').bind(id, id).first();
+  return !!row && srHoldBlocks(row, user);
+}
+// A courier booking names its request in the order ID (R/F + Request ID) or at the start of the remark
+async function srHoldBlocksBooking(DB, o, user) {
+  const re = /((?:TEST-)?(?:WRN|SRN|DRN|NV)-\d{6}-\d+)/;
+  const ids = [o.order, o.remark, o.claim_id].map(v => (re.exec(String(v || '')) || [])[1]).filter(Boolean);
+  for (const id of new Set(ids)) if (await srHoldBlocksId(DB, id, user)) return true;
+  return false;
+}
+// ── Sent to customer (30-Dec-2026) ──
+// The message goes first so the 6000-character cap in srWaLog can never cut it; the trace is dropped if too long.
+function srWaDetail(message, trace) {
+  const full = JSON.stringify({ message: String(message || '').slice(0, 2000), trace });
+  return full.length <= 6000 ? full : JSON.stringify({ message: String(message || '').slice(0, 2000) });
+}
+// One 'sent_msg' line on the request. A logging failure never fails a send that already went.
+async function srLogSent(env, claimId, m) {
+  try {
+    await srAddEvent(env.DB, claimId, { by: m.by || 'system', kind: 'sent_msg', channel: m.channel, to: m.to || null,
+      subject: String(m.subject || '').slice(0, 200), text: String(m.text || '').replace(/https?:\/\/(?!\S*track)\S+/gi, '[link hidden]').slice(0, 4000), url: m.url || null, source: m.source || 'portal' });
+  } catch (e) { console.error('sent_msg not saved', claimId, e.message); }
+}
+// GET ccSentList: only what is recorded. Rows from the request's history + successful rows of sr_wa_log.
+async function srSentList(env, claimId) {
+  await ensureServiceRequestCols(env.DB);
+  const row = claimId ? await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ? OR prev_claim_id = ?').bind(claimId, claimId).first() : null;
+  if (!row) return { ok: false, error: 'No such request' };
+  const events = JSON.parse(row.events_json || '[]').filter(Boolean);   // unreadable history must say so, not look empty
+  const rows = events.filter(e => e.kind === 'sent_msg').map(e => ({ at: e.at, channel: e.channel, title: e.subject || '', text: e.text || '', url: e.url || '', to: e.to || '', by: e.by || '', source: e.source || 'portal' }));
+  const mailed = rows.filter(r => r.channel === 'email').map(r => Date.parse(r.at));
+  // Mail sent before the text was stored: the history says it went, so show the row without text
+  events.forEach(e => {
+    const received = /^Confirmation email sent to customer/.test(e.note || '');
+    if (e.kind === 'sent_msg' || !(e.emailed === true || received) || mailed.some(t => Math.abs(t - Date.parse(e.at)) < 120000)) return;
+    rows.push({ at: e.at, channel: 'email', kind: received ? 'received' : e.kind, title: '', text: '', url: '', by: e.by || '', source: 'history' });
+  });
+  let waFailed = false;
+  try {
+    const wa = (await env.DB.prepare("SELECT at, step, detail FROM sr_wa_log WHERE ok = 1 AND claim_id IN (?, ?) AND (step = 'sent' OR step LIKE '% sent') ORDER BY id")
+      .bind(row.claim_id, row.prev_claim_id || row.claim_id).all()).results || [];
+    wa.forEach(w => {
+      const tpl = w.step === 'sent' ? SR_WA_TEMPLATE_NAME : w.step === 'invoice sent' ? SR_WA_INVOICE_TEMPLATE : w.step === 'verified sent' ? SR_WA_VERIFIED_TEMPLATE : w.step.replace(/ sent$/, '');
+      let text = '';
+      try { const d = JSON.parse(w.detail || '{}'); text = String(d.message || (d.body && d.body.message) || ''); } catch (e) { /* cut-off log line */ }
+      rows.push({ at: String(w.at || '').replace(' ', 'T') + 'Z', channel: 'whatsapp', title: tpl, text, url: '', by: 'system', source: 'portal' });
+    });
+  } catch (e) {
+    if (!/no such table/i.test(String(e && e.message))) { waFailed = true; console.error('ccSentList wa:', e.message); }
+  }
+  rows.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  return { ok: true, rows, phone: String(row.phone || '').replace(/\D/g, '').slice(-10), wa_failed: waFailed };
+}
+async function srCaseMark(env, user, b) {
+  await ensureServiceRequestCols(env.DB);
+  const claimId = String(b.claim_id || '').trim(), mark = String(b.mark || '');
+  const row = claimId ? await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ? OR prev_claim_id = ?').bind(claimId, claimId).first() : null;
+  if (!row) return { ok: false, error: 'No such request' };
+  const by = (user && user.username) || 'unknown';
+  const boss = !!user && (user.role === 'admin' || String(user.username || '').toLowerCase() === 'shikhar');
+  const heldNow = srMarkWaitNow(row);
+  if (heldNow && heldNow.on === 'hold' && !boss && (mark === 'sent_outside' || mark === 'recat')) return { ok: false, error: 'On hold by Shikhar' };
+  const t = (v, n) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
+  // Record a mail / WhatsApp sent from outside the portal. Records only, sends nothing.
+  if (mark === 'sent_msg' || b.kind === 'sent_msg') {
+    const channel = ['email', 'whatsapp'].includes(b.channel) ? b.channel : '';
+    const subject = t(b.subject, 200), text = String(b.text || '').trim().slice(0, 4000);
+    const link = String(b.url || '').trim().slice(0, 500);
+    if (!channel) return { ok: false, error: "channel must be 'email' or 'whatsapp'" };
+    if (link && !/^https?:\/\/[^\s"'<>]+$/i.test(link)) return { ok: false, error: 'url must be a http(s) link' };
+    if (!subject && !text && !link) return { ok: false, error: 'Give a subject, the text or a link' };
+    const at = b.at && !isNaN(Date.parse(b.at)) && Date.parse(b.at) <= Date.now() ? new Date(b.at).toISOString() : new Date().toISOString();
+    await srAddEvent(env.DB, row.claim_id, { at, by, kind: 'sent_msg', channel, subject, text, url: link || null, source: 'recorded' });
+    return { ok: true };
+  }
+  if (mark === 'sent_outside') {
+    const how = ['Amazon MCF', 'Warehouse'].includes(b.how) ? b.how : '';
+    const part = t(b.part, 60), ref = t(b.ref, 60), eta = /^\d{4}-\d{2}-\d{2}$/.test(String(b.eta || '')) ? b.eta : '', next = t(b.next, 120);
+    if (!how || !part) return { ok: false, error: 'how (Amazon MCF / Warehouse) and part are required' };
+    await srAddEvent(env.DB, row.claim_id, { by, kind: 'sent_outside', how, part, ref: ref || null, eta: eta || null, next: next || null,
+      note: 'Free ' + part + ' sent by ' + how + (ref ? ' · ' + ref : '') + (eta ? ' · arriving by ' + eta : '') + (next ? ' · if not fixed: ' + next : '') },
+      { foc_state: 'sent_mcf', foc_part: part, foc_why: [how, ref, eta ? 'eta ' + eta : ''].filter(Boolean).join(' · ').slice(0, 200) });
+    return { ok: true };
+  }
+  if (mark === 'recat') {
+    const to = ['tech', 'normal'].includes(b.to) ? b.to : '';
+    if (!to) return { ok: false, error: "to must be 'tech' or 'normal'" };
+    await srAddEvent(env.DB, row.claim_id, { by, kind: 'recat', to, note: to === 'tech' ? 'Moved to Technical questions' : 'Moved back to its normal tab' }, {});
+    return { ok: true };
+  }
+  if (mark === 'waiting') {
+    const on = SR_MARK_WAIT[b.on] ? b.on : '';
+    if (!on) return { ok: false, error: 'Choose what it is waiting on' };
+    if (on === 'hold' && !boss) return { ok: false, error: 'Only Shikhar or an admin can put a hold' };
+    const cur = srMarkWaitNow(row);
+    if (cur && cur.on === 'hold' && !boss) return { ok: false, error: 'On hold by Shikhar — only he can change it' };
+    const due = b.due && !isNaN(Date.parse(b.due)) ? new Date(b.due).toISOString() : null;
+    if (on === 'call' && !due) return { ok: false, error: 'Pick the date and time to call back' };
+    const who = t(b.who, 40), note = t(b.note, 200);
+    await srAddEvent(env.DB, row.claim_id, { by, kind: 'waiting', on, who: who || null, due,
+      note: 'Waiting on ' + SR_MARK_WAIT[on] + (who ? ' (' + who + ')' : '') + (due ? ' · due ' + new Date(Date.parse(due) + 330 * 60000).toISOString().slice(0, 16).replace('T', ' ') + ' IST' : '') + (note ? ' — ' + note : '') }, {});
+    return { ok: true };
+  }
+  if (mark === 'waiting_clear') {
+    const cur = srMarkWaitNow(row);
+    if (!cur) return { ok: true, already: true };
+    if (cur.on === 'hold' && !boss) return { ok: false, error: 'On hold by Shikhar — only he can release it' };
+    await srAddEvent(env.DB, row.claim_id, { by, kind: 'waiting_clear', note: 'No longer waiting on ' + (SR_MARK_WAIT[cur.on] || cur.on) }, {});
+    return { ok: true };
+  }
+  return { ok: false, error: 'Unknown mark' };
 }
 
 // ══ INVOICE RE-UPLOAD (29-Oct-2026) ═══════════════════════════════
@@ -12345,6 +12788,7 @@ async function srInvoiceRequest(env, user, b) {
   const id = String(b.claim_id || '').trim();
   const row = await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ?').bind(id).first();
   if (!row) return { ok: false, error: 'No such request' };
+  if (srHoldBlocks(row, user)) return { ok: false, error: 'On hold by Shikhar' };
   if (!/^(TEST-)?NV-/.test(row.claim_id)) return { ok: false, error: 'Only NV- requests (order not verified) use this' };
   if (['closed', 'not_covered'].includes(row.status)) return { ok: false, error: 'This request is closed' };
   const platform = String(b.platform || row.platform || '');
@@ -13216,6 +13660,7 @@ async function srCallTry(env, user, b) {
   const label = CALL_TRY_KINDS[String(b.kind || '')];
   if (!label) return { ok: false, error: 'Pick Call not received or Unable to reach' };
   const id = String(b.claim_id || '').trim();
+  if (await srHoldBlocksId(env.DB, id, user)) return { ok: false, error: 'On hold by Shikhar' };   // the 3rd try closes the request
   // One guarded UPDATE, so two people clicking together can't count twice
   const row = await env.DB.prepare(
     `UPDATE warranty_claims SET call_tries = COALESCE(call_tries, 0) + 1, call_try_at = datetime('now')
@@ -13371,6 +13816,9 @@ async function exoStartCall(env, user, b, origin) {
   await ensureCcCalls(env.DB);
   const key = String(b.case_key || '').trim().slice(0, 60);
   if (!key) return { ok: false, error: 'No request given' };
+  for (const k of [key].concat(Array.isArray(b.keys) ? b.keys.slice(0, 5) : [])) {
+    if (await srHoldBlocksId(env.DB, String(k).slice(0, 60), user)) return { ok: false, error: 'On hold by Shikhar' };
+  }
   let phone = '';
   if (/^GRV-/.test(key)) phone = (await grvPhone(env, key)).phone;   // grievance (29-Dec-2026): a missed call is only listed, no try is counted and no WhatsApp goes
   else for (const k of [key].concat(Array.isArray(b.keys) ? b.keys.slice(0, 5) : [])) { phone = await exoCustomerPhone(env.DB, String(k).slice(0, 60)); if (phone) break; }
@@ -13440,6 +13888,8 @@ async function srCloseRequest(env, user, b) {
   await ensureServiceRequestCols(env.DB);
   const row = await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ?').bind(String(b.claim_id || '').trim()).first();
   if (!row) return { ok: false, error: 'No such request' };
+  if (srHoldBlocks(row, user)) return { ok: false, error: 'On hold by Shikhar' };
+  if (row.foc_state === 'sent_mcf' && !row.case_id && !canApproveRefund(user)) return { ok: false, error: 'Free part already sent. Only Shikhar can close.' };   // admin / shikhar
   if (['closed', 'not_covered'].includes(row.status)) return { ok: false, error: 'This request is already closed' };
   const key = String(b.reason || '');
   const rs = SR_CLOSE_REASONS[key];
@@ -13515,6 +13965,7 @@ async function srMediaRequest(env, user, b) {
   await ensureServiceRequestCols(env.DB);
   const row = await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ?').bind(String(b.claim_id || '').trim()).first();
   if (!row) return { ok: false, error: 'No such request' };
+  if (srHoldBlocks(row, user)) return { ok: false, error: 'On hold by Shikhar' };
   if (['closed', 'not_covered'].includes(row.status)) return { ok: false, error: 'This request is closed' };
   const note = String(b.message || '').replace(/\s+\n/g, '\n').trim().slice(0, 600);
   if (!note) return { ok: false, error: 'Write what was wrong with the photos / video first' };
@@ -13634,7 +14085,7 @@ async function srSendInvoiceLinkEmail(env, row, note, link) {
     '<div style="padding:16px 24px;background:#faf9f6;color:#888;font-size:12px;border-top:1px solid #eee">' +
       "This is an automated email, please don't reply. Need help? WhatsApp us at " + SR_HELP_WHATSAPP + '.<br>Team TOMAHAWK® Tools · Industrial Tools &amp; Hardware</div>' +
     '</div></div>';
-  return sendNoReplyEmail(env, { to: row.email, subject, text, html });
+  return sendNoReplyEmail(env, { to: row.email, subject, text, html, claim: row.claim_id });
 }
 
 // ── Verify an NV- request (27-Oct-2026) ──
@@ -13658,6 +14109,7 @@ async function srVerify(env, user, b) {
   const id = s(b.claim_id, 40);
   const row = await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ?').bind(id).first();
   if (!row) return { ok: false, error: 'No such request' };
+  if (srHoldBlocks(row, user)) return { ok: false, error: 'On hold by Shikhar' };
   if (!/^(TEST-)?NV-/.test(row.claim_id)) return { ok: false, error: 'Only NV- requests need verifying' };
   if (['closed', 'not_covered'].includes(row.status)) return { ok: false, error: 'This request is closed' };
 
@@ -14082,6 +14534,7 @@ async function rpCreate(env, user, b) {
   const consent = ['call', 'whatsapp', 'website'].includes(String(b.consent || '').toLowerCase()) ? String(b.consent).toLowerCase() : 'website';
   const row = await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ?').bind(claimId).first();
   if (!row) return { ok: false, error: 'No such request' };
+  if (srHoldBlocks(row, user)) return { ok: false, error: 'On hold by Shikhar' };
   if (srIsFree(row)) return { ok: false, error: 'This request is ' + (row.warranty_status === 'Delivery issue' ? 'a delivery issue' : 'under warranty') + ' — no payment needed.' };
   // Send spare part (10-Dec-2026): one 'repair' advance = spare part(s) + delivery, before any pickup.
   const spare = b.spare === true || (!!row.spare_only && kind === 'repair');
@@ -14199,6 +14652,7 @@ async function rpFinal(env, user, claimId) {
   await ensureRepairPaymentsTable(env.DB);
   const row = await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ?').bind(claimId).first();
   if (!row) return { ok: false, error: 'No such request' };
+  if (srHoldBlocks(row, user)) return { ok: false, error: 'On hold by Shikhar' };
   const by = (user && user.username) || 'unknown';
 
   // Bring advance statuses up to date first.
@@ -14274,8 +14728,9 @@ async function rpFinal(env, user, claimId) {
 // status 'skipped' (doc_type 'none'); Undo voids it while no final invoice exists.
 async function rpSkipRepair(env, user, claimId, reason, undo) {
   await ensureRepairPaymentsTable(env.DB);
-  const row = await env.DB.prepare('SELECT claim_id FROM warranty_claims WHERE claim_id = ?').bind(claimId).first();
+  const row = await env.DB.prepare('SELECT claim_id, events_json FROM warranty_claims WHERE claim_id = ?').bind(claimId).first();
   if (!row) return { ok: false, error: 'No such request' };
+  if (srHoldBlocks(row, user)) return { ok: false, error: 'On hold by Shikhar' };
   const by = (user && user.username) || 'unknown';
   const cur = await rpLatest(env.DB, claimId, 'repair');
   if (await rpLatest(env.DB, claimId, 'final')) return { ok: false, error: 'The final invoice is already made — change it in Zoho Books instead.' };
@@ -14313,8 +14768,9 @@ async function rpIsWaived(DB, claimId) {
 async function rpWaive(env, user, claimId, reason, undo) {
   if (!canApproveRefund(user)) return { ok: false, forbidden: true, error: 'Only Admin or Shikhar can mark a request as Free service.' };
   await ensureRepairPaymentsTable(env.DB);
-  const row = await env.DB.prepare('SELECT claim_id, warranty_status FROM warranty_claims WHERE claim_id = ?').bind(claimId).first();
+  const row = await env.DB.prepare('SELECT claim_id, warranty_status, events_json FROM warranty_claims WHERE claim_id = ?').bind(claimId).first();
   if (!row) return { ok: false, error: 'No such request' };
+  if (srHoldBlocks(row, user)) return { ok: false, error: 'On hold by Shikhar' };
   if (srIsFree(row)) return { ok: false, error: 'This request is ' + (row.warranty_status === 'Delivery issue' ? 'a delivery issue' : 'under warranty') + ' — it is already free.' };
   if (!undo && (await env.DB.prepare('SELECT spare_only FROM warranty_claims WHERE claim_id = ?').bind(claimId).first() || {}).spare_only)
     return { ok: false, error: 'Spare parts are always charged — Free service is not available for Send spare part.' };
@@ -14412,10 +14868,10 @@ async function cpnSendEmail(env, c, row) {
       "This is an automated email, please don't reply. Need help? WhatsApp us at " + SR_HELP_WHATSAPP + '.<br>Team TOMAHAWK® Tools · Industrial Tools &amp; Hardware</div>' +
     '</div></div>';
   return sendNoReplyEmail(env, { to: row.email, subject: 'Your ' + cpnLabel(c) + ' coupon from Tomahawk Tools', text: cpnText(c, row) +
-    "\n\n—\nThis is an automated email, please don't reply. Need help? WhatsApp us at " + SR_HELP_WHATSAPP + '.', html });
+    "\n\n—\nThis is an automated email, please don't reply. Need help? WhatsApp us at " + SR_HELP_WHATSAPP + '.', html, claim: row.claim_id });
 }
 function cpnClaim(DB, claimId) {
-  return DB.prepare('SELECT claim_id, prev_claim_id, name, email, status FROM warranty_claims WHERE claim_id = ?').bind(claimId).first();
+  return DB.prepare('SELECT claim_id, prev_claim_id, name, email, status, events_json FROM warranty_claims WHERE claim_id = ?').bind(claimId).first();
 }
 // Newest real coupon of a request (also under its earlier ID, e.g. NV- → SRN-).
 function cpnLatest(DB, row) {
@@ -14465,6 +14921,7 @@ async function cpnSend(env, user, b) {
   await ensureCareCouponsTable(env.DB);
   const row = await cpnClaim(env.DB, String(b.claim_id || '').trim());
   if (!row) return { ok: false, error: 'No such request' };
+  if (srHoldBlocks(row, user)) return { ok: false, error: 'On hold by Shikhar' };
   if (SR_FINAL.includes(row.status)) return { ok: false, error: 'This request is closed — no coupon can be sent on it.' };
   const dtype = b.dtype === 'amount' ? 'amount' : 'percent';
   const dvalue = Math.round(Number(b.dvalue) * 100) / 100;
@@ -14663,6 +15120,8 @@ async function rpCheckOne(env, p) {
 async function rpVoid(env, user, claimId, kind) {
   if (!zbConfigured(env)) return { ok: false, error: 'Zoho Books is not connected on the Worker.' };
   await ensureRepairPaymentsTable(env.DB);
+  const row = await env.DB.prepare('SELECT events_json FROM warranty_claims WHERE claim_id = ?').bind(claimId).first();
+  if (row && srHoldBlocks(row, user)) return { ok: false, error: 'On hold by Shikhar' };
   const p = kind
     ? await env.DB.prepare("SELECT * FROM repair_payments WHERE claim_id = ? AND COALESCE(kind, 'repair') = ? AND status = 'pending' ORDER BY id DESC LIMIT 1").bind(claimId, rpKind(kind)).first()
     : await env.DB.prepare("SELECT * FROM repair_payments WHERE claim_id = ? AND COALESCE(kind, 'repair') <> 'final' AND status = 'pending' ORDER BY id DESC LIMIT 1").bind(claimId).first();
@@ -16541,16 +17000,24 @@ function validEmail(e) { return /^[^@\s]+@[^@\s.]+(\.[^@\s.]+)*\.[a-z]{2,}$/i.te
 // refuses (domain not verified, key missing) the send throws, the caller
 // logs it, and the request itself still goes through.
 const SR_NOREPLY_FROM = 'Tomahawk Tools <no-reply@tomahawk.tools>';
-async function sendNoReplyEmail(env, { to, subject, text, html }) {
+// Optional (30-Dec-2026): bcc, headers (Message-ID / In-Reply-To / References, so the approval
+// mail lands in the same thread as "We've received your request") and idempotencyKey (Resend
+// drops a repeat send with the same key for 24 h — a retry or double click never mails twice).
+async function sendNoReplyEmail(env, { to, subject, text, html, bcc, headers, idempotencyKey, claim }) {
   if (/\bTEST-[A-Z]{2,3}-\d{6}-\d+/.test(subject + ' ' + text) && !/@(bullet\.co\.in|tomahawk\.tools)$/i.test(String(to).trim()))
     throw new Error('test request: email goes only to our own addresses');
   if (!env.RESEND_API_KEY) throw new Error('RESEND_API_KEY Worker secret missing — customer email not sent');
+  const msg = { from: env.SR_EMAIL_FROM || SR_NOREPLY_FROM, to: [to], subject, text, html };
+  if (bcc) msg.bcc = [].concat(bcc);
+  if (headers) msg.headers = headers;
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
-    headers: { Authorization: 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: env.SR_EMAIL_FROM || SR_NOREPLY_FROM, to: [to], subject, text, html })
+    headers: { Authorization: 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json',
+      ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}) },
+    body: JSON.stringify(msg)
   });
   if (!res.ok) throw new Error('Resend refused (' + res.status + '): ' + (await res.text().catch(() => '')).slice(0, 200));
+  if (claim) await srLogSent(env, claim, { channel: 'email', to, subject, text });
   return 'no-reply';
 }
 function fmtDateIN(iso) {
@@ -16603,8 +17070,11 @@ async function srSendReceivedEmail(env, r) {
       "This is an automated email, please don't reply. Need help? WhatsApp us at " + SR_HELP_WHATSAPP + '.<br>Team TOMAHAWK® Tools · Industrial Tools &amp; Hardware</div>' +
     '</div></div>';
 
-  return sendNoReplyEmail(env, { to: r.email, subject, text, html });
+  // Fixed Message-ID (30-Dec-2026): the approval mail (srFixChoice) replies in this same thread.
+  return sendNoReplyEmail(env, { to: r.email, subject, text, html, headers: { 'Message-ID': srThreadMsgId(r.claimId) }, claim: r.claimId });
 }
+// The "We've received your request" mail's Message-ID: <claim id in lower case>@tomahawk.tools
+function srThreadMsgId(claimId) { return '<' + String(claimId || '').toLowerCase() + '@tomahawk.tools>'; }
 
 // ══════════════════════════════════════════════════════════════════
 // WHATSAPP "REQUEST RECEIVED" via ZOHO DESK IM (29-Oct-2026)
@@ -16868,7 +17338,7 @@ async function srSendWhatsAppReceived(env, r, opts) {
       throw new Error('initiateSession ' + sent.status + ': ' + JSON.stringify(sent.json).slice(0, 300));
     }
     trace.apply = undefined;   // keep the success log short
-    await srWaLog(env, r.claimId, true, 'sent', JSON.stringify({ body, trace }));
+    await srWaLog(env, r.claimId, true, 'sent', srWaDetail(body.message, trace));
     return { sent: true };
   } catch (e) {
     await srWaLog(env, r.claimId, false, step, e.message + ' | ' + JSON.stringify(trace));
@@ -16970,7 +17440,7 @@ async function srSendWhatsAppInvoice(env, row, token) {
     }
     if (!sent.ok) throw new Error('initiateSession ' + sent.status + ': ' + JSON.stringify(sent.json).slice(0, 300));
     // Never log the raw token
-    await srWaLog(env, row.claim_id, true, 'invoice sent', JSON.stringify({ trace }).split(token).join('<token>'));
+    await srWaLog(env, row.claim_id, true, 'invoice sent', srWaDetail(message, trace).split(token).join('<token>'));
     return { sent: true };
   } catch (e) {
     await srWaLog(env, row.claim_id, false, 'invoice ' + step, (e.message + ' | ' + JSON.stringify(trace)).split(token).join('<token>'));
@@ -17047,7 +17517,7 @@ async function srSendWhatsAppVerified(env, row, oldId) {
       if (sent.ok) { trace.winner = v.tag; break; }
     }
     if (!sent.ok) throw new Error('initiateSession ' + sent.status + ': ' + JSON.stringify(sent.json).slice(0, 300));
-    await srWaLog(env, row.claim_id, true, 'verified sent', JSON.stringify({ trace }));
+    await srWaLog(env, row.claim_id, true, 'verified sent', srWaDetail(message, trace));
     return { sent: true };
   } catch (e) {
     await srWaLog(env, row.claim_id, false, 'verified ' + step, e.message + ' | ' + JSON.stringify(trace));
@@ -17162,7 +17632,7 @@ async function srSendWhatsAppFollowup(env, row, tpl, fields, ref, by) {
       if (sent.ok) { trace.winner = v.tag; break; }
     }
     if (!sent.ok) throw new Error('initiateSession ' + sent.status + ': ' + JSON.stringify(sent.json).slice(0, 300));
-    await srWaLog(env, claimId, true, tpl + ' sent', JSON.stringify({ trace }));
+    await srWaLog(env, claimId, true, tpl + ' sent', srWaDetail(message, trace));
     return done({ sent: true });
   } catch (e) {
     await srWaLog(env, claimId, false, tpl + ' ' + step, e.message + ' | ' + JSON.stringify(trace));
@@ -18310,6 +18780,7 @@ async function srDrnToWrn(env, user, b) {
   await ensureServiceRequestCols(env.DB);
   const row = await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ?').bind(String(b.claim_id || '').trim()).first();
   if (!row) return { ok: false, error: 'No such request' };
+  if (srHoldBlocks(row, user)) return { ok: false, error: 'On hold by Shikhar' };
   if (!/^(TEST-)?DRN-/.test(row.claim_id)) return { ok: false, error: 'Only DRN- requests can be converted' };
   if (['closed', 'not_covered'].includes(row.status)) return { ok: false, error: 'This request is closed' };
   if (row.case_id) return { ok: false, error: 'A shipment is already booked on this request (' + row.case_id + ')' };

@@ -2794,7 +2794,7 @@ function initDelhiveryApp() {
           : 'Add the tracking no. from the list once the customer shares it.') + '</div>';
       if (claimFrom) {   // self-ship case for a website request → mark the request approved, like a booked pickup
         var cfs = claimFrom; claimFrom = null;
-        callWorker('ccClaimAction', { claim_id: cfs, kind: 'approve', case_id: order.order }).then(function (a) {
+        callWorker('ccClaimAction', { claim_id: cfs, kind: 'approve', case_id: order.order, send_another: true }).then(function (a) {
           resultBody.insertAdjacentHTML('beforeend', '<div style="margin-top:6px;' + (a && a.ok ? 'color:var(--text2)' : 'color:var(--red)') + '">' +
             (a && a.ok ? 'Service request ' + escapeHtml(cfs) + ' approved.'
                        : 'Case saved, but request ' + escapeHtml(cfs) + ' was not marked approved: ' + escapeHtml((a && a.error) || 'error') + '.') + '</div>');
@@ -2868,7 +2868,7 @@ function initDelhiveryApp() {
             : pickupNoteHtml(res.pickup));
         if (claimFrom && order.direction === 'reverse') {
           var cf = claimFrom; claimFrom = null;
-          callWorker('ccClaimAction', { claim_id: cf, kind: 'approve', case_id: order.order }).then(function (a) {
+          callWorker('ccClaimAction', { claim_id: cf, kind: 'approve', case_id: order.order, send_another: true }).then(function (a) {
             resultBody.insertAdjacentHTML('beforeend', '<div style="margin-top:6px;' + (a && a.ok ? 'color:var(--text2)' : 'color:var(--red)') + '">' +
               (a && a.ok ? 'Service request ' + escapeHtml(cf) + ' approved' + (a.emailed ? ' — customer emailed.' : '.')
                          : 'Pickup booked, but request ' + escapeHtml(cf) + ' was not marked approved: ' + escapeHtml((a && a.error) || 'error') + '. Mark it in New requests.') + '</div>');
