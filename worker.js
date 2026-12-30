@@ -2112,6 +2112,8 @@ const ACTION_TIERS = {
   ccCaseSummary: 'viewer_read',   // case popup: AI summary (status, who handled it, resolution) — same data the viewer can already open; AI runs capped like AI READ
   ccCaseInterpret: 'viewer_read', // Customer Care popups: AI READ of the customer's words (23-Dec-2026) — same data the viewer can already open; AI runs are capped (cache + 2-min ↻ gap + daily cap)
   ccClaimAction: 'manager_up',
+  // Free part from Amazon stock (MCF, 30-Dec-2026). Start / Result / Stock are also limited to the bot login inside the handler.
+  ccMcfInfo: 'viewer_read', ccMcfRequest: 'manager_up', ccMcfCancel: 'manager_up', ccMcfStart: 'manager_up', ccMcfResult: 'manager_up', ccMcfStock: 'manager_up', ccReopenInbound: 'manager_up', ccReopenBeat: 'manager_up', ccMcfDead: 'manager_up',
   ccFixChoice: 'manager_up',
   ccCaseMark: 'manager_up',   // Customer Care: sent outside the portal (MCF) / move to Technical questions / waiting on… / hold (30-Dec-2026)   // Customer Care: approve with choices (spare part / must come back) + approval mail (30-Dec-2026)
   ccPaymentInfo: 'manager_up', ccPaymentCreate: 'manager_up', ccPaymentVoid: 'manager_up', ccPaymentGet: 'viewer_read', ccPaymentFinal: 'manager_up', ccPaymentSkipRepair: 'manager_up', ccPaymentWaive: 'manager_up', ccCouponGet: 'viewer_read', ccCouponSend: 'manager_up', ccCouponCancel: 'manager_up',
@@ -2444,7 +2446,7 @@ const ACTION_TIERS = {
 
 // Actions that need a valid session + role even when enforce_auth = '0'.
 // Only add actions whose frontend already sends X-Tomahawk-Session.
-const ALWAYS_GATED = new Set(['pcDay', 'ccAddressRequest', 'fbrLoad', 'fbrGet', 'fbrArrive', 'fbrReceive', 'fbrClose', 'fbrReopen', 'fbrTask', 'fbrPutaway', 'fbrPoPlan', 'fbrPoCreate', 'fbrPoCancel', 'fbrSkuSet', 'fbrExtraOk', 'fbrApprove', 'fbrPhotoAdd', 'fbrPhotoDel', 'ccDeliveredDate', 'mailBotList', 'mailBotZohoOpen', 'mailBotThread', 'mailBotRefine', 'mailBotRedraft', 'mailBotLearn', 'mailBotLessons', 'mailBotLessonDelete', 'mailBotRate', 'mailBotTest', 'mailBotSend', 'mailBotTemplates', 'ccNotesList', 'ccNoteAdd', 'ccCallTry', 'ccCallStart', 'ccCallList', 'ccApprovalPending', 'ccApprovalCreate', 'ccApprovalList', 'ccApprovalGet', 'ccApprovalDraftGet', 'ccApprovalDraftSave', 'ccApprovalDraftDelete', 'ccResolutionGet', 'ccResolutionSave', 'ccRemarkDraft', 'ccSlipPrints', 'ccSlipPrinted', 'otherCourierCreate', 'otherCourierUpdate', 'ccDrnToWrn', 'ccClaimsList', 'ccClaimGet', 'ccSentList', 'ccClaimFiles', 'ccCaseInterpret', 'ccCaseSummary', 'ccInvoiceRead', 'ccClaimAction', 'ccFixChoice', 'ccCaseMark', 'ccInvoiceRequest', 'ccMediaRequest', 'ccCloseRequest', 'ccAnalyticsData',
+const ALWAYS_GATED = new Set(['pcDay', 'ccAddressRequest', 'fbrLoad', 'fbrGet', 'fbrArrive', 'fbrReceive', 'fbrClose', 'fbrReopen', 'fbrTask', 'fbrPutaway', 'fbrPoPlan', 'fbrPoCreate', 'fbrPoCancel', 'fbrSkuSet', 'fbrExtraOk', 'fbrApprove', 'fbrPhotoAdd', 'fbrPhotoDel', 'ccDeliveredDate', 'mailBotList', 'mailBotZohoOpen', 'mailBotThread', 'mailBotRefine', 'mailBotRedraft', 'mailBotLearn', 'mailBotLessons', 'mailBotLessonDelete', 'mailBotRate', 'mailBotTest', 'mailBotSend', 'mailBotTemplates', 'ccNotesList', 'ccNoteAdd', 'ccCallTry', 'ccCallStart', 'ccCallList', 'ccApprovalPending', 'ccApprovalCreate', 'ccApprovalList', 'ccApprovalGet', 'ccApprovalDraftGet', 'ccApprovalDraftSave', 'ccApprovalDraftDelete', 'ccResolutionGet', 'ccResolutionSave', 'ccRemarkDraft', 'ccSlipPrints', 'ccSlipPrinted', 'otherCourierCreate', 'otherCourierUpdate', 'ccDrnToWrn', 'ccClaimsList', 'ccClaimGet', 'ccSentList', 'ccClaimFiles', 'ccCaseInterpret', 'ccCaseSummary', 'ccInvoiceRead', 'ccClaimAction', 'ccMcfInfo', 'ccMcfRequest', 'ccMcfCancel', 'ccMcfStart', 'ccMcfResult', 'ccMcfStock', 'ccReopenInbound', 'ccReopenBeat', 'ccMcfDead', 'ccFixChoice', 'ccCaseMark', 'ccInvoiceRequest', 'ccMediaRequest', 'ccCloseRequest', 'ccAnalyticsData',
   'ccPaymentInfo', 'ccPaymentCreate', 'ccPaymentGet', 'ccPaymentVoid', 'ccPaymentFinal', 'ccPaymentSkipRepair', 'ccPaymentWaive', 'ccCouponGet', 'ccCouponSend', 'ccCouponCancel', 'ccLogisticsQuote', 'ccVersion',
   'shopShipList', 'shopShipRefresh', 'shopShipReceived', 'amzClaimList', 'amzClaimSet',
   'dsProducts', 'dsList', 'dsCreate', 'dsCancel', 'dsHandover',
@@ -4871,7 +4873,8 @@ const portalWorker = {
         } catch (e) {   // "no table yet" = nobody was called; any other failure = we don't know
           if (!/no such table/i.test(String(e && e.message))) { callsUnknown = true; console.error('ccClaimsList calls:', e.message); }
         }
-        return json({ ok: true, calls_unknown: callsUnknown, requests: rows.map(r => ({ ...r, calls_unknown: callsUnknown || undefined, pay: payOf[r.claim_id] || null, last_note: lastNote(r), called_at: calledOf[r.claim_id] || calledOf[r.prev_claim_id] || null, events: srEvents(r).map(e => e && e.kind === 'sent_msg' ? { at: e.at, kind: e.kind, by: e.by, channel: e.channel } : e), events_json: undefined })) });
+        const mcfOf = await srMcfByClaim(env.DB);
+        return json({ ok: true, calls_unknown: callsUnknown, requests: rows.map(r => ({ ...r, mcf: mcfOf[r.claim_id], calls_unknown: callsUnknown || undefined, pay: payOf[r.claim_id] || null, last_note: lastNote(r), called_at: calledOf[r.claim_id] || calledOf[r.prev_claim_id] || null, events: srEvents(r).map(e => e && e.kind === 'sent_msg' ? { at: e.at, kind: e.kind, by: e.by, channel: e.channel } : e), events_json: undefined })) });
       }
       if (request.method === 'GET' && action === 'ccClaimGet') {
         await ensureServiceRequestCols(env.DB);
@@ -4879,7 +4882,7 @@ const portalWorker = {
         const row = await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ? OR prev_claim_id = ?').bind(qid, qid).first();
         if (!row) return json({ ok: false, error: 'No such request' }, 404);
         delete row.ip;
-        return json({ ok: true, request: { ...row, events: srEvents(row), events_json: undefined } });
+        return json({ ok: true, request: { ...row, mcf: (await srMcfByClaim(env.DB, row.claim_id))[row.claim_id], events: srEvents(row), events_json: undefined } });
       }
       if (request.method === 'GET' && action === 'ccSentList') {
         try { return json(await srSentList(env, String(url.searchParams.get('claim_id') || '').trim())); }
@@ -5395,6 +5398,17 @@ const portalWorker = {
         if (!user) return json({ ok: false, error: 'Please log in again' }, 401);
         const r = await srAction(env, user, body || {});
         return json(r, r.ok ? 200 : 400);
+      }
+      // ── Free part from Amazon stock (30-Dec-2026) — see srMcfRequest ──
+      if (request.method === 'GET' && action === 'ccMcfInfo') return json(await srMcfInfo(env));
+      if (request.method === 'POST' && ['ccMcfRequest', 'ccMcfCancel', 'ccMcfStart', 'ccMcfResult', 'ccMcfStock', 'ccReopenInbound', 'ccReopenBeat', 'ccMcfDead'].includes(act)) {
+        const user = authResult.user || (await resolveSession(request, env.DB));
+        if (!user || !roleAllowed(user.role, 'manager_up')) return json({ ok: false, error: 'Please log in again' }, 401);
+        if (['ccMcfStart', 'ccMcfResult', 'ccMcfStock', 'ccReopenInbound', 'ccReopenBeat', 'ccMcfDead'].includes(act) && user.username !== SR_MCF_BOT)
+          return json({ ok: false, error: 'Only the server job can do this' }, 403);
+        const fn = { ccMcfRequest: srMcfRequest, ccMcfCancel: srMcfCancel, ccMcfStart: srMcfStart, ccMcfResult: srMcfResult, ccMcfStock: srMcfStock, ccReopenInbound: srReopenInbound, ccReopenBeat: srReopenBeat, ccMcfDead: srMcfDead }[act];
+        const r = await fn(env, user, body || {});
+        return json(r, r.ok ? 200 : (r.second_outward ? 409 : 400));
       }
       // ── Case marks (30-Dec-2026) — see srCaseMark ──
       if (request.method === 'POST' && act === 'ccCaseMark') {
@@ -9028,6 +9042,7 @@ const portalWorker = {
           const o = body.order || {};
           if (await srHoldBlocksBooking(env.DB, o, await resolveSession(request, env.DB))) return json({ ok: false, error: 'On hold by Shikhar' }, 400);
           if (body.send_another !== true && await srSentBlocksBooking(env.DB, o)) return json({ ok: false, error: SR_SENT_BOOK_MSG }, 400);
+          if (await srMcfOpenBlocks(env.DB, o)) return json({ ok: false, error: SR_MCF_OPEN_MSG }, 400);
           const isReverse = o.direction === 'reverse';
           if (isReverse) o.payment_mode = 'Pickup';
           const required = ['name', 'add', 'pin', 'city', 'state', 'phone', 'order', 'payment_mode', 'products_desc', 'quantity', 'total_amount'];
@@ -9078,6 +9093,7 @@ const portalWorker = {
           const o = body.order || {};
           if (await srHoldBlocksBooking(env.DB, o, await resolveSession(request, env.DB))) return json({ ok: false, error: 'On hold by Shikhar' }, 400);
           if (body.send_another !== true && await srSentBlocksBooking(env.DB, o)) return json({ ok: false, error: SR_SENT_BOOK_MSG }, 400);
+          if (await srMcfOpenBlocks(env.DB, o)) return json({ ok: false, error: SR_MCF_OPEN_MSG }, 400);
           const required = ['name', 'add', 'pin', 'phone', 'order', 'products_desc', 'job_type', 'self_courier'];
           const missing = required.filter(f => o[f] === undefined || o[f] === null || String(o[f]).trim() === '');
           if (missing.length) return json({ ok: false, error: 'Missing required field(s): ' + missing.join(', ') }, 400);
@@ -9154,6 +9170,7 @@ const portalWorker = {
           const o = body.order || {};
           if (await srHoldBlocksBooking(env.DB, o, await resolveSession(request, env.DB))) return json({ ok: false, error: 'On hold by Shikhar' }, 400);
           if (body.send_another !== true && await srSentBlocksBooking(env.DB, o)) return json({ ok: false, error: SR_SENT_BOOK_MSG }, 400);
+          if (await srMcfOpenBlocks(env.DB, o)) return json({ ok: false, error: SR_MCF_OPEN_MSG }, 400);
           if (o.direction === 'reverse') return json({ ok: false, error: 'Other courier is for parcels going out only' }, 400);
           const required = ['name', 'add', 'pin', 'phone', 'order', 'products_desc', 'job_type'];
           const missing = required.filter(f => o[f] === undefined || o[f] === null || String(o[f]).trim() === '');
@@ -9263,6 +9280,7 @@ const portalWorker = {
           const o = body.order || {};
           if (await srHoldBlocksBooking(env.DB, o, await resolveSession(request, env.DB))) return json({ ok: false, error: 'On hold by Shikhar' }, 400);
           if (body.send_another !== true && await srSentBlocksBooking(env.DB, o)) return json({ ok: false, error: SR_SENT_BOOK_MSG }, 400);
+          if (await srMcfOpenBlocks(env.DB, o)) return json({ ok: false, error: SR_MCF_OPEN_MSG }, 400);
           // Reverse pickup = same Delhivery create call with payment_mode
           // "Pickup": Delhivery collects from the customer (name/add/pin
           // below) and delivers to our pickup_location warehouse.
@@ -12542,9 +12560,11 @@ async function srAction(env, user, b) {
   // Part already sent outside the portal (Amazon MCF / warehouse): a booking needs an explicit "send another"
   if ((kind === 'resolve' || kind === 'not_covered') && row.foc_state === 'sent_mcf' && !row.case_id && !canApproveRefund(user))
     return { ok: false, error: 'Free part already sent. Only Shikhar can close.' };
-  if (kind === 'approve' && row.foc_state === 'sent_mcf' && !row.case_id && b.send_another !== true)
+  if (kind === 'approve' && srFocStands(row) && !row.case_id && b.send_another !== true)
     return { ok: false, error: 'A free ' + (row.foc_part || 'part') + ' was already sent (' + (row.foc_why || 'outside the portal') + '). Use "Send another" only if Shikhar says.' };
   if (kind === 'approve' && /^NV-/.test(row.claim_id)) return { ok: false, error: 'Verify the order first (Verify order tab)' };
+  if ((kind === 'resolve' || kind === 'not_covered') && (await srMcfOpen(env.DB, row.claim_id)).length) return { ok: false, error: SR_MCF_OPEN_MSG };
+  if (kind === 'approve' && (b.foc === true || b.spare === true) && (await srMcfOpen(env.DB, row.claim_id)).length) return { ok: false, error: SR_MCF_OPEN_MSG };
   let rebookOf = null;   // set when this approve re-books a courier-cancelled pickup
   let focInsteadOf = null;   // set when an FOC part goes out instead of re-booking a cancelled pickup (10-Dec-2026)
   const msg = String(b.message || '').trim().slice(0, 1500);
@@ -12632,6 +12652,324 @@ async function srAction(env, user, b) {
     if (fm.sent) emailed = true;
   }
   return { ok: true, emailed };
+}
+
+// ══ FREE PART FROM AMAZON STOCK — MCF (30-Dec-2026) ═══════════════════════
+// The portal holds no Amazon keys. "Send by Amazon" only records a queued request; a job on
+// SK's server (care/mcf_queue.py, bot login) reads the queue, asks Amazon and writes back.
+//   status: queued → sending (job has taken it) → sent | failed   ·   queued → cancelled
+const SR_MCF_BOT = 'selfhelp=bot';
+const SR_MCF_OPEN_MSG = 'A free part for this request is waiting to go from Amazon. Cancel that first.';
+const ensureMcfTable = onceEnsure('ensureMcfTable', async function ensureMcfTable_run(DB) {
+  await DB.prepare(`CREATE TABLE IF NOT EXISTS cc_mcf_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, claim_id TEXT NOT NULL, part_sku TEXT NOT NULL, qty INTEGER NOT NULL, unit_value REAL NOT NULL,
+    address TEXT, pincode TEXT, city TEXT, state TEXT, status TEXT NOT NULL DEFAULT 'queued',
+    order_ref TEXT, eta TEXT, reason TEXT, requested_by TEXT, requested_at TEXT, updated_at TEXT)`).run();
+  // one open request per request + part, also against a double click
+  await DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS cc_mcf_open ON cc_mcf_requests (claim_id, part_sku) WHERE status IN ('queued', 'sending')").run();
+});
+const SR_MCF_COLS = 'id, claim_id, part_sku, qty, status, order_ref, eta, reason, requested_by, requested_at, updated_at';
+async function srMcfByClaim(DB, claimId) {
+  await ensureMcfTable(DB);
+  const q = DB.prepare('SELECT ' + SR_MCF_COLS + ' FROM cc_mcf_requests ' + (claimId ? 'WHERE claim_id = ?' : "WHERE status <> 'cancelled'") + ' ORDER BY id');
+  const rows = (await (claimId ? q.bind(claimId) : q).all()).results || [], out = {};
+  const live = rows.length ? await srReopenRunning(DB) : false;
+  rows.filter(r => r.status !== 'cancelled').forEach(r => (out[r.claim_id] = out[r.claim_id] || []).push({ ...r, reopens: live }));
+  return out;
+}
+async function srMcfOpen(DB, claimId) {
+  await ensureMcfTable(DB);
+  return (await DB.prepare("SELECT id, part_sku FROM cc_mcf_requests WHERE claim_id = ? AND status IN ('queued', 'sending')").bind(claimId).all()).results || [];
+}
+// A free courier parcel while the Amazon one is open = two parts to the customer
+async function srMcfOpenBlocks(DB, o) {
+  if (o.direction === 'reverse' || !/^(foc|spare part|replacement)$/i.test(String(o.job_type || '').trim())) return false;
+  const re = /((?:WRN|SRN|DRN)-\d{6}-\d+)/;
+  const ids = [o.order, o.remark, o.claim_id].map(v => (re.exec(String(v || '')) || [])[1]).filter(Boolean);
+  for (const id of new Set(ids)) if ((await srMcfOpen(DB, id)).length) return true;
+  return false;
+}
+// For ccSecondOutward: an Amazon send (open or done) on this order is a free outward too
+async function srMcfSecondHit(DB, mid, key, retryClaim) {
+  await ensureMcfTable(DB);
+  const hit = await DB.prepare("SELECT m.claim_id, m.part_sku, m.order_ref, m.requested_at AS created_at FROM cc_mcf_requests m JOIN warranty_claims w ON w.claim_id = m.claim_id " +
+    "WHERE m.status IN ('queued', 'sending', 'sent') AND w.order_id IN (?, ?, ?) AND m.claim_id <> ? ORDER BY m.id DESC LIMIT 1")
+    .bind(mid, key, key.replace(/^OD/, ''), retryClaim || '').first();
+  return hit ? { order_id: hit.order_ref || ('Amazon request for ' + hit.claim_id), job_type: 'foc', created_at: hit.created_at } : null;
+}
+// false only when every free part on record was an Amazon order that Amazon later cancelled
+function srFocStands(row) {
+  if (row.foc_state !== 'sent_mcf') return false;
+  const ev = srEvents(row), outs = ev.filter(e => e && e.kind === 'sent_outside');
+  const dead = new Set(ev.filter(e => e && e.kind === 'mcf_reopen' && !e.partial).map(e => e.ref));
+  return !outs.length || outs.some(e => !e.mcf || e.before || !dead.has(e.oid));
+}
+async function srMcfRequest(env, user, b) {
+  await ensureServiceRequestCols(env.DB);
+  await ensureDelhiveryTable(env.DB);
+  await ensureMcfTable(env.DB);
+  if (user.username === SR_MCF_BOT) return { ok: false, error: 'A person has to ask for this' };
+  if (!(await srMcfInfo(env)).on) return { ok: false, error: 'Amazon is not switched on. Send it by courier.' };
+  const claimId = String(b.claim_id || '').trim();
+  const row = claimId ? await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ? OR prev_claim_id = ?').bind(claimId, claimId).first() : null;
+  if (!row) return { ok: false, error: 'No such request' };
+  if (isTestId(row.claim_id)) return { ok: false, error: TEST_NO_BOOKING };
+  if (/^NV-/.test(row.claim_id)) return { ok: false, error: 'Verify the order first (Verify order tab)' };
+  if (SR_FINAL.includes(row.status)) return { ok: false, error: 'This request is closed' };
+  if (srHoldBlocks(row, user)) return { ok: false, error: 'On hold by Shikhar' };
+  if (!['Under warranty', 'Delivery issue'].includes(row.warranty_status)) return { ok: false, error: 'Free parts only under warranty or for a delivery issue' };
+  if (row.case_id) {
+    const old = await env.DB.prepare('SELECT courier, track_stage, track_status, scan_info, received_at, delhivery_ok, cancelled_at FROM delhivery_orders WHERE order_id = ? ORDER BY id DESC LIMIT 1').bind(row.case_id).first();
+    if (!old || !srPickupDead(old)) return { ok: false, error: 'This request already has a case (' + row.case_id + ')' };
+  }
+  const parts = Array.isArray(b.parts) ? b.parts.map(p => ({ sku: String((p && p.sku) || '').trim(), qty: Number(p && p.qty), value: Number(p && p.value) })) : [];
+  if (!parts.length || parts.length > 10) return { ok: false, error: 'Pick the part first' };
+  if (parts.some(p => !/^[A-Za-z0-9][A-Za-z0-9._\/-]{1,59}$/.test(p.sku))) return { ok: false, error: 'Amazon can send only a part with a UC SKU, not a typed one' };
+  if (parts.some(p => !Number.isInteger(p.qty) || p.qty < 1 || p.qty > 50 || !(p.value > 0))) return { ok: false, error: 'Check the quantity and value of each part' };
+  if (new Set(parts.map(p => p.sku)).size !== parts.length) return { ok: false, error: 'The same part is listed twice' };
+  const t = (v, n) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, n);
+  const addr = t(b.address, 300) || row.address, pin = t(b.pincode, 6) || String(row.pincode || '');
+  if (!row.name || !row.phone || !addr || !/^\d{6}$/.test(pin)) return { ok: false, error: 'The request is missing the name, number, address or PIN' };
+  const mine = (await env.DB.prepare('SELECT part_sku, status, order_ref FROM cc_mcf_requests WHERE claim_id = ?').bind(row.claim_id).all()).results || [];
+  for (const p of parts) {
+    if (mine.some(m => m.part_sku === p.sku && (m.status === 'queued' || m.status === 'sending'))) return { ok: false, error: p.sku + ' is already waiting to go from Amazon' };
+    const done = mine.find(m => m.part_sku === p.sku && m.status === 'sent');
+    if (done) return { ok: false, error: p.sku + ' was already sent by Amazon (' + done.order_ref + ')' };
+  }
+  // Trying a failed part again is not a second send: the other parts of this same request don't count
+  const retry = parts.every(p => mine.some(m => m.part_sku === p.sku && m.status === 'failed'));
+  const ourSent = mine.some(m => m.status === 'sent');
+  if (srFocStands(row) && b.send_another !== true && !(retry && ourSent))
+    return { ok: false, error: 'A free ' + (row.foc_part || 'part') + ' was already sent (' + (row.foc_why || 'outside the portal') + '). Use "Send another" only if Shikhar says.' };
+  const second = await ccSecondOutward(env.DB, { job_type: 'FOC', market_order_id: row.order_id, allow_second: b.allow_second === true, mcf_retry_claim: retry ? row.claim_id : '' }, user);
+  if (second) return second;
+  const now = new Date().toISOString();
+  try {
+    await env.DB.batch(parts.map(p => env.DB.prepare('INSERT INTO cc_mcf_requests (claim_id, part_sku, qty, unit_value, address, pincode, city, state, requested_by, requested_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(row.claim_id, p.sku, p.qty, p.value, addr, pin, t(b.city, 60) || row.city, t(b.state, 60) || row.state, user.username, now, now)));
+  } catch (e) {
+    if (/UNIQUE/i.test(String(e && e.message))) return { ok: false, error: 'This part is already waiting to go from Amazon' };
+    throw e;
+  }
+  await srAddEvent(env.DB, row.claim_id, { by: user.username, kind: 'mcf_queued', note: 'Sending from Amazon: ' + parts.map(p => p.sku + (p.qty > 1 ? ' x' + p.qty : '')).join(' + ') }, {});
+  return { ok: true };
+}
+async function srMcfRow(env, id) {
+  await ensureMcfTable(env.DB);
+  return await env.DB.prepare('SELECT * FROM cc_mcf_requests WHERE id = ?').bind(Number(id) || 0).first();
+}
+async function srMcfCancel(env, user, b) {
+  const m = await srMcfRow(env, b.id);
+  if (!m) return { ok: false, error: 'No such Amazon request' };
+  if (await srHoldBlocksId(env.DB, m.claim_id, user)) return { ok: false, error: 'On hold by Shikhar' };
+  // status in the WHERE: the job may take it at the same moment
+  const r = await env.DB.prepare("UPDATE cc_mcf_requests SET status = 'cancelled', updated_at = ? WHERE id = ? AND status = 'queued'").bind(new Date().toISOString(), m.id).run();
+  if (!r.meta || !r.meta.changes) return { ok: false, error: 'Too late to cancel: it is already ' + (await srMcfRow(env, m.id)).status };
+  await srAddEvent(env.DB, m.claim_id, { by: user.username, kind: 'mcf_cancelled', note: 'Amazon send cancelled: ' + m.part_sku }, {});
+  return { ok: true };
+}
+async function srMcfStart(env, user, b) {
+  const m = await srMcfRow(env, b.id);
+  if (!m) return { ok: false, error: 'No such Amazon request' };
+  // asked while there was no case: a pickup booked since then means the Amazon part must not go
+  if (m.status === 'queued' || m.status === 'sending') {
+    await ensureDelhiveryTable(env.DB);
+    const c = await env.DB.prepare('SELECT case_id FROM warranty_claims WHERE claim_id = ?').bind(m.claim_id).first();
+    const old = c && c.case_id ? await env.DB.prepare('SELECT courier, track_stage, track_status, scan_info, received_at, delhivery_ok, cancelled_at FROM delhivery_orders WHERE order_id = ? ORDER BY id DESC LIMIT 1').bind(c.case_id).first() : null;
+    if (c && c.case_id && (!old || !srPickupDead(old))) {
+      const why = 'A pickup / case was booked on this request (' + c.case_id + ')';
+      await srMcfResult(env, user, { id: m.id, status: 'failed', reason: why });
+      return { ok: false, error: why };
+    }
+  }
+  const r = await env.DB.prepare("UPDATE cc_mcf_requests SET status = 'sending', updated_at = ? WHERE id = ? AND status IN ('queued', 'sending')").bind(new Date().toISOString(), m.id).run();
+  return r.meta && r.meta.changes ? { ok: true } : { ok: false, error: 'Not open any more (' + m.status + ')' };
+}
+async function srMcfResult(env, user, b) {
+  const m = await srMcfRow(env, b.id);
+  if (!m) return { ok: false, error: 'No such Amazon request' };
+  const sent = b.status === 'sent';
+  if (!sent && b.status !== 'failed') return { ok: false, error: "status must be 'sent' or 'failed'" };
+  const ref = String(b.order_ref || '').trim().slice(0, 40), eta = /^\d{4}-\d{2}-\d{2}$/.test(String(b.eta || '')) ? b.eta : null;
+  const reason = String(b.reason || '').replace(/\s+/g, ' ').replace(/\d{10,}/g, '…').trim().slice(0, 200);
+  if (sent && !ref) return { ok: false, error: 'order_ref is required' };
+  const r = await env.DB.prepare("UPDATE cc_mcf_requests SET status = ?, order_ref = ?, eta = ?, reason = ?, updated_at = ? WHERE id = ? AND status IN ('queued', 'sending')")
+    .bind(b.status, sent ? ref : null, sent ? eta : null, sent ? null : (reason || 'No reason given'), new Date().toISOString(), m.id).run();
+  if (!r.meta || !r.meta.changes) return { ok: false, error: 'Not open any more (' + m.status + ')' };
+  if (!sent) {
+    await srAddEvent(env.DB, m.claim_id, { by: user.username, kind: 'mcf_failed', note: 'Amazon could not send ' + m.part_sku + ': ' + (reason || 'no reason given') }, {});
+    return { ok: true };
+  }
+  // Same record as a send marked by hand, so the green banner and the "send another" guard work as before
+  const all = (await env.DB.prepare("SELECT part_sku, qty, order_ref, eta FROM cc_mcf_requests WHERE claim_id = ? AND status = 'sent' ORDER BY id").bind(m.claim_id).all()).results || [];
+  const part = all.map(x => x.part_sku + (x.qty > 1 ? ' x' + x.qty : '')).join(' + '), refs = all.map(x => x.order_ref).join(', ');
+  const last = all.map(x => x.eta).filter(Boolean).sort().pop() || null;
+  // a send marked by hand earlier stays on the record next to Amazon's
+  const claim = await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ?').bind(m.claim_id).first();
+  const outs = srEvents(claim || {}).filter(e => e && e.kind === 'sent_outside');
+  const hand = outs.filter(e => !e.mcf).map(e => ({ part: e.part, why: [e.how, e.ref, e.eta ? 'eta ' + e.eta : ''].filter(Boolean).join(' · ') }));
+  const kept = outs.find(e => e.mcf && e.before);   // marked without a history line (older records)
+  const before = kept ? kept.before : !outs.length && claim && claim.foc_state === 'sent_mcf' && claim.foc_part ? { part: claim.foc_part, why: claim.foc_why } : null;
+  const prior = (before ? [before] : []).concat(hand);
+  await srAddEvent(env.DB, m.claim_id, { by: user.username, kind: 'sent_outside', how: 'Amazon MCF', part, ref: refs, eta: last, next: null, mcf: true, oid: ref, before: before || undefined,
+    note: 'Free ' + m.part_sku + ' sent by Amazon MCF · ' + ref + (eta ? ' · arriving by ' + eta : '') },
+    { foc_state: 'sent_mcf', foc_part: prior.map(x => x.part).concat(part).filter(Boolean).join(' + ').slice(0, 200),
+      foc_why: prior.map(x => x.why).concat(['Amazon MCF', refs, last ? 'eta ' + last : ''].filter(Boolean).join(' · ')).filter(Boolean).join(' | ').slice(0, 200) });
+  let auto;   // never lets the send itself look failed
+  try { auto = await srMcfAutoClose(env, m.claim_id); }
+  catch (e) { console.error('auto close:', e.message); auto = { closed: false, why: 'error' }; }
+  return { ok: true, ...auto };
+}
+
+// ── Auto-close after an Amazon send / auto-reopen when the customer writes back (30-Dec-2026) ──
+// The close is reached only from srMcfResult (bot login). People still can't close a sent_mcf request
+// unless they are admin / Shikhar (srCloseRequest is unchanged). No message goes to the customer.
+const SR_SAFETY_RE = new RegExp([
+  String.raw`\[SAFETY|smok|burn|spark|shock|injur|hurt|bleed|\bfire\b|explo|blast|melt|short(?! quantity)|over[\s-]?heat|electrocut|swollen|swelling|flame|\bfumes?\b|\bheat(s|ing|ed)?\b|\bgaram\b|\bcuts?\b|\bflew\b|dhamaka`,
+  String.raw`धमाका|पेट(?!्)|गरम`,
+  String.raw`\baag\b|\bdhu+[wv]*a+n*\b|chingari|\bkarant\b|\bcurrent (lag|maar|mar)|\bchot\b`,
+  String.raw`\bjal(a|i|e|ta|ti|te|na|ne|ni|raha|rahi|rha|gaya|gayi|gya|gyi)?\b|\bphat(a|i|e|na|gaya|gayi|gya)?\b|\bfat (gaya|gayi|gya)\b`,
+  // जल but not जल्दी (quickly); फट but not फटाफट (quickly)
+  String.raw`धुआं|धुआँ|धुंआ|धुवा|चिंगारी|करंट|करेंट|कर्रेंट|चोट|जल(?!्)|(?<!फटा)फट(?!ाफट)|आग(?![\u0900-\u097F])|शॉर्ट`,
+].join('|'), 'i');
+// The list above reads English and Hindi only. Letters of any other script = a person has to read it.
+const SR_UNREADABLE_RE = /(?![\p{Script=Latin}\p{Script=Devanagari}\p{Script=Common}])\p{L}/u;
+// Only these close by themselves; every other issue type stays open for a person
+const SR_AUTO_CLOSE_ISSUES = ['Missing part / accessory', 'Broken / damaged part', 'Not starting / not working', 'Battery / charging problem',
+  'Damaged in transit', 'Not working on arrival', 'Short quantity'];
+// → why it must stay open, or ''
+async function srSafetyWhy(env, row) {
+  await ensureCcNotes(env.DB);
+  const notes = (await env.DB.prepare('SELECT note FROM cc_notes WHERE case_key IN (?, ?)').bind(row.claim_id, row.prev_claim_id || row.claim_id).all()).results || [];
+  const texts = [row.description, row.issue_type, row.issue_detail].concat(srEvents(row).map(e => e && [e.note, e.text].join(' ')), notes.map(n => n.note))
+    .map(t => String(t || '').normalize('NFKC'));
+  if (texts.some(t => SR_SAFETY_RE.test(t))) return 'safety request';
+  return texts.some(t => SR_UNREADABLE_RE.test(t)) ? 'written in a script the safety check cannot read' : '';
+}
+async function srMcfAutoClose(env, claimId) {
+  const no = why => ({ closed: false, why });
+  const row = await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ?').bind(claimId).first();
+  if (!row || SR_FINAL.includes(row.status)) return no('already closed');
+  const parts = (await env.DB.prepare('SELECT part_sku, status FROM cc_mcf_requests WHERE claim_id = ? ORDER BY id').bind(claimId).all()).results || [];
+  if (parts.some(p => p.status === 'queued' || p.status === 'sending')) return no('another part is still waiting');
+  if (parts.some((p, i) => p.status === 'failed' && !parts.slice(i + 1).some(x => x.part_sku === p.part_sku))) return no('a part could not be sent');
+  const unsafe = await srSafetyWhy(env, row);
+  if (unsafe) return no(unsafe);
+  if (!SR_AUTO_CLOSE_ISSUES.includes(row.issue_type)) return no('this issue type needs a person');
+  const wait = srMarkWaitNow(row);
+  if (wait) return no(wait.on === 'hold' ? 'on hold' : 'the team marked it as waiting');
+  if (srCameBack(row) || srEvents(row).some(e => e && e.kind === 'mcf_reopen')) return no('it was reopened before');
+  if (row.case_id) {
+    const { rev, fwd } = await srCaseLegs(env.DB, row.case_id);
+    if ((rev && !rev.cancelled_at && rev.track_stage !== 'Cancelled') || fwd) return no('it has a live case');
+  }
+  await ensureRepairPaymentsTable(env.DB);
+  const pay = await env.DB.prepare("SELECT 1 AS x FROM repair_payments WHERE claim_id = ? AND status IN ('paid', 'pending') AND COALESCE(kind, 'repair') <> 'final' LIMIT 1").bind(claimId).first();
+  if (pay) return no('there is a payment on it');
+  // Same record as a person closing with "Solved without pickup" (nothing picked up = claim not used up)
+  await env.DB.prepare("UPDATE warranty_claims SET close_reason = ?, closed_at = datetime('now'), claim_not_used = 1, adr_token_hash = NULL, med_token_hash = NULL, inv_token_hash = NULL WHERE claim_id = ?")
+    .bind(SR_CLOSE_REASONS.solved.label, claimId).run();
+  await srAddEvent(env.DB, claimId, { by: 'system', kind: 'closed', auto: 1,
+    note: 'Closed by itself · ' + SR_CLOSE_REASONS.solved.label + ' · free part sent by Amazon · no message to the customer' }, { status: 'closed' });
+  return { closed: true };
+}
+// The customer wrote back (email or WhatsApp, found by care/mcf_reopen.py). Closed → reopened; already
+// reopened by a message → the later one is kept as a note; b.flag = the sender is not the person on the
+// request → only a flag for the team, never a reopen.
+const srCameBack = row => srEvents(row).find(e => e && e.msg_at && (e.kind === 'auto_reopen' || e.kind === 'customer_again'));
+async function srReopenInbound(env, user, b) {
+  await ensureServiceRequestCols(env.DB);
+  await ensureCcNotes(env.DB);
+  const channel = ['email', 'whatsapp'].includes(b.channel) ? b.channel : '';
+  const ref = String(b.ref || '').trim().slice(0, 200), at = Date.parse(b.at);
+  const text = String(b.text || '').replace(/\s+/g, ' ').trim().slice(0, 700);
+  if (!channel || !ref || !at || !text) return { ok: false, error: 'channel, ref, at and text are required' };
+  const id = String(b.claim_id || '').trim();
+  let row = await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ?1 OR prev_claim_id = ?1 ORDER BY claim_id = ?1 DESC LIMIT 1').bind(id).first();
+  if (!row) return { ok: false, error: 'No such request' };
+  const seen = r => srEvents(r).some(e => e && e.ref === ref);
+  if (seen(row)) return { ok: true, already: true };
+  const shut = SR_FINAL.includes(row.status), back = srCameBack(row), msg_at = new Date(at).toISOString();
+  if (shut && at <= grvMs(row.closed_at || row.updated_at)) return { ok: true, skipped: 'the message is older than the close' };
+  const addNote = async (claimId, by, note) => env.DB.prepare("INSERT INTO cc_notes (case_key, note, by_user, kind) VALUES (?, ?, ?, 'customer')").bind(claimId, note.slice(0, 1000), by).run();
+  const said = 'on ' + (channel === 'email' ? 'email' : 'WhatsApp') + ': "' + text + '"';
+  if (b.flag === true) {
+    const note = b.unread === true ? 'Check this: a message came on ' + (channel === 'email' ? 'email' : 'WhatsApp') + ' with no text that could be read. Not reopened, please open it.'
+      : 'Check this: a message from a different ' + (channel === 'email' ? 'email address' : 'number') + ' quotes this request. Not reopened. It says, ' + said;
+    await addNote(row.claim_id, 'system', note);
+    // writing the event moves updated_at, which stands in for the close time when closed_at is empty
+    await srAddEvent(env.DB, row.claim_id, { by: 'system', kind: 'msg_flagged', ref, channel, note: note.slice(0, 1000) }, shut && !row.closed_at ? { closed_at: row.updated_at } : {});
+    return { ok: true, flagged: true };
+  }
+  const note = 'Customer wrote ' + said;
+  if (!shut) {
+    if (!back) return { ok: true, skipped: 'it is already open' };
+    if (at <= Date.parse(back.msg_at)) return { ok: true, skipped: 'the message is older than the reopen' };
+    await addNote(row.claim_id, 'customer', note);
+    await srAddEvent(env.DB, row.claim_id, { by: 'customer', kind: 'customer_again', ref, msg_at, note: note.slice(0, 1000) }, {});
+    return { ok: true, noted: true };
+  }
+  const other = (await srOpenTickets(env.DB, row.order_key, row.claim_id))[0];   // one open request per order
+  if (other) {
+    if (seen(other)) return { ok: true, already: true };
+    await addNote(other.claim_id, 'customer', note);
+    await srAddEvent(env.DB, other.claim_id, { by: 'customer', kind: 'customer_again', ref, msg_at, note: note.slice(0, 1000) }, {});
+    return { ok: true, added_to: other.claim_id };
+  }
+  await addNote(row.claim_id, 'customer', note);
+  await srAddEvent(env.DB, row.claim_id, { by: 'customer', kind: 'auto_reopen', ref, channel, msg_at, note: note.slice(0, 1000) },
+    { status: 'new', close_reason: null, closed_at: null, claim_not_used: 0, call_tries: 0, call_try_at: null });
+  return { ok: true, reopened: true };
+}
+// 10 · the portal says "reopens by itself" only while the job has checked both inboxes recently
+const SR_REOPEN_FRESH_MS = 3 * 3600000;
+async function srReopenBeat(env) {
+  await env.DB.prepare('INSERT OR REPLACE INTO tm_settings (key, value) VALUES (?, ?)').bind('mcf_reopen_beat', new Date().toISOString()).run();
+  return { ok: true };
+}
+async function srReopenRunning(DB) {
+  try {
+    const row = await DB.prepare("SELECT value FROM tm_settings WHERE key = 'mcf_reopen_beat'").first();
+    return !!row && Date.now() - Date.parse(row.value) < SR_REOPEN_FRESH_MS;
+  } catch (e) { return false; }
+}
+// 11 · Amazon accepted the order and later cancelled it / could not fulfil it
+const SR_MCF_DEAD = ['Cancelled', 'CancelledByFulfiller', 'Unfulfillable', 'Invalid', 'CompletePartialled'];
+async function srMcfDead(env, user, b) {
+  const m = await srMcfRow(env, b.id);
+  if (!m) return { ok: false, error: 'No such Amazon request' };
+  if (m.status !== 'sent') return { ok: true, already: true };
+  if (!SR_MCF_DEAD.includes(b.amz_status)) return { ok: false, error: 'Not a cancelled or unfulfilled status' };
+  let row = await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ?').bind(m.claim_id).first();
+  if (!row) return { ok: false, error: 'No such request' };
+  if (srEvents(row).some(e => e && e.kind === 'mcf_reopen' && e.ref === m.order_ref)) return { ok: true, already: true };
+  const partial = b.amz_status === 'CompletePartialled';
+  const why = partial ? 'Amazon sent only part of it (order ' + m.order_ref + ')' : 'Amazon marked order ' + m.order_ref + ' ' + b.amz_status + ' after accepting it';
+  const sets = {};
+  // foc_state stays: the record that something was booked is never wiped by a cancel. Whether a free part
+  // still stands is read from the history (srFocStands).
+  if (!partial) await env.DB.prepare("UPDATE cc_mcf_requests SET status = 'failed', reason = ?, updated_at = ? WHERE id = ? AND status = 'sent'").bind(why, new Date().toISOString(), m.id).run();
+  const other = SR_FINAL.includes(row.status) ? (await srOpenTickets(env.DB, row.order_key, row.claim_id))[0] : null;
+  const reopen = SR_FINAL.includes(row.status) && !row.case_id && !other;
+  if (reopen) Object.assign(sets, { status: 'new', close_reason: null, closed_at: null, claim_not_used: 0, call_tries: 0, call_try_at: null });
+  const note = why + ': ' + m.part_sku + '. The customer was told it is on the way, please contact them.';
+  await srAddEvent(env.DB, m.claim_id, { by: 'system', kind: 'mcf_reopen', ref: m.order_ref, partial: partial || undefined, note }, sets);
+  if (other) await srAddEvent(env.DB, other.claim_id, { by: 'system', kind: 'mcf_failed', note: m.claim_id + ': ' + note }, {});
+  return { ok: true, reopened: reopen };
+}
+// Amazon stock of the parts, pushed by the job → shown in the Send FOC part panel
+async function srMcfStock(env, user, b) {
+  const stock = {};
+  Object.entries(b.stock && typeof b.stock === 'object' ? b.stock : {}).slice(0, 3000)
+    .forEach(([k, v]) => { if (/^[A-Za-z0-9._\/ -]{2,60}$/.test(k) && Number.isInteger(v) && v > 0) stock[k] = v; });
+  await env.DB.prepare('INSERT OR REPLACE INTO tm_settings (key, value) VALUES (?, ?)').bind('mcf_stock', JSON.stringify({ at: new Date().toISOString(), stock })).run();
+  return { ok: true, parts: Object.keys(stock).length };
+}
+async function srMcfInfo(env) {
+  const row = await env.DB.prepare("SELECT value FROM tm_settings WHERE key = 'mcf_stock'").first();
+  let v = {}; try { v = JSON.parse((row && row.value) || '{}'); } catch (e) { /* bad row = never checked */ }
+  // on = the server job sent stock in the last 6 hours; without it nothing would pick a request up
+  return { ok: true, on: !!v.at && Date.now() - Date.parse(v.at) < 6 * 3600000, at: v.at || null, stock: v.stock || {} };
 }
 
 // ══ APPROVE WITH CHOICES (30-Dec-2026, SK approved the design) ════════════
@@ -12987,6 +13325,7 @@ async function srCaseMark(env, user, b) {
     return { ok: true };
   }
   if (mark === 'sent_outside') {
+    if ((await srMcfOpen(env.DB, row.claim_id)).length) return { ok: false, error: SR_MCF_OPEN_MSG };
     const how = ['Amazon MCF', 'Warehouse'].includes(b.how) ? b.how : '';
     const part = t(b.part, 60), ref = t(b.ref, 60), eta = /^\d{4}-\d{2}-\d{2}$/.test(String(b.eta || '')) ? b.eta : '', next = t(b.next, 120);
     if (!how || !part) return { ok: false, error: 'how (Amazon MCF / Warehouse) and part are required' };
@@ -14146,6 +14485,7 @@ async function srCloseRequest(env, user, b) {
   if (srHoldBlocks(row, user)) return { ok: false, error: 'On hold by Shikhar' };
   if (row.foc_state === 'sent_mcf' && !row.case_id && !canApproveRefund(user)) return { ok: false, error: 'Free part already sent. Only Shikhar can close.' };   // admin / shikhar
   if (['closed', 'not_covered'].includes(row.status)) return { ok: false, error: 'This request is already closed' };
+  if ((await srMcfOpen(env.DB, row.claim_id)).length) return { ok: false, error: SR_MCF_OPEN_MSG };
   const key = String(b.reason || '');
   const rs = SR_CLOSE_REASONS[key];
   if (!rs) return { ok: false, error: 'Pick a reason' };
@@ -18180,7 +18520,7 @@ async function ccSecondOutward(DB, o, user) {
   const hit = await DB.prepare(
     "SELECT order_id, job_type, created_at FROM delhivery_orders WHERE COALESCE(direction, 'forward') = 'forward' AND delhivery_ok = 1 AND cancelled_at IS NULL " +
     "AND COALESCE(track_stage, '') NOT IN ('Cancelled', 'RTO', 'RTO Delivered', 'Lost') AND LOWER(TRIM(job_type)) IN ('foc', 'replacement') AND market_order_id IN (?, ?, ?) ORDER BY id DESC LIMIT 1"
-  ).bind(mid, key, key.replace(/^OD/, '')).first();
+  ).bind(mid, key, key.replace(/^OD/, '')).first() || await srMcfSecondHit(DB, mid, key, o.mcf_retry_claim);
   if (!hit) return null;
   const admin = !!user && user.role === 'admin';
   if (admin && o.allow_second === true) return null;
@@ -19118,6 +19458,8 @@ async function srDrnToWrn(env, user, b) {
   if (!/^(TEST-)?DRN-/.test(row.claim_id)) return { ok: false, error: 'Only DRN- requests can be converted' };
   if (['closed', 'not_covered'].includes(row.status)) return { ok: false, error: 'This request is closed' };
   if (row.case_id) return { ok: false, error: 'A shipment is already booked on this request (' + row.case_id + ')' };
+  // the Amazon order number comes from the request ID: renaming while one is open could send twice
+  if ((await srMcfOpen(env.DB, row.claim_id)).length) return { ok: false, error: SR_MCF_OPEN_MSG };
   const other = (await srOpenTickets(env.DB, row.order_key, row.claim_id))[0];
   if (other) return { ok: false, error: 'This order already has an open request: ' + other.claim_id };
   const wd = row.order_date ? warrantyFromDate(row.order_date) : { under: true, until: row.warranty_until };
@@ -19135,6 +19477,8 @@ async function srDrnToWrn(env, user, b) {
     } catch (e) { if (!/UNIQUE|PRIMARY KEY|constraint/i.test(e.message || '')) throw e; }
   }
   if (!newId) return { ok: false, error: 'Could not allocate a ' + prefix + ' ID — try again' };
+  // parts already sent / refused stay with the request, so it is not sent a second time under the new ID
+  await env.DB.prepare('UPDATE cc_mcf_requests SET claim_id = ? WHERE claim_id = ?').bind(newId, row.claim_id).run();
   const note = String(b.note || '').replace(/\s+/g, ' ').trim().slice(0, 300);
   await srAddEvent(env.DB, newId, { by: (user && user.username) || 'unknown', kind: 'converted',
     note: row.claim_id + ' → ' + newId + ' · delivery issue converted to a ' + (prefix === 'WRN' ? 'warranty' : 'service') + ' request' + (note ? ' · ' + note : '') }, {});

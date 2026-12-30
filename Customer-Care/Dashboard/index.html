@@ -1296,6 +1296,9 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
 .mcf-bar .mcf-ico { font-size: 30px; line-height: 1; }
 .mcf-bar .mcf-next { display: block; margin-top: 2px; font-size: 14px; opacity: .92; }
 .badge.b-mcf { background: #1D4ED8; color: #fff; }
+.mcf-bar.mcf-wait { background: #0E7490; }
+.mcf-bar.mcf-fail { background: #B91C1C; }
+.mcf-cancel { margin-left: auto; border: 1px solid #fff; background: transparent; color: #fff; border-radius: 8px; padding: 7px 14px; font: inherit; font-size: 14px; cursor: pointer; }
 .case-act.soft-lock { opacity: .45; }
 .mk-grid { display: flex; flex-wrap: wrap; gap: 8px; }
 .gl { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; flex: 0 0 auto; }
@@ -4550,6 +4553,10 @@ window.TMSku = (function () {
     btn.disabled = true; btn.textContent = 'Checking…';
     sb = { mode: spare ? 'spare' : 'foc', r: r, o: o, btn: btn, sv: {}, refused: {}, note: '' };
     await loadSkuSources();
+    if (!spare) {   // free parts can also go from Amazon's own stock (30-Dec-2026)
+      sb.amzWant = !mcfFailedList(r).length;   // after a refusal the courier is picked first
+      try { var ai = await api('ccMcfInfo'); sb.amz = ai && ai.ok ? ai : null; } catch (e) { sb.amz = null; }
+    }
     await checkCouriers();
     if (!sb.sv[o.courier] || !sb.sv[o.courier].ok) {
       var alt = COURIERS.filter(function (x) { return x !== o.courier && sb.sv[x] && sb.sv[x].ok; })[0];
@@ -4601,6 +4608,51 @@ window.TMSku = (function () {
     return 'Only ' + have + (bad ? ' Bad' : ' Good') + ' in E3, Qty here is ' + p.qty;
   }
 
+  // ── Amazon (MCF): free part from Amazon's stock. Confirm only records the request; the server job sends it. ──
+  function amzState() {
+    var ps = (sb.o._parts || []).filter(function (p) { return p.sku; });
+    if (!sb.amz) return { ok: false, text: 'Not available now' };
+    if (!ps.length) return { ok: false, text: 'Pick the part first' };
+    if (ps.some(function (p) { return /^Other:/.test(p.sku); })) return { ok: false, text: 'Not for typed parts' };
+    // No stock stamp from the server job in the last 6 h = nothing would send it
+    if (!sb.amz.at || !(Date.now() - Date.parse(sb.amz.at) < 6 * 3600000)) return { ok: false, text: 'Not switched on' };
+    var need = {}; ps.forEach(function (p) { need[p.sku] = (need[p.sku] || 0) + p.qty; });
+    var short = Object.keys(need).filter(function (k) { return (sb.amz.stock[k] || 0) < need[k]; })[0];
+    if (short) return { ok: false, text: sb.amz.stock[short] ? 'Only ' + sb.amz.stock[short] + ' on Amazon' : 'No stock on Amazon' };
+    var have = Math.min.apply(null, Object.keys(need).map(function (k) { return sb.amz.stock[k]; }));
+    return { ok: true, text: have + ' in stock · ' + fmtWhen(sb.amz.at) };
+  }
+  // Amazon is the default when it has the part; if it can't, back to the cheapest courier
+  function amzSync() {
+    if (sb.mode !== 'foc') return;
+    var st = sb.sv.Amazon = amzState(), o = sb.o;
+    if (st.ok && sb.amzWant) o.courier = 'Amazon';
+    else if (o.courier === 'Amazon' && !st.ok) {
+      o.courier = COURIERS.filter(function (x) { return sb.sv[x] && sb.sv[x].ok; })
+        .sort(function (x, y) { return (sb.sv[x].amt || 1e9) - (sb.sv[y].amt || 1e9); })[0] || 'Other';
+    }
+  }
+  async function queueAmazon(yesBtn, parts) {
+    var o = sb.o, r = sb.r, st = amzState();
+    if (!st.ok) { alert('Amazon cannot send this: ' + st.text + '. Pick a courier.'); renderSendBack(); return; }
+    var total = parseFloat(o.total_amount), qty = parts.reduce(function (t, p) { return t + p.qty; }, 0);
+    var body = { claim_id: r.claim_id, address: o.add, pincode: o.pin, city: o.pin === String(r.pincode) ? r.city : o.city, state: o.pin === String(r.pincode) ? r.state : o.state,
+      parts: parts.map(function (p) { var x = lookupSku(p.sku); return { sku: p.sku, qty: p.qty, value: (x && x.price) || +(total / qty).toFixed(2) }; }) };
+    if (sendAnotherFor === r.claim_id) body.send_another = true;
+    if (!confirm('Send from Amazon?\n\n' + parts.map(function (p) { return '• ' + p.sku + ' × ' + p.qty; }).join('\n') + '\nTo: ' + o.name + ', ' + o.pin + '\n\nThe part goes free of cost from Amazon stock. Once Amazon accepts it, the order number shows on this request and the customer gets an email and a WhatsApp.')) return;
+    yesBtn.disabled = true; yesBtn.textContent = 'Saving…';
+    try {
+      var res = await post('ccMcfRequest', body);
+      if (res && res.second_outward && res.can_override && confirm(res.error + '\n\nSend a second one anyway?')) res = await post('ccMcfRequest', Object.assign({ allow_second: true }, body));
+      if (!res || !res.ok) throw new Error((res && res.error) || 'failed');
+    } catch (e) {
+      alert("Couldn't send from Amazon: " + e.message + '\n\nNothing was sent. You can pick a courier instead.');
+      yesBtn.disabled = false; yesBtn.textContent = 'Send by Amazon'; return;
+    }
+    sendAnotherFor = null; sb = null;
+    try { await load(false); openRequest(r.claim_id); } catch (e) { alert('Saved. The page did not refresh, press Refresh.'); }
+  }
+
   async function bookFoc(yesBtn) {
     var o = sb.o, r = sb.r, spare = sb.mode === 'spare', what = spare ? 'spare part dispatch' : 'FOC dispatch';
     var parts = null;
@@ -4610,6 +4662,7 @@ window.TMSku = (function () {
     } else if (!pickedSku('sb-product')) return;
     var partName = o._sku.replace(/Other:\s*/g, '');
     if (!(parseFloat(o.total_amount) > 0)) { alert('Enter the value of the part (₹).'); return; }
+    if (o.courier === 'Amazon' && parts) return queueAmazon(yesBtn, parts);
     if (!otherCourierOk(o)) return;
     if (!confirm('Book ' + what + '?\n\n' + (parts && parts.length > 1 ? 'Parts:\n' + parts.map(function (p) { return '• ' + p.sku + ' × ' + p.qty; }).join('\n') : 'Part: ' + o._sku) + '\nTo: ' + o.name + ', ' + o.pin + '\nCourier: ' + (o.courier === 'Other' ? (o._ocName === 'Other' ? o._ocOther : o._ocName) + ' · ' + o._ocAwb : o.courier) + '\n\n' +
       (spare ? 'Paid by the customer — nothing is picked up; they repair it themselves. The final invoice is made right after.' : 'The part goes free of cost — nothing is picked up from the customer.'))) return;
@@ -4728,10 +4781,12 @@ window.TMSku = (function () {
     var anyOk = COURIERS.some(function (x) { return sb.sv[x] && sb.sv[x].ok; });
     var pk = sb.mode === 'pickup', other = !pk && o.courier === 'Other';
     if (!pk) anyOk = true;   // Other courier is always there
-    var chipsHtml = function () { return COURIERS.concat(pk ? [] : ['Other']).map(function (name) {
+    amzSync();
+    var amz = sb.mode === 'foc' && o.courier === 'Amazon';
+    var chipsHtml = function () { return (sb.mode === 'foc' ? ['Amazon'] : []).concat(COURIERS, pk ? [] : ['Other']).map(function (name) {
       var st = sb.sv[name] || { text: '…' };
       return '<button type="button" class="sb-chip' + (o.courier === name ? ' on' : '') + (st.ok ? '' : ' off') + '" data-courier="' + name + '"' + (st.ok ? '' : ' disabled') + '>' +
-        '<b>' + (name === 'Other' ? 'Other courier' : name) + '</b><span>' + (st.ok ? '&#10003; ' : '&#10007; ') + esc(st.text) + (st.cost ? ' · ' + esc(st.cost) : '') + '</span></button>';
+        '<b>' + (name === 'Other' ? 'Other courier' : name === 'Amazon' ? 'Amazon (MCF)' : name) + '</b><span>' + (st.ok ? '&#10003; ' : '&#10007; ') + esc(st.text) + (st.cost ? ' · ' + esc(st.cost) : '') + '</span></button>';
     }).join(''); };
     var spare = sb.mode === 'spare', foc = sb.mode === 'foc' || spare;
     var partJob = foc || /^(foc|spare part)$/i.test(o.job_type || '');   // also an RTO'd FOC / spare part being re-sent
@@ -4763,7 +4818,7 @@ window.TMSku = (function () {
         (pk ? '<div><div class="cm-k">Booking for</div><select class="sb-input" id="sb-job">' +
           [['Repair', 'Repair'], ['Replacement', 'Replace'], ['Refund', 'Refund']].map(function (x) {
             return '<option value="' + x[0] + '"' + (o.job_type === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select></div>' : '') +
-        '<div class="' + (pk ? 'span2' : 'span3') + '"><div class="cm-k">Package — L × W × H (cm) · Weight (kg) <span id="sb-pkgtag">' + pkgTag(o._pkgSrc) + '</span></div>' +
+        '<div class="' + (pk ? 'span2' : 'span3') + '"' + (amz ? ' style="display:none"' : '') + '><div class="cm-k">Package — L × W × H (cm) · Weight (kg) <span id="sb-pkgtag">' + pkgTag(o._pkgSrc) + '</span></div>' +
           '<div class="sb-pkg">' +
             '<input class="sb-input" id="sb-l" type="number" min="1" value="' + esc(o.length) + '" title="Length (cm)"> × ' +
             '<input class="sb-input" id="sb-w" type="number" min="1" value="' + esc(o.width) + '" title="Width (cm)"> × ' +
@@ -4778,15 +4833,15 @@ window.TMSku = (function () {
         '<div' + (o._ocName === 'Other' ? '' : ' hidden') + ' id="sb-ocother-w"><div class="cm-k">Courier name</div><input class="sb-input" id="sb-ocother" maxlength="40" autocomplete="off" value="' + esc(o._ocOther || '') + '"></div>' +
         '<div><div class="cm-k">AWB no.</div><input class="sb-input mono" id="sb-ocawb" maxlength="44" autocomplete="off" placeholder="e.g. SF1234567890AB" value="' + esc(o._ocAwb || '') + '"></div></div>' : '') +
       '<div class="cm-acts" style="border-top:none;padding-top:0;margin-top:12px">' +
-        '<button class="case-act primary" id="sb-yes"' + (anyOk ? '' : ' disabled') + '>' + (pk ? 'Book pickup' : other ? 'Save ' + (spare ? 'spare part dispatch' : foc ? 'FOC dispatch' : 'send back') : spare ? 'Book spare part dispatch' : foc ? 'Book FOC dispatch' : 'Book send back') + '</button>' +
+        '<button class="case-act primary" id="sb-yes"' + (anyOk ? '' : ' disabled') + '>' + (pk ? 'Book pickup' : amz ? 'Send by Amazon' : other ? 'Save ' + (spare ? 'spare part dispatch' : foc ? 'FOC dispatch' : 'send back') : spare ? 'Book spare part dispatch' : foc ? 'Book FOC dispatch' : 'Book send back') + '</button>' +
         '<button class="case-act" id="sb-no">Cancel</button>' +
         '<span class="cm-muted" style="margin-left:auto">' + (sb.note ? '<b style="color:var(--accent)">' + esc(sb.note) + '</b> ' : '') +
-          (other ? 'Saves the AWB only — book the parcel with the courier yourself first.' : anyOk ? 'Nothing is booked until you confirm.' : 'Neither courier picks up here — use Self-ship in Create Parcel Pickup.') + '</span>' +
+          (amz ? 'Amazon sends it from its own stock. No courier is booked.' : other ? 'Saves the AWB only — book the parcel with the courier yourself first.' : anyOk ? 'Nothing is booked until you confirm.' : 'Neither courier picks up here — use Self-ship in Create Parcel Pickup.') + '</span>' +
       '</div>';
     panel.hidden = false;
 
     var bindChips = function () { panel.querySelectorAll('.sb-chip').forEach(function (ch) {
-      ch.addEventListener('click', function () { readInputs(); o.courier = ch.dataset.courier; sb.manual = true; sb.autoOther = false; sb.note = ''; renderSendBack(); });
+      ch.addEventListener('click', function () { readInputs(); o.courier = ch.dataset.courier; sb.amzWant = o.courier === 'Amazon'; sb.manual = true; sb.autoOther = false; sb.note = ''; renderSendBack(); });
     }); };
     bindChips();
     var ocn = document.getElementById('sb-ocname');
@@ -4818,7 +4873,9 @@ window.TMSku = (function () {
         }
         if (!sb || sb.o !== o) return;   // cancelled meanwhile
         var af = document.activeElement;
-        if (o._parts && o.courier !== 'Other' && prevCourier !== 'Other' && af && af.closest('.sb-parts')) { panel.querySelector('.sb-chips').innerHTML = chipsHtml(); bindChips(); return; }
+        // Amazon switched on or off changes the whole panel (button, package), so it is redrawn
+        var wasAmz = prevCourier === 'Amazon'; amzSync();
+        if (o._parts && o.courier !== 'Other' && prevCourier !== 'Other' && wasAmz === (o.courier === 'Amazon') && af && af.closest('.sb-parts')) { panel.querySelector('.sb-chips').innerHTML = chipsHtml(); bindChips(); return; }
         if (o._parts) readInputs();   // typed while the couriers were being checked
         renderSendBack();
       }, 600);
@@ -6632,7 +6689,7 @@ window.TMSku = (function () {
     stepsCtx = { c: c, r: r, pay: null };
     var pays = casePaysShown(r), refund = c ? refundInfoHtml(c) : '';
     var box = document.getElementById('case-body-modal');
-    box.innerHTML = '<div id="cc-steps"></div>' + (r ? mcfBannerHtml(r) : '') + glanceHtml(r) +
+    box.innerHTML = '<div id="cc-steps"></div>' + (r ? mcfReqHtml(r) + mcfBannerHtml(r) : '') + glanceHtml(r) +
       // The form of the button just clicked opens here, on top
       '<div class="one-task"><div id="cm-confirm" hidden></div><div id="req-close-box" hidden></div><div id="req-compose" hidden></div><div id="req-fix-box" hidden></div><div id="req-mark-box" hidden></div></div>' +
       '<div class="one-grid">' +
@@ -6706,10 +6763,38 @@ window.TMSku = (function () {
   // ── Sent outside the portal (30-Dec-2026): free part by Amazon MCF / warehouse, recorded by Care (ccCaseMark) ──
   function mcfEv(r) {
     if (!r || r.foc_state !== 'sent_mcf') return null;
-    var ev = ((r.events) || []).filter(function (e) { return e.kind === 'sent_outside'; }).pop();
+    var all = (r.events) || [], dead = all.filter(function (e) { return e.kind === 'mcf_reopen' && !e.partial; }).map(function (e) { return e.ref; });
+    var outs = all.filter(function (e) { return e.kind === 'sent_outside'; });
+    var ev = outs.filter(function (e) { return !e.mcf || dead.indexOf(e.oid) === -1; }).pop();
+    if (!ev && outs.length && !outs.some(function (e) { return e.before; })) return null;   // Amazon cancelled it: nothing is on the way
     return ev || { how: 'Amazon MCF', part: r.foc_part || 'part', ref: '', eta: '' };
   }
+  // The customer wrote back after the free part went (30-Dec-2026): it needs a person again
+  function cameBack(r) {
+    var ev = (r && r.events) || [];
+    for (var i = ev.length - 1; i >= 0; i--) {
+      if (ev[i].kind === 'auto_reopen') return ['closed', 'not_covered'].indexOf(r.status) === -1 ? ev[i] : null;
+      if (ev[i].kind === 'sent_outside' || ev[i].kind === 'closed') return null;
+    }
+    return null;
+  }
+  // A message from someone else quoted this request: a person has to look (until it is closed again)
+  function flagged(r) {
+    var ev = (r && r.events) || [];
+    for (var i = ev.length - 1; i >= 0; i--) {
+      if (ev[i].kind === 'msg_flagged') return ev[i];
+      if (ev[i].kind === 'closed') return null;
+    }
+    return null;
+  }
   function mcfBannerHtml(r) {
+    var odd = flagged(r);
+    return (odd ? '<div class="mcf-bar mcf-fail" role="alert"><span class="mcf-ico">&#9888;&#65039;</span><div><b>Please check a message</b><span class="mcf-next">' + esc(odd.note) + '</span></div></div>' : '') + mcfMainBanner(r);
+  }
+  function mcfMainBanner(r) {
+    var back = cameBack(r);
+    if (back) return '<div class="mcf-bar mcf-fail" role="alert"><span class="mcf-ico">&#128172;</span><div><b>Reopened — the customer wrote back</b><span class="mcf-next">' + esc(back.note) +
+      (mcfEv(r) ? ' (Free ' + esc(mcfEv(r).part || 'part') + ' was sent by ' + esc(mcfEv(r).how || 'MCF') + (mcfEv(r).ref ? ', order ' + esc(mcfEv(r).ref) : '') + '.)' : '') + '</span></div></div>';
     var m = mcfEv(r); if (!m || r.case_id || ['closed', 'not_covered'].indexOf(r.status) !== -1) return '';
     var late = m.eta && m.eta < new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
     if (late) return '<div class="mcf-bar" role="status" style="background:#B45309"><span class="mcf-ico">&#9888;&#65039;</span><div><b>Arrival date passed</b> — free ' + esc(m.part || 'part') + ' sent by ' + esc(m.how || 'Amazon MCF') +
@@ -6720,9 +6805,51 @@ window.TMSku = (function () {
       (m.next ? '<span class="mcf-next">If it doesn’t fix it → next: ' + esc(m.next) + '</span>' : '') + '</div></div>';
   }
   function mcfChip(r) {
+    if (flagged(r)) return ' <span class="badge b-red rep-chip">Check a message</span>';
+    if (cameBack(r)) return ' <span class="badge b-red rep-chip">Customer wrote back</span>';
+    if (r && ['closed', 'not_covered'].indexOf(r.status) === -1) {
+      if (mcfOpenList(r).length) return ' <span class="badge b-blue rep-chip">Sending from Amazon</span>';
+      if (mcfFailedList(r).length) return ' <span class="badge b-red rep-chip" title="' + esc(mcfFailedList(r)[0].reason) + '">Amazon failed</span>';
+    }
     var m = mcfEv(r); if (!m || r.case_id || ['closed', 'not_covered'].indexOf(r.status) !== -1) return '';
     return ' <span class="badge b-mcf rep-chip" title="' + esc('Free ' + (m.part || 'part') + ' sent by ' + (m.how || 'MCF') + (m.ref ? ' · ' + m.ref : '')) + '">' + (/mcf/i.test(m.how || '') ? 'MCF' : 'Part') + ' sent · no action</span>';
   }
+  // Amazon requests waiting / refused (rows of cc_mcf_requests on the request, 30-Dec-2026)
+  function mcfOpenList(r) { return ((r && r.mcf) || []).filter(function (m) { return m.status === 'queued' || m.status === 'sending'; }); }
+  function mcfFailedList(r) {   // failed, and the same part not asked again since
+    var all = (r && r.mcf) || [];
+    return all.filter(function (m, i) { return m.status === 'failed' && !all.slice(i + 1).some(function (x) { return x.part_sku === m.part_sku; }); });
+  }
+  function partQty(m) { return m.part_sku + (m.qty > 1 ? ' × ' + m.qty : ''); }
+  function mcfReqHtml(r) {
+    if (!r) return '';
+    if (['closed', 'not_covered'].indexOf(r.status) !== -1) return ((r.mcf) || []).filter(function (m) { return m.status === 'sent'; }).map(function (m) {
+      return '<div class="mcf-bar" role="status"><span class="mcf-ico">&#9989;</span><div><b>Closed</b> — free ' + esc(partQty(m)) + ' sent by Amazon MCF · order <span class="mono">' + esc(m.order_ref) + '</span>' +
+        (m.eta ? ' · arriving by ' + esc(fmtDay(m.eta)) : '') + '<span class="mcf-next">' + (m.reopens ? 'Reopens by itself if the customer writes to us by email or WhatsApp. A phone call does not reopen it.'
+          : 'Replies are not being checked automatically right now. If the customer comes back, reopen it by hand.') + '</span></div></div>';
+    }).join('');
+    var h = mcfOpenList(r).map(function (m) {
+      return '<div class="mcf-bar mcf-wait" role="status"><span class="mcf-ico">&#9203;</span><div><b>Sending from Amazon</b> — ' + esc(partQty(m)) +
+        '<span class="mcf-next">Asked by ' + esc(m.requested_by) + ' · ' + esc(fmtWhen(m.requested_at)) + '. The order number shows here once Amazon accepts it.</span></div>' +
+        (m.status === 'queued' && canActReq() ? '<button type="button" class="mcf-cancel" data-mcfx="' + m.id + '">Cancel</button>' : '') + '</div>';
+    }).join('');
+    h += mcfFailedList(r).map(function (m) {
+      return '<div class="mcf-bar mcf-fail" role="alert"><span class="mcf-ico">&#10060;</span><div><b>Amazon could not send ' + esc(partQty(m)) + '</b><span class="mcf-next">Reason: ' + esc(m.reason) +
+        '. Nothing was sent. Use ‘Send FOC part’ to send it by courier, or try Amazon again.</span></div></div>';
+    }).join('');
+    // Sent instead of a cancelled pickup: the usual green banner is hidden once a request has a case
+    if (r.case_id) h += ((r.mcf) || []).filter(function (m) { return m.status === 'sent'; }).map(function (m) {
+      return '<div class="mcf-bar" role="status"><span class="mcf-ico">&#9989;</span><div><b>Sent by Amazon MCF</b> — ' + esc(partQty(m)) + ' · order <span class="mono">' + esc(m.order_ref) + '</span></div></div>';
+    }).join('');
+    return h;
+  }
+  document.addEventListener('click', async function (e) {
+    var b = e.target.closest && e.target.closest('[data-mcfx]'); if (!b) return;
+    var r = stepsCtx && stepsCtx.r; if (!r || !confirm('Cancel the Amazon send?')) return;
+    b.disabled = true;
+    try { var res = await post('ccMcfCancel', { id: +b.dataset.mcfx }); if (!res || !res.ok) alert((res && res.error) || 'Could not cancel'); await load(false); openRequest(r.claim_id); }
+    catch (err) { alert("Couldn't cancel: " + err.message); b.disabled = false; }
+  });
   var sendAnotherFor = null;
   // ── Waiting on… / ⛔ Hold by Shikhar (30-Dec-2026) — latest 'waiting' event not followed by 'waiting_clear' ──
   var WAIT_ON = { factory: 'Factory', staff: 'Staff', call: 'Call later', customer: 'Customer', hold: '\u26D4 Hold by Shikhar' };
@@ -6997,7 +7124,7 @@ window.TMSku = (function () {
         .replace(/^/, '<button type="button" class="case-act primary" id="req-askself">' + (selfAsked(r) ? 'Ask for self ship again' : 'Ask for self ship') + '</button>') +
         '<button type="button" class="case-act" id="req-self">Customer self-shipped</button>';
       // Free part: under warranty and delivery issues, also instead of re-booking a cancelled pickup
-      if ((open || (dead && !fin)) && !nv && !oow) q += '<button type="button" class="case-act' + (mcfT ? ' soft-lock' : '') + '" id="req-foc"' +
+      if ((open || (dead && !fin)) && !nv && !oow && !mcfOpenList(r).length) q += '<button type="button" class="case-act' + (mcfT ? ' soft-lock' : '') + '" id="req-foc"' +
         (mcfT || (r.case_id ? ' title="Send the part instead of re-booking the cancelled pickup ' + esc(r.case_id) + '"' : '')) + '>Send FOC part</button>';
       // Out of warranty: "Customer self-shipped" sits in Payments beside "Get quote & send link"
       if (open && !nv && !oow && !drn && !mcfEv(r)) q += '<button type="button" class="case-act" id="req-self">Customer self-shipped</button>';
@@ -7361,7 +7488,7 @@ window.TMSku = (function () {
     tip_sent: ['Tip sent', 'b-blue'], quote_sent: ['Quote sent', 'b-blue'],
     approved: ['Pickup booked', 'b-green'], closed: ['Closed', 'b-gray'], not_covered: ['Not covered', 'b-gray']
   };
-  function reqBadge(r) { if (mcfEv(r) && !r.case_id && ['closed', 'not_covered'].indexOf(r.status) === -1) return ['Part on the way', 'b-blue'];
+  function reqBadge(r) { if (mcfEv(r) && !cameBack(r) && !r.case_id && ['closed', 'not_covered'].indexOf(r.status) === -1) return ['Part on the way', 'b-blue'];
     return r.status === 'approved' && pickupCancelled(r) ? ['Pickup cancelled', 'b-red'] : REQ_STATUS[isAwaitingPay(r) ? 'waiting_customer' : r.status || 'new']; }
   // Tab order: All → Delivery issues (DRN-) → NV → Service (SRN-) → Warranty (WRN-) → Waiting → Closed.
   // Once a pickup is booked the request moves to the cases list (case ID = request ID).
@@ -7432,6 +7559,7 @@ window.TMSku = (function () {
   var REQ_ACT_LABEL = { fix_choice: 'Approved with choices', part_mail: 'Part mail', sent_outside: 'Part sent outside portal', recat: 'Moved tab', waiting: 'Waiting on', waiting_clear: 'Not waiting',  ask_info: 'Ask for info / video', tip: 'Send a tip', quote: 'Repair quote', not_covered: 'Not covered', resolve: 'Resolved', note: 'Internal note',
     payment_link: 'Payment link sent', payment_received: 'Payment received', payment_void: 'Invoice voided', coupon: 'Coupon', verified: 'Order verified', consent: 'Customer agreed to charges',
     invoice_request: 'Asked for invoice again', invoice_uploaded: 'Customer uploaded invoice',
+    auto_reopen: 'Reopened: customer wrote back', msg_flagged: 'Message to check', mcf_reopen: 'Amazon did not deliver', customer_again: 'Customer wrote again',
     media_request: 'Asked for photos / video again', media_uploaded: 'Customer uploaded photos / video', whatsapp: 'WhatsApp', closed: 'Closed', call_try: 'Call not connected', customer_again: 'Customer submitted again', merged: 'Merged from another request', feedback: 'Customer feedback',
     handed_over: 'Customer collected', converted: 'Converted to warranty request',
     address_request: 'Asked for a new address', address_received: 'Customer sent a new address',
