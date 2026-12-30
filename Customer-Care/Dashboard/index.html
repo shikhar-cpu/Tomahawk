@@ -661,6 +661,22 @@ html[data-theme="light"] .bt-red   { color: #dc2626; }
 .iw-line .sb-qty { text-align: center; }
 .iw-inv { display: flex; gap: 14px; align-items: center; min-height: 34px; white-space: nowrap; }
 @media (max-width: 640px) { .iw-line { grid-template-columns: minmax(0, 1fr) 64px 34px; } .iw-inv { grid-column: 1 / -1; grid-row: 2; } }
+/* Amazon item by pasted ASIN / link / seller SKU (30-Dec-2026) */
+.amz-pick { grid-column: 1 / -1; display: grid; gap: 8px; margin: -2px 0 6px; }
+.amz-find { display: flex; gap: 8px; }
+.amz-find .sb-input { margin-top: 0; min-height: 36px; border-style: dashed; }
+.amz-btn { flex: none; min-height: 36px; padding: 6px 16px; border-radius: 10px; border: 1px solid var(--hero, var(--accent)); background: var(--hero, var(--accent)); color: #181818; font: inherit; font-size: 12px; font-weight: 800; cursor: pointer; }
+.amz-btn.ghost { background: transparent; color: var(--accent); }
+.amz-hit { display: flex; align-items: center; gap: 14px; padding: 10px 14px; border: 1px solid var(--border); border-left: 4px solid var(--hero, var(--accent)); border-radius: 10px; background: var(--surface); }
+.amz-hit.chosen { border-color: #16a34a; }
+.amz-hit.none { border-left-color: var(--border); opacity: .65; }
+.amz-main { flex: 1; min-width: 0; font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.amz-main b { display: block; font-size: 13.5px; }
+.amz-code { color: var(--text2); font-family: 'DM Mono', monospace; font-size: 11px; }
+.amz-free { flex: none; font-size: 12px; font-weight: 800; color: #16a34a; white-space: nowrap; }
+.amz-hit.none .amz-free { color: #ef4444; }
+.amz-err { font-size: 12px; font-weight: 600; color: #ef4444; }
+@media (max-width: 640px) { .amz-hit { flex-wrap: wrap; } .amz-main { flex-basis: 100%; } .amz-btn, .amz-find .sb-input { min-height: 40px; } }
 .sb-part-add { justify-self: start; min-height: 34px; padding: 6px 14px; border: 1px dashed var(--accent); border-radius: 10px; background: transparent; color: var(--accent); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
 @media (max-width: 640px) { .sb-part-x, .sb-part-add, .sb-part .sb-input { min-height: 40px; } }
 .sb-pkg { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -4635,17 +4651,79 @@ window.TMSku = (function () {
   }
 
   // ── Amazon (MCF): free part from Amazon's stock. Confirm only records the request; the server job sends it. ──
+  // Paste an ASIN / Amazon link / seller SKU when the part code is missing or linked wrongly: the item
+  // Amazon holds under it is shown, and the person confirms it before it can be booked.
+  function amzCard(h, i, k, chosen) {
+    var free = h.free === null ? 'stock unknown' : h.free + ' free';
+    return '<div class="amz-hit' + (chosen ? ' chosen' : h.free > 0 ? '' : ' none') + '"><div class="amz-main"><b>' + (chosen ? '&#10003; Amazon will send: ' : '') + esc(h.name) + '</b>' +
+      '<span class="amz-code">SKU ' + esc(h.sku) + ' · ASIN ' + esc(h.asin) + '</span></div><span class="amz-free">' + free + '</span>' +
+      (chosen ? '<button type="button" class="amz-btn ghost" data-amzx="' + i + '">Change</button>'
+        : h.free > 0 ? '<button type="button" class="amz-btn" data-amzuse="' + i + ':' + k + '">Use this</button>' : '') + '</div>';
+  }
+  function amzPickHtml(p, i) {
+    if (!(sb.mode === 'foc' && sb.amz && sb.amz.on)) return '';
+    if (p.amz) return '<div class="amz-pick">' + amzCard(p.amz, i, 0, true) + '</div>';
+    return '<div class="amz-pick"><div class="amz-find"><input class="sb-input" id="sb-amzq-' + i + '" data-i="' + i + '" autocomplete="off" maxlength="600" aria-label="Amazon ASIN, link or seller SKU for part ' + (i + 1) + '" placeholder="Or paste an Amazon ASIN, product link or seller SKU" value="' + esc(p.amzQ || '') + '">' +
+      '<button type="button" class="amz-btn ghost" data-amzfind="' + i + '">Find on Amazon</button></div>' +
+      (p.amzErr ? '<div class="amz-err" role="alert">' + esc(p.amzErr) + '</div>' : '') +
+      ((p.amzHits || []).length > 1 ? '<div class="cm-muted">Amazon has ' + p.amzHits.length + ' seller SKUs here. Pick one.</div>' : '') +
+      (p.amzHits || []).map(function (h, k) { return amzCard(h, i, k, false); }).join('') + '</div>';
+  }
+  async function amzFind(i) {
+    readInputs();
+    var o = sb.o, p = o._parts[i], q = (p.amzQ || '').trim(), res;
+    p.amzHits = null; p.amzErr = '';
+    try { res = await api('ccMcfLookup&q=' + encodeURIComponent(q)); } catch (e) { res = null; }
+    if (!sb || sb.o !== o || o._parts[i] !== p || (p.amzQ || '').trim() !== q) return;   // changed meanwhile
+    if (!res) p.amzErr = 'Could not look it up. Try again.';
+    else { p.amzHits = res.hits || null; p.amzErr = res.ok ? '' : res.error || 'Could not look it up.'; }
+    readInputs(); renderSendBack();
+  }
+  function wireAmzPick(o, changed) {
+    var panel = document.querySelector('.sb-parts'); if (!panel) return;
+    panel.querySelectorAll('[data-amzfind]').forEach(function (b) { b.addEventListener('click', function () { amzFind(+b.dataset.amzfind); }); });
+    panel.querySelectorAll('[id^="sb-amzq-"]').forEach(function (e) {
+      e.addEventListener('input', function () { o._parts[+e.dataset.i].amzQ = e.value; });
+      e.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); amzFind(+e.dataset.i); } });
+    });
+    panel.querySelectorAll('[data-amzuse]').forEach(function (b) { b.addEventListener('click', function () {
+      readInputs();
+      var at = b.dataset.amzuse.split(':'), p = o._parts[+at[0]];
+      p.amz = p.amzHits[+at[1]]; sb.amzWant = true; amzSync(); renderSendBack();
+    }); });
+    panel.querySelectorAll('[data-amzx]').forEach(function (b) { b.addEventListener('click', function () {
+      readInputs(); delete o._parts[+b.dataset.amzx].amz; amzSync(); renderSendBack(); changed();
+    }); });
+  }
+  // Lines to send from Amazon: an item confirmed by ASIN stands in for the part code (the code is kept if picked)
+  function amzParts() {
+    var out = [], ok = true;
+    sb.o._parts.forEach(function (p, i) {
+      if (!ok) return;
+      var own = p.sku && !/^Other:/.test(p.sku), sku = p.amz ? (own ? p.sku : p.amz.sku) : pickedSku('sb-part-' + i);
+      if (!sku) { ok = false; return; }
+      if (!(p.qty >= 1 && p.qty <= 50)) { alert('Qty must be 1 to 50.'); document.getElementById('sb-qty-' + i).focus(); ok = false; return; }
+      var line = p.amz ? { sku: sku, qty: p.qty, amz_sku: p.amz.sku, asin: p.amz.asin, name: p.amz.name } : { sku: sku, qty: p.qty };
+      var same = out.filter(function (x) { return x.sku === sku && x.amz_sku === line.amz_sku; })[0];
+      if (same) same.qty += p.qty; else out.push(line);
+    });
+    return ok ? out : null;
+  }
   function amzState() {
-    var ps = (sb.o._parts || []).filter(function (p) { return p.sku; });
+    var ps = (sb.o._parts || []).filter(function (p) { return p.sku || p.amz; });
     if (!sb.amz) return { ok: false, text: 'Not available now' };
     if (!ps.length) return { ok: false, text: 'Pick the part first' };
-    if (ps.some(function (p) { return /^Other:/.test(p.sku); })) return { ok: false, text: 'Not for typed parts' };
+    if (ps.some(function (p) { return !p.amz && /^Other:/.test(p.sku); })) return { ok: false, text: 'Typed part: paste its ASIN below' };
     // No stock stamp from the server job in the last 6 h = nothing would send it
     if (!sb.amz.at || !(Date.now() - Date.parse(sb.amz.at) < 6 * 3600000)) return { ok: false, text: 'Not switched on' };
-    var need = {}; ps.forEach(function (p) { need[p.sku] = (need[p.sku] || 0) + p.qty; });
-    var short = Object.keys(need).filter(function (k) { return (sb.amz.stock[k] || 0) < need[k]; })[0];
-    if (short) return { ok: false, text: sb.amz.stock[short] ? 'Only ' + sb.amz.stock[short] + ' on Amazon' : 'No stock on Amazon' };
-    var have = Math.min.apply(null, Object.keys(need).map(function (k) { return sb.amz.stock[k]; }));
+    var need = {}, free = {};
+    ps.forEach(function (p) {
+      var k = p.amz ? 'asin:' + p.amz.sku : p.sku;
+      need[k] = (need[k] || 0) + p.qty; free[k] = p.amz ? p.amz.free : sb.amz.stock[p.sku];
+    });
+    var short = Object.keys(need).filter(function (k) { return (free[k] || 0) < need[k]; })[0];
+    if (short) return { ok: false, text: free[short] ? 'Only ' + free[short] + ' on Amazon' : 'No stock on Amazon' };
+    var have = Math.min.apply(null, Object.keys(need).map(function (k) { return free[k]; }));
     return { ok: true, text: have + ' in stock · ' + fmtWhen(sb.amz.at) };
   }
   // Amazon is the default when it has the part; if it can't, back to the cheapest courier
@@ -4663,9 +4741,9 @@ window.TMSku = (function () {
     if (!st.ok) { alert('Amazon cannot send this: ' + st.text + '. Pick a courier.'); renderSendBack(); return; }
     var total = parseFloat(o.total_amount), qty = parts.reduce(function (t, p) { return t + p.qty; }, 0);
     var body = { claim_id: r.claim_id, address: o.add, pincode: o.pin, city: o.pin === String(r.pincode) ? r.city : o.city, state: o.pin === String(r.pincode) ? r.state : o.state,
-      parts: parts.map(function (p) { var x = lookupSku(p.sku); return { sku: p.sku, qty: p.qty, value: (x && x.price) || +(total / qty).toFixed(2) }; }) };
+      parts: parts.map(function (p) { var x = lookupSku(p.sku); return { sku: p.sku, qty: p.qty, amz_sku: p.amz_sku, asin: p.asin, value: (x && x.price) || +(total / qty).toFixed(2) }; }) };
     if (sendAnotherFor === r.claim_id) body.send_another = true;
-    if (!confirm('Send from Amazon?\n\n' + parts.map(function (p) { return '• ' + p.sku + ' × ' + p.qty; }).join('\n') + '\nTo: ' + o.name + ', ' + o.pin + '\n\nThe part goes free of cost from Amazon stock. Once Amazon accepts it, the order number shows on this request and the customer gets an email and a WhatsApp.')) return;
+    if (!confirm('Send from Amazon?\n\n' + parts.map(function (p) { return '• ' + p.sku + ' × ' + p.qty + (p.amz_sku ? '\n   Amazon sends: ' + p.name + ' (SKU ' + p.amz_sku + ', ASIN ' + p.asin + ')' : ''); }).join('\n') + '\nTo: ' + o.name + ', ' + o.pin + '\n\nThe part goes free of cost from Amazon stock. Once Amazon accepts it, the order number shows on this request and the customer gets an email and a WhatsApp.')) return;
     yesBtn.disabled = true; yesBtn.textContent = 'Saving…';
     try {
       var res = await post('ccMcfRequest', body);
@@ -4682,13 +4760,17 @@ window.TMSku = (function () {
   async function bookFoc(yesBtn) {
     var o = sb.o, r = sb.r, spare = sb.mode === 'spare', what = spare ? 'spare part dispatch' : 'FOC dispatch';
     var parts = null;
+    if (o.courier === 'Amazon' && o._parts) {
+      var fromAmz = amzParts(); if (!fromAmz) return;
+      if (!(parseFloat(o.total_amount) > 0)) { alert('Enter the value of the part (₹).'); return; }
+      return queueAmazon(yesBtn, fromAmz);
+    }
     if (o._parts) {
       parts = pickedParts(); if (!parts) return;
       o._sku = partsText(parts); o.products_desc = o.job_type + ' - ' + o._sku;
     } else if (!pickedSku('sb-product')) return;
     var partName = o._sku.replace(/Other:\s*/g, '');
     if (!(parseFloat(o.total_amount) > 0)) { alert('Enter the value of the part (₹).'); return; }
-    if (o.courier === 'Amazon' && parts) return queueAmazon(yesBtn, parts);
     if (!otherCourierOk(o)) return;
     if (!confirm('Book ' + what + '?\n\n' + (parts && parts.length > 1 ? 'Parts:\n' + parts.map(function (p) { return '• ' + p.sku + ' × ' + p.qty; }).join('\n') : 'Part: ' + o._sku) + '\nTo: ' + o.name + ', ' + o.pin + '\nCourier: ' + (o.courier === 'Other' ? (o._ocName === 'Other' ? o._ocOther : o._ocName) + ' · ' + o._ocAwb : o.courier) + '\n\n' +
       (spare ? 'Paid by the customer — nothing is picked up; they repair it themselves. The final invoice is made right after.' : 'The part goes free of cost — nothing is picked up from the customer.'))) return;
@@ -4834,7 +4916,7 @@ window.TMSku = (function () {
             return '<div class="sb-part' + (o._parts.length > 1 ? '' : ' one') + '"><div><input class="sb-input" id="sb-part-' + i + '" aria-label="Part ' + (i + 1) + '"></div>' +
               '<input class="sb-input sb-qty" id="sb-qty-' + i + '" type="text" inputmode="numeric" maxlength="2" aria-label="Qty of part ' + (i + 1) + '" value="' + esc(p.qty || '') + '">' +
               (o._parts.length > 1 ? '<button type="button" class="sb-part-x" data-i="' + i + '" title="Remove this part" aria-label="Remove part ' + (i + 1) + '">&times;</button>' : '') +
-              '<div class="sb-part-low" id="sb-low-' + i + '" hidden></div></div>'; }).join('') +
+              '<div class="sb-part-low" id="sb-low-' + i + '" hidden></div>' + amzPickHtml(p, i) + '</div>'; }).join('') +
           (o._parts.length < 10 ? '<button type="button" class="sb-part-add" id="sb-part-add">+ Add another ' + (partJob ? 'part' : 'product') + '</button>' : '') + '</div></div>' :
         '<div class="span2"><div class="cm-k">' + (spare || foc ? 'Part being sent — pick the UC SKU, or Other if it isn\u2019t in UC' : 'Product (change if sending a different item)') + '</div>' +
           '<input class="sb-input" id="sb-product"></div>') +
@@ -4920,7 +5002,10 @@ window.TMSku = (function () {
       low();
       o._parts.forEach(function (p, i) {
         TMSku.attach(document.getElementById('sb-part-' + i), { value: p.sku, other: partJob, inv: o.job_type === 'Repaired' ? 'BAD' : 'GOOD',
-          onPick: function (x) { if (x.sku) refill(); else readInputs(); }, onPart: function () { readInputs(); } });
+          onPick: function (x) {
+            if (x.sku && x.sku !== p.sku && p.amz) { delete p.amz; refill(); renderSendBack(); return; }   // another part: confirm the Amazon item again
+            if (x.sku) refill(); else readInputs();
+          }, onPart: function () { readInputs(); } });
         var q = document.getElementById('sb-qty-' + i);
         q.addEventListener('focus', function () { q.select(); });
         q.addEventListener('change', function () { if (!/^\d+$/.test(q.value.trim()) || !(+q.value >= 1 && +q.value <= 50)) { alert('Qty must be 1 to 50.'); q.value = p.qty; return; } refill(); });
@@ -4928,6 +5013,7 @@ window.TMSku = (function () {
       panel.querySelectorAll('.sb-part-x').forEach(function (b) { b.addEventListener('click', function () { readInputs(); o._parts.splice(+b.dataset.i, 1); partsFill(o); renderSendBack(); changed(); }); });
       var add = document.getElementById('sb-part-add');
       if (add) add.addEventListener('click', function () { readInputs(); o._parts.push({ sku: '', qty: 1 }); renderSendBack(); document.getElementById('sb-part-' + (o._parts.length - 1)).focus(); });
+      wireAmzPick(o, changed);
     }
     else TMSku.attach(document.getElementById('sb-product'), {
       value: /^Other:/.test(o._sku || '') ? o._sku : String(o._sku || '').split(' - ')[0], other: partJob,
@@ -6869,7 +6955,7 @@ window.TMSku = (function () {
     var all = (r && r.mcf) || [];
     return all.filter(function (m, i) { return m.status === 'failed' && !all.slice(i + 1).some(function (x) { return x.part_sku === m.part_sku; }); });
   }
-  function partQty(m) { return m.part_sku + (m.qty > 1 ? ' × ' + m.qty : ''); }
+  function partQty(m) { return m.part_sku + (m.qty > 1 ? ' × ' + m.qty : '') + (m.asin ? ' (ASIN ' + m.asin + (m.amz_sku && m.amz_sku !== m.part_sku ? ', SKU ' + m.amz_sku : '') + ')' : ''); }
   function mcfReqHtml(r) {
     if (!r) return '';
     if (['closed', 'not_covered'].indexOf(r.status) !== -1) return ((r.mcf) || []).filter(function (m) { return m.status === 'sent'; }).map(function (m) {

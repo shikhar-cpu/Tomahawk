@@ -2113,7 +2113,7 @@ const ACTION_TIERS = {
   ccCaseInterpret: 'viewer_read', // Customer Care popups: AI READ of the customer's words (23-Dec-2026) — same data the viewer can already open; AI runs are capped (cache + 2-min ↻ gap + daily cap)
   ccClaimAction: 'manager_up',
   // Free part from Amazon stock (MCF, 30-Dec-2026). Start / Result / Stock are also limited to the bot login inside the handler.
-  ccMcfInfo: 'viewer_read', ccMcfRequest: 'manager_up', ccMcfCancel: 'manager_up', ccMcfStart: 'manager_up', ccMcfResult: 'manager_up', ccMcfStock: 'manager_up', ccReopenInbound: 'manager_up', ccReopenBeat: 'manager_up', ccMcfDead: 'manager_up',
+  ccMcfInfo: 'viewer_read', ccMcfLookup: 'viewer_read', ccMcfRequest: 'manager_up', ccMcfCancel: 'manager_up', ccMcfStart: 'manager_up', ccMcfResult: 'manager_up', ccMcfStock: 'manager_up', ccReopenInbound: 'manager_up', ccReopenBeat: 'manager_up', ccMcfDead: 'manager_up',
   ccFixChoice: 'manager_up',
   ccCaseMark: 'manager_up',   // Customer Care: sent outside the portal (MCF) / move to Technical questions / waiting on… / hold (30-Dec-2026)   // Customer Care: approve with choices (spare part / must come back) + approval mail (30-Dec-2026)
   ccPaymentInfo: 'manager_up', ccPaymentCreate: 'manager_up', ccPaymentVoid: 'manager_up', ccPaymentGet: 'viewer_read', ccPaymentFinal: 'manager_up', ccPaymentSkipRepair: 'manager_up', ccPaymentWaive: 'manager_up', ccCouponGet: 'viewer_read', ccCouponSend: 'manager_up', ccCouponCancel: 'manager_up',
@@ -2446,7 +2446,7 @@ const ACTION_TIERS = {
 
 // Actions that need a valid session + role even when enforce_auth = '0'.
 // Only add actions whose frontend already sends X-Tomahawk-Session.
-const ALWAYS_GATED = new Set(['pcDay', 'ccAddressRequest', 'fbrLoad', 'fbrGet', 'fbrArrive', 'fbrReceive', 'fbrClose', 'fbrReopen', 'fbrTask', 'fbrPutaway', 'fbrPoPlan', 'fbrPoCreate', 'fbrPoCancel', 'fbrSkuSet', 'fbrExtraOk', 'fbrApprove', 'fbrPhotoAdd', 'fbrPhotoDel', 'ccDeliveredDate', 'mailBotList', 'mailBotZohoOpen', 'mailBotThread', 'mailBotRefine', 'mailBotRedraft', 'mailBotLearn', 'mailBotLessons', 'mailBotLessonDelete', 'mailBotRate', 'mailBotTest', 'mailBotSend', 'mailBotTemplates', 'ccNotesList', 'ccNoteAdd', 'ccCallTry', 'ccCallStart', 'ccCallList', 'ccApprovalPending', 'ccApprovalCreate', 'ccApprovalList', 'ccApprovalGet', 'ccApprovalDraftGet', 'ccApprovalDraftSave', 'ccApprovalDraftDelete', 'ccResolutionGet', 'ccResolutionSave', 'ccRemarkDraft', 'ccSlipPrints', 'ccSlipPrinted', 'otherCourierCreate', 'otherCourierUpdate', 'ccDrnToWrn', 'ccClaimsList', 'ccClaimGet', 'ccSentList', 'ccClaimFiles', 'ccCaseInterpret', 'ccCaseSummary', 'ccInvoiceRead', 'ccClaimAction', 'ccMcfInfo', 'ccMcfRequest', 'ccMcfCancel', 'ccMcfStart', 'ccMcfResult', 'ccMcfStock', 'ccReopenInbound', 'ccReopenBeat', 'ccMcfDead', 'ccFixChoice', 'ccCaseMark', 'ccInvoiceRequest', 'ccMediaRequest', 'ccCloseRequest', 'ccAnalyticsData',
+const ALWAYS_GATED = new Set(['pcDay', 'ccAddressRequest', 'fbrLoad', 'fbrGet', 'fbrArrive', 'fbrReceive', 'fbrClose', 'fbrReopen', 'fbrTask', 'fbrPutaway', 'fbrPoPlan', 'fbrPoCreate', 'fbrPoCancel', 'fbrSkuSet', 'fbrExtraOk', 'fbrApprove', 'fbrPhotoAdd', 'fbrPhotoDel', 'ccDeliveredDate', 'mailBotList', 'mailBotZohoOpen', 'mailBotThread', 'mailBotRefine', 'mailBotRedraft', 'mailBotLearn', 'mailBotLessons', 'mailBotLessonDelete', 'mailBotRate', 'mailBotTest', 'mailBotSend', 'mailBotTemplates', 'ccNotesList', 'ccNoteAdd', 'ccCallTry', 'ccCallStart', 'ccCallList', 'ccApprovalPending', 'ccApprovalCreate', 'ccApprovalList', 'ccApprovalGet', 'ccApprovalDraftGet', 'ccApprovalDraftSave', 'ccApprovalDraftDelete', 'ccResolutionGet', 'ccResolutionSave', 'ccRemarkDraft', 'ccSlipPrints', 'ccSlipPrinted', 'otherCourierCreate', 'otherCourierUpdate', 'ccDrnToWrn', 'ccClaimsList', 'ccClaimGet', 'ccSentList', 'ccClaimFiles', 'ccCaseInterpret', 'ccCaseSummary', 'ccInvoiceRead', 'ccClaimAction', 'ccMcfInfo', 'ccMcfLookup', 'ccMcfRequest', 'ccMcfCancel', 'ccMcfStart', 'ccMcfResult', 'ccMcfStock', 'ccReopenInbound', 'ccReopenBeat', 'ccMcfDead', 'ccFixChoice', 'ccCaseMark', 'ccInvoiceRequest', 'ccMediaRequest', 'ccCloseRequest', 'ccAnalyticsData',
   'ccPaymentInfo', 'ccPaymentCreate', 'ccPaymentGet', 'ccPaymentVoid', 'ccPaymentFinal', 'ccPaymentSkipRepair', 'ccPaymentWaive', 'ccCouponGet', 'ccCouponSend', 'ccCouponCancel', 'ccLogisticsQuote', 'ccVersion',
   'shopShipList', 'shopShipRefresh', 'shopShipReceived', 'amzClaimList', 'amzClaimSet',
   'dsProducts', 'dsList', 'dsCreate', 'dsCancel', 'dsHandover',
@@ -5401,6 +5401,7 @@ const portalWorker = {
       }
       // ── Free part from Amazon stock (30-Dec-2026) — see srMcfRequest ──
       if (request.method === 'GET' && action === 'ccMcfInfo') return json(await srMcfInfo(env));
+      if (request.method === 'GET' && action === 'ccMcfLookup') return json(await srMcfLookup(env, url.searchParams.get('q')));
       if (request.method === 'POST' && ['ccMcfRequest', 'ccMcfCancel', 'ccMcfStart', 'ccMcfResult', 'ccMcfStock', 'ccReopenInbound', 'ccReopenBeat', 'ccMcfDead'].includes(act)) {
         const user = authResult.user || (await resolveSession(request, env.DB));
         if (!user || !roleAllowed(user.role, 'manager_up')) return json({ ok: false, error: 'Please log in again' }, 401);
@@ -12700,8 +12701,13 @@ const ensureMcfTable = onceEnsure('ensureMcfTable', async function ensureMcfTabl
     order_ref TEXT, eta TEXT, reason TEXT, requested_by TEXT, requested_at TEXT, updated_at TEXT)`).run();
   // one open request per request + part, also against a double click
   await DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS cc_mcf_open ON cc_mcf_requests (claim_id, part_sku) WHERE status IN ('queued', 'sending')").run();
+  // picked by pasted ASIN: which ASIN and which Amazon seller SKU
+  for (const c of ['asin TEXT', 'amz_sku TEXT']) {
+    try { await DB.prepare('ALTER TABLE cc_mcf_requests ADD COLUMN ' + c).run(); } catch (e) { if (!/duplicate column/i.test(String(e && e.message))) throw e; }
+  }
+  await DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS cc_mcf_open_amz ON cc_mcf_requests (claim_id, COALESCE(amz_sku, part_sku)) WHERE status IN ('queued', 'sending')").run();
 });
-const SR_MCF_COLS = 'id, claim_id, part_sku, qty, status, order_ref, eta, reason, requested_by, requested_at, updated_at';
+const SR_MCF_COLS = 'id, claim_id, part_sku, asin, amz_sku, qty, status, order_ref, eta, reason, requested_by, requested_at, updated_at';
 async function srMcfByClaim(DB, claimId) {
   await ensureMcfTable(DB);
   const q = DB.prepare('SELECT ' + SR_MCF_COLS + ' FROM cc_mcf_requests ' + (claimId ? 'WHERE claim_id = ?' : "WHERE status <> 'cancelled'") + ' ORDER BY id');
@@ -12737,6 +12743,39 @@ function srFocStands(row) {
   const dead = new Set(ev.filter(e => e && e.kind === 'mcf_reopen' && !e.partial).map(e => e.ref));
   return !outs.length || outs.some(e => !e.mcf || e.before || !dead.has(e.oid));
 }
+// Part code → Amazon seller SKU where they differ (same list as AMZ_SKU in care/mcf_queue.py)
+const SR_MCF_ALIAS = { 'TBA-1500-Battery-12V-1.5Ah': 'TBA-1500-Battery-12V-1.5Ah-B', 'TBA-2000-Battery-20V-2AH': 'TBA-2000-Battery-20V-2AH-B',
+  'TBA-3000-Battery-20V-3AH': 'TBA-3000-Battery-20V-3AH-B', 'TBA-4000-Battery-20V-4AH': 'TBA-4000-Battery-20V-4AH-B',
+  'CHA-500-Charger-12V': 'CHA-500-Charger-0.5A-12V', 'CHA-1000-Charger-20V': 'CHA-1000-Charger-1.0A-20V', 'CHA-1500-Charger-20V': 'CHA-1500-Charger-1.5A-20V' };
+const srMcfAmzKey = m => m.amz_sku || SR_MCF_ALIAS[m.part_sku] || m.part_sku;
+// Same part = same code, or the same Amazon item under another code
+const srMcfSame = (a, b) => a.part_sku === b.part_sku || srMcfAmzKey(a) === srMcfAmzKey(b);
+// What Amazon holds, as last sent by the job. Old (6 h) = unknown.
+async function srMcfCatalog(env) {
+  const row = await env.DB.prepare("SELECT value FROM tm_settings WHERE key = 'mcf_catalog'").first();
+  let v = {}; try { v = JSON.parse((row && row.value) || '{}'); } catch (e) { /* bad row = no list */ }
+  return v.at && Date.now() - Date.parse(v.at) < 6 * 3600000 && v.items && Object.keys(v.items).length ? v.items : null;
+}
+const SR_MCF_NO_LIST = 'The Amazon product list has not arrived yet. Try again in 10 minutes, or pick the part from the list.';
+// A pasted ASIN, Amazon product link or seller SKU → what Amazon holds under it
+async function srMcfLookup(env, q) {
+  if (!(await srMcfInfo(env)).on) return { ok: false, error: 'Amazon is not switched on. Send it by courier.' };
+  const text = String(q || '').trim().slice(0, 600);
+  if (!text) return { ok: false, error: 'Paste an ASIN, an Amazon product link or the seller SKU.' };
+  const items = await srMcfCatalog(env);
+  if (!items) return { ok: false, error: SR_MCF_NO_LIST };
+  const link = /^(https?:\/\/|www\.)|amazon\.|amzn\./i.test(text);
+  const inLink = link ? /(?:\/dp\/|\/gp\/product\/|\/gp\/aw\/d\/|\/product\/|[?&]asin=)([A-Z0-9]{10})(?![A-Z0-9])/i.exec(text) : null;
+  if (link && !inLink) return { ok: false, error: 'No ASIN in that link (short links cannot be read). Open it and copy the full link or the ASIN.' };
+  const asin = inLink ? inLink[1].toUpperCase() : /^B0[A-Z0-9]{8}$/i.test(text) ? text.toUpperCase() : '';
+  const low = text.toLowerCase();
+  const hits = Object.keys(items).filter(sku => asin ? items[sku][0] === asin : sku.toLowerCase() === low)
+    .map(sku => ({ sku, asin: items[sku][0], name: items[sku][1] || sku, free: items[sku][2] }))
+    .sort((a, b) => (b.free || 0) - (a.free || 0));
+  if (!hits.length) return { ok: false, error: 'Amazon holds nothing under ' + (asin || '"' + text.slice(0, 60) + '"') + '. Check it, or send by courier.' };
+  if (!hits.some(h => h.free > 0)) return { ok: false, hits, error: hits.some(h => h.free === null) ? 'Amazon did not say how many it has. Try again later.' : '0 free at Amazon. Send it by courier.' };
+  return { ok: true, asin, hits };
+}
 async function srMcfRequest(env, user, b) {
   await ensureServiceRequestCols(env.DB);
   await ensureDelhiveryTable(env.DB);
@@ -12757,11 +12796,24 @@ async function srMcfRequest(env, user, b) {
     const old = await env.DB.prepare('SELECT courier, track_stage, track_status, scan_info, received_at, delhivery_ok, cancelled_at FROM delhivery_orders WHERE order_id = ? ORDER BY id DESC LIMIT 1').bind(row.case_id).first();
     if (!old || !srPickupDead(old)) return { ok: false, error: 'This request already has a case (' + row.case_id + ')' };
   }
-  const parts = Array.isArray(b.parts) ? b.parts.map(p => ({ sku: String((p && p.sku) || '').trim(), qty: Number(p && p.qty), value: Number(p && p.value) })) : [];
+  const parts = Array.isArray(b.parts) ? b.parts.map(p => ({ sku: String((p && p.sku) || '').trim(), qty: Number(p && p.qty), value: Number(p && p.value),
+    asin: String((p && p.asin) || '').trim().toUpperCase(), amz_sku: String((p && p.amz_sku) || '').trim() })) : [];
   if (!parts.length || parts.length > 10) return { ok: false, error: 'Pick the part first' };
-  if (parts.some(p => !/^[A-Za-z0-9][A-Za-z0-9._\/-]{1,59}$/.test(p.sku))) return { ok: false, error: 'Amazon can send only a part with a UC SKU, not a typed one' };
+  if (parts.some(p => !(p.amz_sku && p.sku === p.amz_sku) && !/^[A-Za-z0-9][A-Za-z0-9._\/-]{1,59}$/.test(p.sku))) return { ok: false, error: 'Amazon can send only a part with a UC SKU, not a typed one' };
   if (parts.some(p => !Number.isInteger(p.qty) || p.qty < 1 || p.qty > 50 || !(p.value > 0))) return { ok: false, error: 'Check the quantity and value of each part' };
-  if (new Set(parts.map(p => p.sku)).size !== parts.length) return { ok: false, error: 'The same part is listed twice' };
+  parts.forEach(p => { p.part_sku = p.sku; });
+  if (new Set(parts.map(p => p.sku)).size !== parts.length || new Set(parts.map(srMcfAmzKey)).size !== parts.length) return { ok: false, error: 'The same part is listed twice' };
+  // Picked by ASIN: it has to be on Amazon's own list, with enough free, at the moment of booking
+  if (parts.some(p => p.amz_sku || p.asin)) {
+    const items = await srMcfCatalog(env);
+    if (!items) return { ok: false, error: SR_MCF_NO_LIST };
+    for (const p of parts.filter(x => x.amz_sku || x.asin)) {
+      const it = Object.prototype.hasOwnProperty.call(items, p.amz_sku) ? items[p.amz_sku] : null;
+      if (!it || (p.asin && it[0] !== p.asin)) return { ok: false, error: 'Amazon does not hold ' + (p.asin || p.amz_sku || 'that item') + '. Look it up again.' };
+      if (!(it[2] >= p.qty)) return { ok: false, error: (it[2] || 0) + ' free at Amazon for ' + p.amz_sku + ', ' + p.qty + ' needed' };
+      p.asin = it[0];
+    }
+  }
   const t = (v, n) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, n);
   const addr = t(b.address, 300) || row.address, pin = t(b.pincode, 6) || String(row.pincode || '');
   if (!row.name || !row.phone || !addr || !/^\d{6}$/.test(pin)) return { ok: false, error: 'The request is missing the name, number, address or PIN' };
@@ -12770,14 +12822,14 @@ async function srMcfRequest(env, user, b) {
       "AND COALESCE(track_stage, '') <> 'Cancelled' AND (claim_id = ? OR order_id = ? OR order_id LIKE ?) LIMIT 1").bind(row.claim_id, 'F' + row.claim_id, 'F' + row.claim_id + '-%').first();
     if (fwd) return { ok: false, error: 'A parcel to the customer already exists for this request (' + fwd.order_id + ')' };
   }
-  const mine = (await env.DB.prepare('SELECT part_sku, status, order_ref FROM cc_mcf_requests WHERE claim_id = ?').bind(row.claim_id).all()).results || [];
+  const mine = (await env.DB.prepare('SELECT part_sku, amz_sku, status, order_ref FROM cc_mcf_requests WHERE claim_id = ?').bind(row.claim_id).all()).results || [];
   for (const p of parts) {
-    if (mine.some(m => m.part_sku === p.sku && (m.status === 'queued' || m.status === 'sending'))) return { ok: false, error: p.sku + ' is already waiting to go from Amazon' };
-    const done = mine.find(m => m.part_sku === p.sku && m.status === 'sent');
+    if (mine.some(m => srMcfSame(m, p) && (m.status === 'queued' || m.status === 'sending'))) return { ok: false, error: p.sku + ' is already waiting to go from Amazon' };
+    const done = mine.find(m => srMcfSame(m, p) && m.status === 'sent');
     if (done) return { ok: false, error: p.sku + ' was already sent by Amazon (' + done.order_ref + ')' };
   }
   // Trying a failed part again is not a second send: the other parts of this same request don't count
-  const retry = parts.every(p => mine.some(m => m.part_sku === p.sku && m.status === 'failed'));
+  const retry = parts.every(p => mine.some(m => srMcfSame(m, p) && m.status === 'failed'));
   const ourSent = mine.some(m => m.status === 'sent');
   if (srFocStands(row) && b.send_another !== true && !(retry && ourSent))
     return { ok: false, error: 'A free ' + (row.foc_part || 'part') + ' was already sent (' + (row.foc_why || 'outside the portal') + '). Use "Send another" only if Shikhar says.' };
@@ -12785,13 +12837,13 @@ async function srMcfRequest(env, user, b) {
   if (second) return second;
   const now = new Date().toISOString();
   try {
-    await env.DB.batch(parts.map(p => env.DB.prepare('INSERT INTO cc_mcf_requests (claim_id, part_sku, qty, unit_value, address, pincode, city, state, requested_by, requested_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(row.claim_id, p.sku, p.qty, p.value, addr, pin, t(b.city, 60) || row.city, t(b.state, 60) || row.state, user.username, now, now)));
+    await env.DB.batch(parts.map(p => env.DB.prepare('INSERT INTO cc_mcf_requests (claim_id, part_sku, qty, unit_value, address, pincode, city, state, requested_by, requested_at, updated_at, asin, amz_sku) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(row.claim_id, p.sku, p.qty, p.value, addr, pin, t(b.city, 60) || row.city, t(b.state, 60) || row.state, user.username, now, now, p.asin || null, p.amz_sku || null)));
   } catch (e) {
     if (/UNIQUE/i.test(String(e && e.message))) return { ok: false, error: 'This part is already waiting to go from Amazon' };
     throw e;
   }
-  await srAddEvent(env.DB, row.claim_id, { by: user.username, kind: 'mcf_queued', note: 'Sending from Amazon: ' + parts.map(p => p.sku + (p.qty > 1 ? ' x' + p.qty : '')).join(' + ') + (told ? ' · ' + srBotSays('asked', told) : '') }, {});
+  await srAddEvent(env.DB, row.claim_id, { by: user.username, kind: 'mcf_queued', note: 'Sending from Amazon: ' + parts.map(p => p.sku + (p.qty > 1 ? ' x' + p.qty : '') + (p.amz_sku ? ' (Amazon ' + p.asin + ' · ' + p.amz_sku + ')' : '')).join(' + ') + (told ? ' · ' + srBotSays('asked', told) : '') }, {});
   return { ok: true };
 }
 async function srMcfRow(env, id) {
@@ -13003,6 +13055,12 @@ async function srMcfStock(env, user, b) {
   Object.entries(b.stock && typeof b.stock === 'object' ? b.stock : {}).slice(0, 3000)
     .forEach(([k, v]) => { if (/^[A-Za-z0-9._\/ -]{2,60}$/.test(k) && Number.isInteger(v) && v > 0) stock[k] = v; });
   await env.DB.prepare('INSERT OR REPLACE INTO tm_settings (key, value) VALUES (?, ?)').bind('mcf_stock', JSON.stringify({ at: new Date().toISOString(), stock })).run();
+  // { seller SKU: [ASIN, name, free] } for the pasted-ASIN box. An empty or missing list keeps the last one, which then ages out.
+  const items = {};
+  Object.entries(b.catalog && typeof b.catalog === 'object' ? b.catalog : {}).slice(0, 5000).forEach(([k, v]) => {
+    if (k.length <= 60 && Array.isArray(v) && /^[A-Z0-9]{10}$/.test(String(v[0]))) items[k] = [String(v[0]), String(v[1] || '').slice(0, 80), Number.isInteger(v[2]) && v[2] >= 0 ? v[2] : null];
+  });
+  if (Object.keys(items).length) await env.DB.prepare('INSERT OR REPLACE INTO tm_settings (key, value) VALUES (?, ?)').bind('mcf_catalog', JSON.stringify({ at: new Date().toISOString(), items })).run();
   return { ok: true, parts: Object.keys(stock).length };
 }
 async function srMcfInfo(env) {
