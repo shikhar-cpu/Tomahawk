@@ -12221,7 +12221,7 @@ function srWaDetail(message, trace) {
 async function srLogSent(env, claimId, m) {
   try {
     await srAddEvent(env.DB, claimId, { by: m.by || 'system', kind: 'sent_msg', channel: m.channel, to: m.to || null,
-      subject: String(m.subject || '').slice(0, 200), text: String(m.text || '').slice(0, 4000), url: m.url || null, source: m.source || 'portal' });
+      subject: String(m.subject || '').slice(0, 200), text: String(m.text || '').replace(/https?:\/\/(?!\S*track)\S+/gi, '[link hidden]').slice(0, 4000), url: m.url || null, source: m.source || 'portal' });
   } catch (e) { console.error('sent_msg not saved', claimId, e.message); }
 }
 // GET ccSentList: only what is recorded. Rows from the request's history + successful rows of sr_wa_log.
@@ -12229,7 +12229,7 @@ async function srSentList(env, claimId) {
   await ensureServiceRequestCols(env.DB);
   const row = claimId ? await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ? OR prev_claim_id = ?').bind(claimId, claimId).first() : null;
   if (!row) return { ok: false, error: 'No such request' };
-  const events = JSON.parse(row.events_json || '[]');   // unreadable history must say so, not look empty
+  const events = JSON.parse(row.events_json || '[]').filter(Boolean);   // unreadable history must say so, not look empty
   const rows = events.filter(e => e.kind === 'sent_msg').map(e => ({ at: e.at, channel: e.channel, title: e.subject || '', text: e.text || '', url: e.url || '', to: e.to || '', by: e.by || '', source: e.source || 'portal' }));
   const mailed = rows.filter(r => r.channel === 'email').map(r => Date.parse(r.at));
   // Mail sent before the text was stored: the history says it went, so show the row without text
