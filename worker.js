@@ -8460,7 +8460,9 @@ const portalWorker = {
               AND arrived_at IS NULL AND received_at IS NULL AND in_process_at IS NULL AND cancelled_at IS NULL AND refunded_at IS NULL
               AND handed_over_at IS NULL AND rto_closed_at IS NULL
               AND ((direction = 'reverse' AND track_stage = 'Delivered') OR (COALESCE(direction, 'forward') <> 'reverse' AND track_stage = 'RTO Delivered'))`).first();
-            return json({ ok: true, pending: (n && n.n) || 0 });
+            await ensureCourierComplaints(env.DB);
+            const fix = await env.DB.prepare('SELECT COUNT(*) AS n ' + SCAN_REPAIR_FROM).first();   // "Send to Repair" card in the Team app
+            return json({ ok: true, pending: (n && n.n) || 0, repair: (fix && fix.n) || 0 });
           }
           if (act === 'ccScanToday') {
             // { day: 'YYYY-MM-DD' } = an older day, Admin / Manager only. Field Operations always gets today (Naimuddin, 28-Dec-2026).
@@ -8480,12 +8482,7 @@ const portalWorker = {
               AND (track_stage IN ('RTO', 'RTO Delivered') OR uc_status = 'RETURN_EXPECTED') ORDER BY shipped_at DESC LIMIT 1000`).all()).results || [];
             // "Send to Repair" card (Naimuddin, 30-Dec-2026): Repair parcels that are with us, longest waiting first. Off the list once
             // Repair done, switched to Replacement / refund, sent back or handed over. An open courier dispute holds the parcel, so it is left out.
-            const fix = (await env.DB.prepare(`SELECT r.* FROM delhivery_orders r WHERE r.direction = 'reverse' AND r.delhivery_ok = 1 AND r.job_type LIKE 'Repair%'
-              AND (r.arrived_at IS NOT NULL OR r.received_at IS NOT NULL OR r.in_process_at IS NOT NULL) AND r.repair_done_at IS NULL AND r.cancelled_at IS NULL
-              AND r.refunded_at IS NULL AND r.handed_over_at IS NULL AND COALESCE(r.resolution, '') <> 'refund'
-              AND NOT EXISTS (SELECT 1 FROM delhivery_orders f WHERE f.order_id = r.linked_order_id AND f.delhivery_ok = 1 AND f.cancelled_at IS NULL AND COALESCE(f.track_stage, '') <> 'Cancelled')
-              AND NOT EXISTS (SELECT 1 FROM courier_complaints c WHERE c.awb = r.waybill AND c.status IN ('to_file', 'filed'))
-              ORDER BY COALESCE(r.arrived_at, r.received_at, r.in_process_at) LIMIT 300`).all()).results || [];
+            const fix = (await env.DB.prepare(`SELECT r.* ${SCAN_REPAIR_FROM} ORDER BY COALESCE(r.arrived_at, r.received_at, r.in_process_at) LIMIT 300`).all()).results || [];
             return json({ ok: true, day, parcels,
               repair: fix.map(r => ({ ...scanParcelView(r), since: r.arrived_at || r.received_at || r.in_process_at, checked: !!(r.received_at || r.in_process_at) })),
               coming: coming.map(r => ({ state: scanParcelState(r), parcel: scanParcelView(r) })).filter(x => x.state === 'found' || x.state === 'arrived')
@@ -10721,6 +10718,12 @@ async function scanAiRead(env, dataUrl) {
   } catch (e) { console.error('scan ai read:', e.message); return { ok: false, error: 'AI could not read the photo' }; }
   finally { clearTimeout(timer); }
 }
+// Repair parcels that are with us, for the "Send to Repair" list and its count (the rule is explained at ccScanToday)
+const SCAN_REPAIR_FROM = `FROM delhivery_orders r WHERE r.direction = 'reverse' AND r.delhivery_ok = 1 AND r.job_type LIKE 'Repair%'
+  AND (r.arrived_at IS NOT NULL OR r.received_at IS NOT NULL OR r.in_process_at IS NOT NULL) AND r.repair_done_at IS NULL AND r.cancelled_at IS NULL
+  AND r.refunded_at IS NULL AND r.handed_over_at IS NULL AND COALESCE(r.resolution, '') <> 'refund'
+  AND NOT EXISTS (SELECT 1 FROM delhivery_orders f WHERE f.order_id = r.linked_order_id AND f.delhivery_ok = 1 AND f.cancelled_at IS NULL AND COALESCE(f.track_stage, '') <> 'Cancelled')
+  AND NOT EXISTS (SELECT 1 FROM courier_complaints c WHERE c.awb = r.waybill AND c.status IN ('to_file', 'filed'))`;
 function scanParcelView(r) {
   return {
     source: 'Customer Care', request: r.claim_id || r.order_id, awb: r.waybill, customer: String(shipOf(r).name || '').trim().slice(0, 80),

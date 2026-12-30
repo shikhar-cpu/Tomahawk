@@ -380,6 +380,8 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
 .pm-row i { width: 10px; height: 10px; margin: 0 4px; border-radius: 50%; background: #22c55e; }
 .hh { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; } .days { display: flex; gap: 8px; } .days button { width: 48px; padding: 0; font-size: 24px; line-height: 1; } #all, #fix-all { width: 100%; margin-top: 8px; }
 /* Send to Repair (Naimuddin, 30-Dec-2026): full width under the two boxes, as many columns as fit */
+/* ?view=repair (the card in the Team app): only this list, all of it */
+html.fix-only .sr > :not(.fix), html.fix-only #fix-all { display: none !important; } html.fix-only .sr { padding-bottom: 40px; }
 .fix { grid-column: 1 / -1; } #fix-l { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); column-gap: 32px; margin-top: 8px; } #fix-l .it { border-top: 1px solid var(--border-subtle); }
 .tag.age { background: var(--bg-raised); color: var(--text-secondary); border-color: var(--border-default); } .tag.late { background: var(--c-red-dim); color: var(--c-red); border-color: var(--c-red-border); } .tag.chk { background: var(--c-orange-dim); color: var(--c-orange); border-color: var(--c-orange-border); }
 .it:first-child { border-top: 0; } .it b { display: block; overflow-wrap: anywhere; }
@@ -445,6 +447,7 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
   const SESSION_KEY = 'tm_session_v1', THEME_KEY = 'tm_theme';
   const ROLES = { admin: 'Admin', manager: 'Manager', picker_packer: 'Field Operations' };
   const $ = id => document.getElementById(id);
+  const fixOnly = new URLSearchParams(location.search).get('view') === 'repair';
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
   const getSession = () => { try { return JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch (e) { return null; } };
   const goToHub = () => { window.location.href = '../index.html'; };
@@ -686,6 +689,7 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
       loadPics(r.coming.map(x => x.parcel));
     }
     if (!r.ok && quiet) return;
+    if (!r.ok && fixOnly) $('fix-l').innerHTML = tell(esc(r.error || 'Could not load the list.'));
     if (r.ok) { today = r.parcels; todayYmd = r.day; if (r.repair) { fix = r.repair; drawFix(); } }
     if (day) return;                               // an older day is on screen
     if (!r.ok) { $('list').innerHTML = tell(esc(r.error || 'Could not load the list.')); $('all').hidden = true; return; }
@@ -705,7 +709,11 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
   }
 
   // Send to Repair: the server decides which parcels; the ones waiting longest come first
-  let fix = [], fixOpen = false;
+  let fix = [], fixOpen = fixOnly;
+  if (fixOnly) {
+    document.documentElement.classList.add('fix-only'); document.querySelector('.logo-tagline').textContent = 'Send to Repair'; document.title = 'Send to Repair · Tomahawk Operations';
+    $('fix').hidden = false; $('fix-l').innerHTML = '<div class="sk"></div><div class="sk"></div>';
+  }
   function drawFix() {
     const few = window.matchMedia('(min-width: 900px)').matches ? 8 : 3;
     $('fix').hidden = false; $('fix-n').textContent = ' (' + fix.length + ')';
@@ -863,7 +871,7 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
   $('type-btn').addEventListener('click', () => typing($('form').hidden));
   // PC: a hand scanner "types" the number, so the first key opens the box and goes into it
   document.addEventListener('keydown', e => {
-    if (touch || !$('form').hidden || $('app').hidden || !$('prob').hidden || e.ctrlKey || e.metaKey || e.altKey || !/^[a-z0-9]$/i.test(e.key)) return;
+    if (touch || fixOnly || !$('form').hidden || $('app').hidden || !$('prob').hidden || e.ctrlKey || e.metaKey || e.altKey || !/^[a-z0-9]$/i.test(e.key)) return;
     $('q').value = ''; typing(true);
   });
   $('form').addEventListener('submit', e => { e.preventDefault(); find($('q').value); });
