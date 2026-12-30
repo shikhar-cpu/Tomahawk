@@ -65,13 +65,12 @@ h1{font-size:26px;font-weight:800;display:flex;align-items:center}h1:before{cont
 .modal.wide{max-width:min(1480px,96vw)}
 .pmtop{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
 .pmtop h2{font-size:21px;font-weight:800;margin:0}.pmtop .ssub{margin:3px 0 0}
-.loginbar{display:flex;align-items:center;gap:16px;flex-wrap:wrap;background:var(--box);border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin:12px 0 4px}
-.loginbar .lg,.loginbar .lgtot{display:flex;flex-direction:column;gap:2px;line-height:1.15}
-.loginbar small{color:var(--quiet);font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.03em}
-.loginbar b{font-size:18px;font-weight:800}
-.loginbar .arr{color:var(--quiet);font-size:20px;font-weight:700;align-self:flex-end;padding-bottom:1px}
-.loginbar .lgtot{margin-left:auto;text-align:right;padding-left:16px;border-left:1px solid var(--line)}
-.loginbar .lgtot b{color:var(--work)}
+.chip.login{outline:1px solid var(--line)}
+.chip .lsub{text-transform:none;letter-spacing:0;font-weight:600;color:var(--quiet);white-space:nowrap}
+.ccnums{display:flex;flex-wrap:wrap;gap:10px}
+.ccn{flex:1 1 130px;background:var(--box);border-radius:12px;padding:14px 16px}
+.ccn b{display:block;font-size:28px;font-weight:800;line-height:1.05}
+.ccn span{font-size:12px;color:var(--quiet);font-weight:600}
 .pmx{border:0;background:var(--box);color:var(--quiet);width:34px;height:34px;border-radius:9px;font-size:20px;line-height:1;cursor:pointer;flex:none}
 .chips{display:flex;flex-wrap:wrap;gap:9px;margin:14px 0 2px}
 .chip{display:flex;flex-direction:column;gap:2px;background:var(--box);border-radius:12px;padding:9px 13px;min-width:88px;flex:1 1 88px}
@@ -215,13 +214,28 @@ function appPie(segs){const by={};segs.forEach(o=>{if(o.k==='i'||o.k==='l')retur
  const top=arr.slice(0,8).map((x,i)=>({label:x.a,m:x.m,color:APP_COLORS[i]}));const other=arr.slice(8).reduce((s,x)=>s+x.m,0);
  if(other>0)top.push({label:'Other apps',m:other,color:APP_COLORS[8]});
  return donut(top,'apps','By app',true)}
-// customer-care donut: time spent in the customer-care tools (shown for CC staff only)
-const CC_TOOLS={'tomahawk portal':['Tomahawk portal','#F7A600'],'zoho':['Zoho','#6C5CE7'],'gmail':['Gmail','#EA4335'],'outlook':['Gmail','#EA4335'],'whatsapp':['WhatsApp','#16A34A'],'delhivery':['Delhivery','#0E9AA7'],'ekart':['Delhivery','#0E9AA7'],'claude':['Claude','#D97757']};
-function ccPie(segs){const by={};segs.forEach(o=>{if(o.k==='i'||o.k==='l'||o.k==='w')return;const t=CC_TOOLS[String(o.a||'').toLowerCase()];if(!t)return;
-  (by[t[0]]=by[t[0]]||{label:t[0],m:0,color:t[1]}).m+=Math.max(0,o.e-o.s)});
- const arr=Object.values(by).sort((a,b)=>b.m-a.m);
- if(!arr.length)return '<div class="pie"><div class="pcap">Customer care</div><p class="ssub" style="flex:1 1 100%;margin:0;padding:6px 2px">No customer-care tools used in this window.</p></div>';
- return donut(arr,'care','Customer care',true)}
+// ── Customer-care productive numbers (same counts as the Performance page) ──
+const CC_TASKS=new Set(['call','wa','media','invoice','query','chat','note','remark','share','open','find','verify','edit','close','reopen','approval','gp','amz','book','cancel','received','parcel','repair','hand','chase','called','slip','label','foc','rstart','refund','pay','payadj','coupon','sale']);
+const CC_LOOK=/^(open|find|gp|approval|parcel|slip|label)$/;
+function ccCounted(e){return !e.no && CC_TASKS.has(e.k)}
+function ccAttended(L,u,a,b){const o={},cu=L.cust||{};(L.list||[]).forEach(e=>{const d=e.t.slice(0,10);if(e.u!==u||d<a||d>b||!ccCounted(e)||CC_LOOK.test(e.k)||!e.r)return;const c=cu[e.r]||['r'+e.r,''];o[c[0]]=1});return Object.keys(o).length}
+function ccHit(c,k,u,a,b){const x=c[k],d=x&&x.at.slice(0,10);return !!x&&d>=a&&d<=b&&x.u.indexOf(u)>=0}
+function ccCards(L,login){
+ const att=ccAttended(L,login,day,day),cs=L.cases||[],
+  hand=cs.filter(c=>ccHit(c,'h',login,day,day)).length,clos=cs.filter(c=>ccHit(c,'c',login,day,day)).length,
+  calls=(L.list||[]).filter(e=>e.u===login&&e.k==='call'&&ccCounted(e)).length,
+  cards=[['Customers attended',att],['Requests handled',hand],['Requests closed',clos],['Calls made',calls]];
+ return '<div class="ccnums">'+cards.map(c=>'<div class="ccn"><b>'+c[1]+'</b><span>'+c[0]+'</span></div>').join('')+'</div>'+
+  '<p class="ssub" style="margin:10px 0 0">Same counts as the <a href="../Customer-Care/Performance/" style="color:var(--hero)">Performance</a> page. Zoho chat and email replies share one login, so messages aren\u2019t split per person.</p>';}
+let PERF=null;   // {day, data, at} — one day's perfLoad, shared by both CC people
+function ccHtml(login){return (PERF&&PERF.day===day&&PERF.data)?ccCards(PERF.data,login):'<div style="padding:4px 0">'+Array(4).fill('<div class="sk" style="width:60%;margin:8px 0"></div>').join('')+'</div>'}
+async function ccLoad(login,n){
+ if(PERF&&PERF.day===day&&PERF.data&&(day!==todayStr()||Date.now()-PERF.at<45000)){const el=$('ccbody');if(el)el.innerHTML=ccCards(PERF.data,login);return}
+ let r;try{const s=sess(),h={};if(s&&s.token)h['X-Tomahawk-Session']=s.token;
+  r=await (await fetch(WORKER+'?action=perfLoad&from='+day+'&to='+day,{headers:h})).json()}catch(e){r=null}
+ if(r&&r.ok){PERF={day,data:r,at:Date.now()}}
+ if($('ov').hidden||+($('modal').dataset.n)!==n)return;   // popup closed or changed
+ const el=$('ccbody');if(el)el.innerHTML=(r&&r.ok)?ccCards(r,login):'<p class="ssub" style="margin:0">Could not load the customer-care numbers.</p>';}
 let DATA=null, day=null, open=null, ADMIN=false, popExp={apps:false,logs:false};
 
 function fmtDay(d){const [y,m,dd]=d.split('-').map(Number),dt=new Date(Date.UTC(y,m-1,dd));
@@ -286,7 +300,7 @@ function draw(){
  $('list').innerHTML=h;
  $('foot').innerHTML=(ADMIN?'Kept for '+d.keep_days+' days, then removed. ':'')+'Times are India time. Hours: '+ck(d0+A)+' to '+ck(d0+B)+'. "Waiting for Claude" or the portal counts as work.';
 }
-function detail(segs,groups,d0,hrs,showCC){
+function detail(segs,groups,d0,hrs,ccSlot){
  const by={};segs.forEach(o=>{const reg=regionOf((o.s-d0)/60,hrs),b=bucketOf(o,groups,reg);if(b==null)return;
   let key,lab,sortable=true,g=b;
   if(b==='extra'){key='_extra';lab='Extra time (before '+mins2(hrs.from)+' / after '+mins2(hrs.to)+')';sortable=false}
@@ -299,7 +313,7 @@ function detail(segs,groups,d0,hrs,showCC){
  const rank={work:0,extra:1,ask:2,not:3,lunch:4,idle:5};
  const list=Object.values(by).sort((a,b)=>((rank[a.g]==null?9:rank[a.g])-(rank[b.g]==null?9:rank[b.g]))||(b.m-a.m));
  const cat={};list.forEach(b=>{cat[b.g]=(cat[b.g]||0)+b.m});
- let h='<div class="d"><section><h2>Where the time went</h2><p class="ssub">'+(ADMIN?'Mark a program once; it counts that way for everyone.':'Grouped by program and website.')+'</p><div class="pies">'+pie(cat)+appPie(segs)+(showCC?ccPie(segs):'')+'</div>';
+ let h='<div class="d"><section><h2>Where the time went</h2><p class="ssub">'+(ADMIN?'Mark a program once; it counts that way for everyone.':'Grouped by program and website.')+'</p><div class="pies">'+pie(cat)+appPie(segs)+'</div>';
  const progHtml=list.map(b=>{const sel=ADMIN&&!b.fixed?'<select data-app="'+esc(b.app)+'">'+['work','ask','not'].map(c=>'<option value="'+c+'"'+(b.g===c?' selected':'')+'>'+C[c][0].replace(' yet','')+'</option>').join('')+'</select>':
     '<span class="ro">'+(b.g==='work'?'Work (auto)':b.g==='idle'?'':C[b.g][0].replace(' yet',''))+'</span>';
   return '<div class="p"><span class="who">'+appIcon(b.fixed?b.lab:b.app)+'<span class="tx"><b>'+esc(b.lab)+'</b>'+(b.det?'<small>'+esc(b.det)+'</small>':'')+'</span></span><span class="pill">'+hm(b.m)+'</span>'+sel+'</div>'}).join('')||'<p class="ssub">No programs recorded.</p>';
@@ -309,7 +323,7 @@ function detail(segs,groups,d0,hrs,showCC){
    const base=o.k==='l'?'PC locked':o.k==='i'?'Idle':o.k==='w'?'Waiting for '+o.a:o.a,lab=b==='extra'?'Extra \u00B7 '+base:b==='lunch'?'Lunch':base;
    const ikey=o.k==='l'?'PC locked':o.k==='i'?'Idle (no mouse or keyboard)':o.k==='w'?'Waiting for '+o.a:o.a;
    return '<div class="t"><span class="tm">'+ck(o.s)+' to '+ck(o.e)+'</span><span class="ev">'+appIcon(ikey)+'<span class="tx"><b>'+esc(lab)+'</b>'+(o.t?'<small>'+esc(o.t)+'</small>':'')+'</span></span><span class="dur">'+hm(o.e-o.s)+'</span></div>'}).join('');
- h+='</section><section><h2>Full day logs</h2><p class="ssub">Every app and website opened, in order.</p>'+
+ h+='</section>'+(ccSlot||'')+'<section><h2>Full day logs</h2><p class="ssub">Every app and website opened, in order.</p>'+
   '<button class="logbtn'+(popExp.logs?' open':'')+'" data-fdlog type="button">\u{1F4C4} <span class="lbl">'+(popExp.logs?'Hide full day logs':'Show full day logs ('+segs.length+' entries)')+'</span> <span class="cv">\u25BE</span></button>'+
   '<div id="fdlog"'+(popExp.logs?'':' hidden')+'>'+fd+'</div></section></div>';
  return h;
@@ -321,17 +335,17 @@ function openPerson(n){
  const close='<button class="pmx" data-close aria-label="Close">&times;</button>';
  if(!pc.joined){modal('<div class="pmtop"><div><h2>'+esc(pc.name)+'</h2><p class="ssub">'+esc(pc.pc)+'</p></div>'+close+'</div><p class="ssub">This PC has not connected yet. Open the tracker on it with the code.</p>'+rm,true);$('modal').dataset.n=n;return}
  const s=totals(segs,d.groups,d0,hrs);
- const head='<div class="pmtop"><div><h2>'+esc(pc.name)+'</h2><p class="ssub">'+esc(pc.pc)+' \u00B7 '+fmtDay(day)+'</p></div>'+close+'</div>'+
-   '<div class="chips">'+COLS.map(c=>'<div class="chip"><b>'+(s[c]?hm(s[c]):'0m')+'</b><span><i style="background:var('+C[c][1]+')"></i>'+C[c][0].replace(' yet','').replace('Idle or locked','Idle')+'</span></div>').join('')+'</div>';
- let loginLine='';
+ let loginChip='';
  if(segs.length){const first=segs[0].s,lastE=segs[segs.length-1].e,
    live=day===todayStr()&&pc.active&&pc.last_seen&&(d.now-pc.last_seen<=1800);
-  loginLine='<div class="loginbar"><span class="lg"><small>PC on</small><b>'+ck(first)+'</b></span>'+
-   '<span class="arr">\u2192</span><span class="lg"><small>'+(live?'Status':'PC off')+'</small><b>'+(live?'On now':ck(lastE))+'</b></span>'+
-   '<span class="lgtot"><small>Total login time</small><b>'+hm(lastE-first)+'</b></span></div>'}
- const showCC=/nitesh|faiqu/i.test(pc.name);
- const body=segs.length?detail(segs,d.groups,d0,hrs,showCC):'<p class="ssub">Nothing recorded for this day yet.</p>';
- modal(head+loginLine+body+rm,true);$('modal').dataset.n=n;
+  loginChip='<div class="chip login"><b>'+hm(lastE-first)+'</b><span><i style="background:var(--hero)"></i>Login time</span><span class="lsub">'+ck(first)+' \u2192 '+(live?'On now':ck(lastE))+'</span></div>'}
+ const head='<div class="pmtop"><div><h2>'+esc(pc.name)+'</h2><p class="ssub">'+esc(pc.pc)+' \u00B7 '+fmtDay(day)+'</p></div>'+close+'</div>'+
+   '<div class="chips">'+loginChip+COLS.map(c=>'<div class="chip"><b>'+(s[c]?hm(s[c]):'0m')+'</b><span><i style="background:var('+C[c][1]+')"></i>'+C[c][0].replace(' yet','').replace('Idle or locked','Idle')+'</span></div>').join('')+'</div>';
+ const ccLogin=/nitesh/i.test(pc.name)?'nitesh':/fai?qu/i.test(pc.name)?'faique':'';
+ const ccSlot=ccLogin?'<section class="card ccwrap"><h2>Customer care</h2><p class="ssub">Work credited to '+esc(pc.name)+' on '+fmtDay(day)+'.</p><div id="ccbody">'+ccHtml(ccLogin)+'</div></section>':'';
+ const body=segs.length?detail(segs,d.groups,d0,hrs,ccSlot):'<p class="ssub">Nothing recorded for this day yet.</p>';
+ modal(head+body+rm,true);$('modal').dataset.n=n;
+ if(ccLogin&&segs.length)ccLoad(ccLogin,n);
 }
 
 // — events —
