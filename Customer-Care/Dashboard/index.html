@@ -3459,6 +3459,7 @@ window.TMSku = (function () {
   }
 
   function renderTiles() {
+    viewUrl();
     var el = document.getElementById('tiles');
     // Grievances button beside Approvals: how many wait for us
     var gn = grievances.filter(grvNeedsUs).length, ge = grievances.filter(function (y) { return grvState(y).k === 'esc'; }).length, gb = document.getElementById('grv-top-n');
@@ -3574,7 +3575,7 @@ window.TMSku = (function () {
     if (tileFilter === 'inprocess') rows.sort(function (a, b) { return String(a.created || '').localeCompare(String(b.created || '')); });
     navCases = rows.slice();   // J/K (SK 23 Dec): the whole list in screen order, all pages
     var table = document.getElementById('case-table');
-    table.classList.toggle('grouped', grouped);
+    table.classList.toggle('grouped', grouped || !rows.length);   // 'grouped' = natural row height
     var body = document.getElementById('case-body');
     if (!rows.length) { body.innerHTML = '<tr><td colspan="9" class="muted">' + (grouped ? 'Nothing needs attention right now.' : 'No cases match.') + '</td></tr>'; renderPager(0, 1); return; }
     var total = rows.length, totalPages = 1;
@@ -3671,6 +3672,16 @@ window.TMSku = (function () {
       history.replaceState(history.state, '', u);
     } catch (e) { /* the address stays as it is */ }
   }
+  // The open tile and request tab are kept in the address too (?tile=&tab=), so a browser refresh stays on them.
+  function viewUrl() {
+    if (!tileChosen) return;
+    try {
+      var u = new URL(location.href), was = u.href;
+      if (tileFilter === 'verify') u.searchParams.delete('tile'); else u.searchParams.set('tile', tileFilter || 'all');   // '' is the All cases tile
+      if (tileFilter === 'requests') u.searchParams.set('tab', reqFilter); else u.searchParams.delete('tab');
+      if (u.href !== was) history.replaceState(history.state, '', u);
+    } catch (e) { /* the address stays as it is */ }
+  }
   // Opening a case adds one history step, so Back closes the case instead of leaving the page
   var casePushed = false;
   function hideCase() { modal.hidden = true; }
@@ -3679,6 +3690,7 @@ window.TMSku = (function () {
     if (history.state && history.state.ccCase) { if (modal.hidden) history.back(); return; }   // Forward onto a closed case: step back
     casePushed = false; if (!modal.hidden) hideCase();
     reqUrl(document.getElementById('qry-modal').hidden ? '' : openQryId);   // the step we came back to may still name a request
+    viewUrl();
   });
   document.getElementById('case-close').addEventListener('click', closeCase);
   // J / K (SK 23 Dec 2026: "shorcut j and ke should take is between cases too"): with the popup open,
@@ -6172,13 +6184,36 @@ window.TMSku = (function () {
     } catch (e) { alert("Couldn't save the try: " + e.message); if (notesCtx === ctx) drawCallTries(); }
   }
 
+  // ── Did not pick up (30-Dec-2026): waiting mark "call later, tomorrow 11:00 IST" + an internal note.
+  // Nothing is sent to the customer (unlike "Call not received", which sends a WhatsApp).
+  var DNP_NOTE = 'Did not pick up';
+  async function didNotPickUp(r, btn) {
+    var w = waitMark(r);
+    if (w && w.on !== 'call' && !confirm('This request is marked "Waiting on ' + (WAIT_ON[w.on] || w.on) + '". Replace it with: call again tomorrow 11:00?')) return;
+    var day = new Date(Date.now() + 330 * 60000 + 86400000).toISOString().slice(0, 10);   // tomorrow in India
+    var box = document.getElementById('nt-box'), draft = box ? box.value : '';
+    btn.disabled = true; btn.textContent = 'Saving\u2026';
+    try {
+      var res = await post('ccCaseMark', { claim_id: r.claim_id, mark: 'waiting', on: 'call', due: new Date(day + 'T11:00:00+05:30').toISOString(), note: DNP_NOTE });
+      if (!res || !res.ok) throw new Error((res && res.error) || 'failed');
+    } catch (e) { alert("Couldn't save: " + e.message); btn.disabled = false; btn.textContent = DNP_NOTE; return; }
+    try {
+      var n = await post('ccNoteAdd', { case_key: r.claim_id, note: DNP_NOTE + '. Call again ' + fmtDay(day) + ', 11:00.' });
+      if (!n || !n.ok) throw new Error((n && n.error) || 'failed');
+    } catch (e) { alert('The call-back time is saved, but the note is not: ' + e.message); }
+    try {
+      await load(false); openRequest(r.claim_id);
+      var nb = document.getElementById('nt-box'); if (nb && draft) nb.value = draft;
+    } catch (e) { alert('Saved. The page did not refresh, press Refresh.'); }
+  }
+
   // Internal note required (27-Nov-2026): Book Pickup, Send FOC part and Customer
   // self-shipped stay blocked until the request has at least one internal note
   // (any length). Returns true when the action may go ahead.
   function noteGate() {
     var ctx = notesCtx;
     // a missed-call note alone doesn't count — nobody has spoken to the customer yet
-    var n = ctx ? (ctx.list || []).filter(function (x) { return x.kind !== 'call_try' && x.kind !== 'customer'; }).length + ctx.legacy.filter(function (e) { return e.kind === 'note' && e.by !== 'system' && e.note; }).length : 0;
+    var n = ctx ? (ctx.list || []).filter(function (x) { return x.kind !== 'call_try' && x.kind !== 'customer' && String(x.note || '').indexOf(DNP_NOTE) !== 0; }).length + ctx.legacy.filter(function (e) { return e.kind === 'note' && e.by !== 'system' && e.note; }).length : 0;
     if (ctx && ctx.list !== null && n > 0) return true;
     var el = document.getElementById('cc-notes');
     if (el) {
@@ -7132,6 +7167,8 @@ window.TMSku = (function () {
       if (open && !nv && !oow && !drn && !r.spare_only && !mcfEv(r)) q += fixSentHtml(r) +
         '<button type="button" class="case-act" id="req-fix-part">' + (FIX_MAIL_ON ? 'Approve: spare part can fix it' : 'Part can fix it (save, no email)') + '</button>' +
         '<button type="button" class="case-act" id="req-fix-back">' + (FIX_MAIL_ON ? 'Approve: product must come back' : 'Must come back (save, no email)') + '</button>';
+      if (!fin && !(waitMark(r) && waitMark(r).on === 'hold'))   // a new "waiting" mark would replace Shikhar's hold
+        q += '<button type="button" class="case-act" id="req-dnp" title="Saves a note and sets: call again tomorrow 11:00. Nothing is sent to the customer.">Did not pick up</button>';
       if (!fin) q += '<button type="button" class="case-act" id="req-more" title="Sent by MCF · Move to Technical · Waiting on… · Hold">More &#9662;</button>';
       // Free part already sent outside the portal: only Shikhar / admin may close (worker refuses too)
       q += fin ? '<button class="case-act" data-k="reopen">Reopen</button>'
@@ -7161,6 +7198,7 @@ window.TMSku = (function () {
     on('req-drn-refund', function (b) { if (another()) startPickup(r, b, 'refund'); });
     on('req-self', function () { if (another() && noteGate()) selfShipPanel(r); });
     on('req-more', function () { markPanel(r); });
+    on('req-dnp', function (b) { didNotPickUp(r, b); });
     on('req-fix-part', function () { if (noteGate()) fixChoicePanel(r, 'part'); });
     on('req-fix-back', function () { if (noteGate()) fixChoicePanel(r, 'return'); });
     // Re-book keeps the first booking's job (Refund / Replacement / Repair)
@@ -7847,6 +7885,7 @@ window.TMSku = (function () {
     document.querySelectorAll('[data-same]').forEach(function (b) { b.addEventListener('click', function () { openRequest(b.dataset.same); }); });
   }
   function renderRequests() {
+    if (tileFilter === 'requests') viewUrl();
     var chips = document.getElementById('req-chips');
     // Slim cards (04-Nov-2026): the 4 working filters, then Closed (greyed). No "All" card —
     // clicking the selected card again shows everything.
@@ -7915,7 +7954,7 @@ window.TMSku = (function () {
     rows = rows.slice((reqPage - 1) * ps, reqPage * ps);
     // Always lay out 10 row slots so every tab has the same row height and spacing
     // (a tab with 7 requests looks the same as one with 29 — just with empty slots at the bottom)
-    body.closest('table').classList.add('req-full');
+    body.closest('table').classList.toggle('req-full', reqPS === 10);   // other sizes have no padding rows: stretching would blow up a short list
     body.innerHTML = rows.map(function (r) {
       var st = reqBadge(r) || [r.status, 'b-gray'];
       var cs = reqCaseStatus(r), wf = waitingFor(r);
@@ -9710,9 +9749,16 @@ window.TMSku = (function () {
       var cn2 = document.getElementById('cc-cache-note');
       if (cn2 && !cn2.hidden) { cn2.textContent = "Couldn't update \u2014 showing the saved list. Press Refresh to try again."; return; }
       skClear();
+      document.getElementById('case-table').classList.add('grouped');
       document.getElementById('case-body').innerHTML = '<tr><td colspan="5" class="muted">Couldn\'t load cases: ' + esc(e.message) + '</td></tr>';
     }
   }
+  (function restoreView() {
+    var s = new URLSearchParams(location.search), t = s.get('tile') === 'all' ? '' : s.get('tile'), tab = s.get('tab');
+    if (t === null || !TILES.some(function (x) { return x.key === t; })) return;
+    tileFilter = t; tileChosen = true;
+    if (t === 'requests' && REQ_FILTERS.some(function (x) { return x.key === tab; })) reqFilter = tab;
+  })();
   document.getElementById('q').addEventListener('input', function () { page = 1; renderTable(); });
   document.getElementById('refresh-btn').addEventListener('click', function () { load(true).then(ccMarkFresh); });
   window.ccQuiet(function () { return load(false); }).then(ccMarkFresh);   // first load has the skeleton — no overlay
