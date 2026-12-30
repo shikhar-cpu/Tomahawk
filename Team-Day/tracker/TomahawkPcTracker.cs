@@ -22,8 +22,8 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Tomahawk PC Tracker")]
 [assembly: AssemblyProduct("Tomahawk PC Tracker")]
 [assembly: AssemblyCompany("Tomahawk Tools")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 
 namespace TomahawkPcTracker
 {
@@ -228,7 +228,7 @@ namespace TomahawkPcTracker
         readonly ToolStripMenuItem state = new ToolStripMenuItem { Enabled = false };
         readonly object gate = new object();
         static string Waiting { get { return Path.Combine(Settings.Dir, "waiting.json"); } }
-        List<Seg> queue = new List<Seg>(); bool locked, sending; DateTime nextSend = DateTime.UtcNow.AddSeconds(60); string app = "Windows", detail = "";
+        List<Seg> queue = new List<Seg>(); bool locked, sending, updating; DateTime nextSend = DateTime.UtcNow.AddSeconds(60); string app = "Windows", detail = "";
 
         public Tray(Settings s, EventWaitHandle q)
         {
@@ -299,6 +299,7 @@ namespace TomahawkPcTracker
                 lock (gate) queue.RemoveRange(0, Math.Min(n, queue.Count)); Keep();
                 try { string old = set.HoursText + string.Join(",", set.days); set.Hours(Api.Map(r, "hours")); bool q = set.TakeQuit(r); if (q || old != set.HoursText + string.Join(",", set.days)) set.Save(); } catch { }
                 if (queue.Count > 0) nextSend = DateTime.UtcNow.AddSeconds(5);
+                MaybeUpdate(r);
             }
             else if (Api.Yes(r, "off"))   // switched off on the Team Day page: remove itself from this PC
             {
@@ -306,6 +307,32 @@ namespace TomahawkPcTracker
                 icon.ShowBalloonTip(5000, "Tomahawk PC Tracker", "This PC is no longer tracked. The program is closed.", ToolTipIcon.Info);
                 var t = new System.Windows.Forms.Timer { Interval = 5000 }; t.Tick += delegate { t.Stop(); Close(); }; t.Start();
             }
+        }
+        // Server says what the latest build is. If it is newer than this one and its file matches the
+        // checksum, download it, swap this program's file and restart. Nobody touches the PC.
+        void MaybeUpdate(Dictionary<string, object> r)
+        {
+            if (updating) return;
+            var up = Api.Map(r, "up"); if (up == null) return;
+            string lv = Api.Text(up, "v"), sha = Api.Text(up, "sha"), url = Api.Text(up, "url");
+            if (lv == "" || sha.Length != 64 || url == "") return;
+            Version latest, mine;
+            try { latest = new Version(lv); mine = new Version(Api.Version); } catch { return; }
+            if (latest <= mine) return;
+            updating = true;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                bool ok = false; try { ok = Updater.Run(url, sha); } catch { }
+                ui.Post(delegate
+                {
+                    updating = false;
+                    if (!ok) return;                    // try again next send
+                    rec.Stop(); Keep(); tick.Stop();    // the new file is in place; hand over to it
+                    try { Process.Start(Install.Target); } catch { }
+                    icon.Visible = false; icon.Dispose();
+                    Environment.Exit(0);
+                }, null);
+            });
         }
         bool AskQuit()
         {
@@ -356,6 +383,7 @@ namespace TomahawkPcTracker
         public static void Copy()
         {
             Directory.CreateDirectory(Settings.Dir); string me = Application.ExecutablePath;
+            try { File.Delete(Target + ".old"); } catch { }   // left by a self-update once the old copy has exited
             if (!string.Equals(me, Target, StringComparison.OrdinalIgnoreCase))
                 for (int i = 0; ; i++) { try { File.Copy(me, Target, true); break; } catch (IOException) { if (i >= 20) throw; Thread.Sleep(500); } }
             using (RegistryKey k = Registry.CurrentUser.CreateSubKey(Run)) k.SetValue(Name, "\"" + Target + "\"");
@@ -372,6 +400,44 @@ namespace TomahawkPcTracker
         {
             try { using (RegistryKey k = Registry.CurrentUser.OpenSubKey(Run, true)) if (k != null) k.DeleteValue(Name, false); } catch { }
             Schtasks("/Delete /F /TN \"" + Name + "\"");
+        }
+    }
+
+    // Downloads the new build, checks its sha256 against what the server said, then swaps it in.
+    // Only a file whose checksum matches is used, so a wrong or tampered download is thrown away.
+    static class Updater
+    {
+        public static bool Run(string url, string sha)
+        {
+            string tmp = Path.Combine(Settings.Dir, "update.tmp");
+            try
+            {
+                Directory.CreateDirectory(Settings.Dir);
+                try { File.Delete(tmp); } catch { }
+                var q = (HttpWebRequest)WebRequest.Create(url);
+                q.Method = "GET"; q.Timeout = 120000; q.UserAgent = "TomahawkPcTracker/" + Api.Version;
+                using (var resp = (HttpWebResponse)q.GetResponse())
+                using (Stream rs = resp.GetResponseStream())
+                using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write))
+                {
+                    byte[] buf = new byte[65536]; int k;
+                    while ((k = rs.Read(buf, 0, buf.Length)) > 0) fs.Write(buf, 0, k);
+                }
+                string got;
+                using (var h = SHA256.Create())
+                using (var fs = File.OpenRead(tmp))
+                { byte[] b = h.ComputeHash(fs); var sb = new StringBuilder(); foreach (byte x in b) sb.Append(x.ToString("x2")); got = sb.ToString(); }
+                if (!string.Equals(got, sha, StringComparison.OrdinalIgnoreCase)) { try { File.Delete(tmp); } catch { } return false; }
+                // sanity: a Windows program begins with "MZ"
+                using (var fs = File.OpenRead(tmp)) { if (fs.Length < 2048 || fs.ReadByte() != 0x4D || fs.ReadByte() != 0x5A) { try { File.Delete(tmp); } catch { } return false; } }
+                string target = Install.Target, old = target + ".old";
+                try { File.Delete(old); } catch { }
+                if (File.Exists(target)) File.Move(target, old);   // a running .exe can be renamed, just not overwritten
+                try { File.Move(tmp, target); }
+                catch { if (!File.Exists(target) && File.Exists(old)) { try { File.Move(old, target); } catch { } } throw; }
+                return true;
+            }
+            catch { try { File.Delete(tmp); } catch { } return false; }
         }
     }
 
@@ -430,12 +496,13 @@ namespace TomahawkPcTracker
                     MessageBox.Show((fresh ? "Connected. " : "Updated. ") + "Recording for " + s.name + ", " + s.pc + ".\nHours: " + s.HoursText + ".\n\nThe icon is near the clock. It starts by itself with Windows.", "Tomahawk PC Tracker");
                     return;
                 }
-                bool first; using (new Mutex(true, "Local\\TomahawkPcTracker", out first))
-                {
-                    if (!first || s == null) return;
-                    Install.Copy();
-                    Application.Run(new Tray(s, quit));
-                }
+                // Wait briefly for the single-instance lock: a self-update relaunch starts the new copy
+                // while the old one is still exiting, so give the old one a moment to let go.
+                var mx = new Mutex(false, "Local\\TomahawkPcTracker");
+                bool got; try { got = mx.WaitOne(TimeSpan.FromSeconds(15)); } catch (AbandonedMutexException) { got = true; }
+                if (!got) return;                         // another copy is already running
+                try { if (s == null) return; Install.Copy(); Application.Run(new Tray(s, quit)); }
+                finally { try { mx.ReleaseMutex(); } catch { } mx.Close(); }
             }
         }
     }

@@ -3498,6 +3498,15 @@ const PC_WAIT_MIN = 30;
 const PC_NOT = ['youtube', 'facebook', 'instagram', 'netflix', 'hotstar', 'prime video', 'cricbuzz', 'spotify', 'games'];
 const PC_PRIVATE = new Set(['gmail', 'outlook', 'whatsapp', 'telegram', 'teams', 'google chat', 'slack', 'bank site', 'google search', 'private window', 'password manager']);
 
+// Auto-update: the PC program reads these on every push. If a newer build exists whose checksum matches,
+// it downloads it, swaps itself and restarts — nobody touches the PC. Only a file that matches PC_APP_SHA
+// is accepted, so nothing fake can be pushed. To release a new version: build the exe, put its sha256 and
+// the new version here, commit both the exe and worker.js. Blank PC_APP_SHA turns auto-update off.
+const PC_APP_VERSION = '1.1.0';
+const PC_APP_SHA = '17e3ab180be7751b76cc4f1dd3e665b33f1fe3351b841b636ca551e1741c1c5c';
+const PC_APP_URL = 'https://shikhar-cpu.github.io/Tomahawk/Team-Day/TomahawkPcTracker.exe';
+const pcUp = () => (PC_APP_SHA && PC_APP_SHA !== 'PLACEHOLDER_SHA') ? { v: PC_APP_VERSION, sha: PC_APP_SHA, url: PC_APP_URL } : null;
+
 const ensurePcTables = onceEnsure('ensurePcTables', async function (DB) {
   await DB.batch([
     DB.prepare("CREATE TABLE IF NOT EXISTS pc_devices (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT, name TEXT NOT NULL, pc TEXT NOT NULL, code_hash TEXT, code_until INTEGER, key_hash TEXT, active INTEGER DEFAULT 1, last_seen INTEGER, version TEXT, created_by TEXT, created_at TEXT DEFAULT (datetime('now')), off_by TEXT, off_at TEXT)"),
@@ -3557,7 +3566,7 @@ async function pcPush(env, request, b, ctx) {
   st.push(env.DB.prepare('UPDATE pc_devices SET last_seen = ?, version = ?, alert_sent = 0 WHERE id = ?').bind(now, pcText(b.version, 20), d.id));
   await env.DB.batch(st);
   if (ctx && Math.random() < 0.005) ctx.waitUntil(env.DB.prepare('DELETE FROM pc_time WHERE s < ?').bind(now - PC_KEEP_DAYS * 86400).run().catch(() => {}));
-  return { ok: true, saved: rows.length, now, hours: pcConf(hours), quit: await pcQuitHash(env.DB) };
+  return { ok: true, saved: rows.length, now, hours: pcConf(hours), quit: await pcQuitHash(env.DB), up: pcUp() };
 }
 
 function pcGroup(app, rules) {
