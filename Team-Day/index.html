@@ -208,7 +208,7 @@ function appPie(segs){const by={};segs.forEach(o=>{if(o.k==='i'||o.k==='l')retur
  const top=arr.slice(0,8).map((x,i)=>({label:x.a,m:x.m,color:APP_COLORS[i]}));const other=arr.slice(8).reduce((s,x)=>s+x.m,0);
  if(other>0)top.push({label:'Other apps',m:other,color:APP_COLORS[8]});
  return donut(top,'apps','By app',true)}
-let DATA=null, day=null, open=null, ADMIN=false;
+let DATA=null, day=null, open=null, ADMIN=false, popExp={apps:false,logs:false};
 
 function fmtDay(d){const [y,m,dd]=d.split('-').map(Number),dt=new Date(Date.UTC(y,m-1,dd));
  return ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][dt.getUTCDay()]+' '+dd+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m-1]}
@@ -286,16 +286,18 @@ function detail(segs,groups,d0,hrs){
  const list=Object.values(by).sort((a,b)=>((rank[a.g]==null?9:rank[a.g])-(rank[b.g]==null?9:rank[b.g]))||(b.m-a.m));
  const cat={};list.forEach(b=>{cat[b.g]=(cat[b.g]||0)+b.m});
  let h='<div class="d"><section><h2>Where the time went</h2><p class="ssub">'+(ADMIN?'Mark a program once; it counts that way for everyone.':'Grouped by program and website.')+'</p><div class="pies">'+pie(cat)+appPie(segs)+'</div>';
- h+=list.map(b=>{const sel=ADMIN&&!b.fixed?'<select data-app="'+esc(b.app)+'">'+['work','ask','not'].map(c=>'<option value="'+c+'"'+(b.g===c?' selected':'')+'>'+C[c][0].replace(' yet','')+'</option>').join('')+'</select>':
+ const progHtml=list.map(b=>{const sel=ADMIN&&!b.fixed?'<select data-app="'+esc(b.app)+'">'+['work','ask','not'].map(c=>'<option value="'+c+'"'+(b.g===c?' selected':'')+'>'+C[c][0].replace(' yet','')+'</option>').join('')+'</select>':
     '<span class="ro">'+(b.g==='work'?'Work (auto)':b.g==='idle'?'':C[b.g][0].replace(' yet',''))+'</span>';
   return '<div class="p"><span class="who">'+appIcon(b.fixed?b.lab:b.app)+'<span class="tx"><b>'+esc(b.lab)+'</b>'+(b.det?'<small>'+esc(b.det)+'</small>':'')+'</span></span><span class="pill">'+hm(b.m)+'</span>'+sel+'</div>'}).join('')||'<p class="ssub">No programs recorded.</p>';
+ h+='<button class="logbtn'+(popExp.apps?' open':'')+'" data-applist type="button">\u{1F4CA} <span class="lbl">'+(popExp.apps?'Hide app breakdown':'Show app breakdown ('+list.length+' apps)')+'</span> <span class="cv">\u25BE</span></button>'+
+  '<div id="applist"'+(popExp.apps?'':' hidden')+'>'+progHtml+'</div>';
  const fd=segs.map(o=>{const reg=regionOf((o.s-d0)/60,hrs),b=bucketOf(o,groups,reg);
    const base=o.k==='l'?'PC locked':o.k==='i'?'Idle':o.k==='w'?'Waiting for '+o.a:o.a,lab=b==='extra'?'Extra \u00B7 '+base:b==='lunch'?'Lunch':base;
    const ikey=o.k==='l'?'PC locked':o.k==='i'?'Idle (no mouse or keyboard)':o.k==='w'?'Waiting for '+o.a:o.a;
    return '<div class="t"><span class="tm">'+ck(o.s)+' to '+ck(o.e)+'</span><span class="ev">'+appIcon(ikey)+'<span class="tx"><b>'+esc(lab)+'</b>'+(o.t?'<small>'+esc(o.t)+'</small>':'')+'</span></span><span class="dur">'+hm(o.e-o.s)+'</span></div>'}).join('');
  h+='</section><section><h2>Full day logs</h2><p class="ssub">Every app and website opened, in order.</p>'+
-  '<button class="logbtn" data-fdlog type="button">\u{1F4C4} <span class="lbl">Show full day logs ('+segs.length+' entries)</span> <span class="cv">\u25BE</span></button>'+
-  '<div id="fdlog" hidden>'+fd+'</div></section></div>';
+  '<button class="logbtn'+(popExp.logs?' open':'')+'" data-fdlog type="button">\u{1F4C4} <span class="lbl">'+(popExp.logs?'Hide full day logs':'Show full day logs ('+segs.length+' entries)')+'</span> <span class="cv">\u25BE</span></button>'+
+  '<div id="fdlog"'+(popExp.logs?'':' hidden')+'>'+fd+'</div></section></div>';
  return h;
 }
 function openPerson(n){
@@ -312,9 +314,9 @@ function openPerson(n){
 }
 
 // — events —
-$('list').addEventListener('click',e=>{const r=e.target.closest('.r[data-n]');if(r)openPerson(+r.dataset.n)});
-$('ov').addEventListener('click',async e=>{const tg=e.target.closest('[data-fdlog]');
- if(tg){const l=$('fdlog');if(l){const o=l.hasAttribute('hidden');l.toggleAttribute('hidden');tg.classList.toggle('open',o);const lbl=tg.querySelector('.lbl');if(lbl)lbl.textContent=o?'Hide full day logs':'Show full day logs ('+l.children.length+' entries)'}return}
+$('list').addEventListener('click',e=>{const r=e.target.closest('.r[data-n]');if(r){popExp={apps:false,logs:false};openPerson(+r.dataset.n)}});
+$('ov').addEventListener('click',async e=>{const tg=e.target.closest('[data-applist],[data-fdlog]');
+ if(tg){const isA=tg.hasAttribute('data-applist'),l=$(isA?'applist':'fdlog');if(l){const o=l.hasAttribute('hidden');l.toggleAttribute('hidden');popExp[isA?'apps':'logs']=o;tg.classList.toggle('open',o);const lbl=tg.querySelector('.lbl');if(lbl)lbl.textContent=o?(isA?'Hide app breakdown':'Hide full day logs'):(isA?'Show app breakdown ('+l.children.length+' apps)':'Show full day logs ('+l.children.length+' entries)')}return}
  const rm=e.target.closest('[data-rm]');if(!rm)return;
  if(!confirm('Remove this PC from Team Day?\n\nIts past times stay in the records. If the tracker is still running on it, it will stop and remove itself within a few minutes.'))return;
  rm.disabled=true;const res=await api('pcOff',{method:'POST',body:{id:+rm.dataset.rm}});if(res.ok){toast('PC removed');closeModal();load()}else{rm.disabled=false;toast(res.error||'Could not remove')}});
