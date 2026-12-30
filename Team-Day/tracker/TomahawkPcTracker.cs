@@ -22,8 +22,8 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Tomahawk PC Tracker")]
 [assembly: AssemblyProduct("Tomahawk PC Tracker")]
 [assembly: AssemblyCompany("Tomahawk Tools")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
 
 namespace TomahawkPcTracker
 {
@@ -135,7 +135,8 @@ namespace TomahawkPcTracker
 
     public class Settings
     {
-        public string key, name, pc, quit = ""; public int from = 540, to = 1140; public int[] days = { 1, 2, 3, 4, 5, 6 };
+        public string key, name, pc, quit = ""; public int from = 570, to = 1050; public int[] days = { 1, 2, 3, 4, 5, 6 };
+        public int outFrom = 420, outTo = 1260;   // the wider window the PC records (so work before/after main hours is caught)
         public static string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Tomahawk PC Tracker");
         static string F { get { return Path.Combine(Dir, "settings.dat"); } }
         public static Settings Load()
@@ -156,12 +157,14 @@ namespace TomahawkPcTracker
         {
             if (h == null) return;
             from = Convert.ToInt32(h["from"]); to = Convert.ToInt32(h["to"]);
+            if (h.ContainsKey("out_from") && h["out_from"] != null) outFrom = Convert.ToInt32(h["out_from"]);
+            if (h.ContainsKey("out_to") && h["out_to"] != null) outTo = Convert.ToInt32(h["out_to"]);
             var l = new List<int>(); foreach (object o in (System.Collections.IEnumerable)h["days"]) l.Add(Convert.ToInt32(o)); days = l.ToArray();
         }
         public bool InHours(DateTime utc)
         {
             DateTime d = utc.AddMinutes(330); int m = d.Hour * 60 + d.Minute;      // always India time
-            return m >= from && m < to && Array.IndexOf(days, (int)d.DayOfWeek) >= 0;
+            return m >= outFrom && m < outTo && Array.IndexOf(days, (int)d.DayOfWeek) >= 0;   // record the wider window; the page splits main vs extra
         }
         public string HoursText { get { return new DateTime(2000, 1, 1).AddMinutes(from).ToString("h:mm tt") + " to " + new DateTime(2000, 1, 1).AddMinutes(to).ToString("h:mm tt"); } }
     }

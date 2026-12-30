@@ -30,7 +30,8 @@ static class Tests {
     r.Look(1605, false, 0, "Claude", "x"); r.Look(1610, true, 0, "Claude", "x"); r.Look(1615, true, 0, "", "");
     Is("back, then locked", Show(r), "a:Claude:1000-1100 i:Claude:1100-1605 a:Claude:1605-1610 now l::1610-1615");
     r.Look(9000, false, 0, "A", ""); Is("sleep leaves a gap", Show(r).EndsWith("l::1610-1615 now a:A:9000-9000"), true);
-    var s = new Settings(); Is("10 AM India Wednesday", s.InHours(new DateTime(2026, 12, 30, 4, 30, 0)), true); Is("Sunday", s.InHours(new DateTime(2026, 12, 27, 6, 0, 0)), false); Is("7 PM", s.InHours(new DateTime(2026, 12, 30, 13, 30, 0)), false);
+    var s = new Settings(); Is("10 AM India Wednesday", s.InHours(new DateTime(2026, 12, 30, 4, 30, 0)), true); Is("Sunday", s.InHours(new DateTime(2026, 12, 27, 6, 0, 0)), false);
+    Is("8 AM extra", s.InHours(new DateTime(2026, 12, 30, 2, 30, 0)), true); Is("7 PM extra", s.InHours(new DateTime(2026, 12, 30, 13, 30, 0)), true); Is("9:30 PM out", s.InHours(new DateTime(2026, 12, 30, 16, 0, 0)), false); Is("6:30 AM out", s.InHours(new DateTime(2026, 12, 30, 1, 0, 0)), false);
     Console.WriteLine(bad == 0 ? "all passed" : bad + " failed"); return bad;
   }
 }

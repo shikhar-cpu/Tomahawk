@@ -3489,7 +3489,9 @@ async function perfRoute(env, act, body, url, user, method) {
 //   pcPush  times from the PC, checked by X-PC-Key
 // ══════════════════════════════════════════════════════════════════
 const PC_KEEP_DAYS = 90;
-const PC_HOURS = { from: 570, to: 1050, days: [1, 2, 3, 4, 5, 6] };   // 9:30 AM to 5:30 PM, Monday to Saturday (Naimuddin, 30-Dec-2026)
+// from/to = main working hours. out_from/out_to = the wider window the PC records (work before/after
+// main hours = "Extra"). lunch_from/lunch_to = the lunch break. All minutes from midnight IST. (Naimuddin, 30-Dec-2026)
+const PC_HOURS = { from: 570, to: 1050, days: [1, 2, 3, 4, 5, 6], out_from: 420, out_to: 1260, lunch_from: 780, lunch_to: 825 };   // main 9:30–5:30, record 7:00–9:00, lunch 1:00–1:45
 const PC_WORK = ['tomahawk website', 'unicommerce', 'seller central', 'flipkart seller', 'blinkit seller', 'shopify', 'excel', 'word', 'google sheets', 'google docs', 'google drive', 'gmail', 'outlook', 'whatsapp', 'zoho', 'tally', 'delhivery', 'ekart'];
 // Waiting here counts as work: a long AI answer or report is still running (Naimuddin, 30-Dec-2026).
 // Only while the PC is unlocked with this program in front, and at most PC_WAIT_MIN minutes each time.
@@ -3502,8 +3504,8 @@ const PC_PRIVATE = new Set(['gmail', 'outlook', 'whatsapp', 'telegram', 'teams',
 // it downloads it, swaps itself and restarts — nobody touches the PC. Only a file that matches PC_APP_SHA
 // is accepted, so nothing fake can be pushed. To release a new version: build the exe, put its sha256 and
 // the new version here, commit both the exe and worker.js. Blank PC_APP_SHA turns auto-update off.
-const PC_APP_VERSION = '1.1.0';
-const PC_APP_SHA = '17e3ab180be7751b76cc4f1dd3e665b33f1fe3351b841b636ca551e1741c1c5c';
+const PC_APP_VERSION = '1.2.0';
+const PC_APP_SHA = 'afd30d0a5506614277da54b3da6e4f981b96b2c46a0f534b508f6d3bac83b40e';
 const PC_APP_URL = 'https://shikhar-cpu.github.io/Tomahawk/Team-Day/TomahawkPcTracker.exe';
 const pcUp = () => (PC_APP_SHA && PC_APP_SHA !== 'PLACEHOLDER_SHA') ? { v: PC_APP_VERSION, sha: PC_APP_SHA, url: PC_APP_URL } : null;
 
@@ -3531,7 +3533,7 @@ const pcDayStart = day => Date.parse(day + 'T00:00:00+05:30') / 1000;
 const pcDayOf = sec => new Date(sec * 1000 + 19800000).toISOString().slice(0, 10);
 const pcText = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n);
 const pcHash = v => sha256Hex('pc-tracker:' + v);
-const pcConf = h => ({ from: h.from, to: h.to, days: h.days });
+const pcConf = h => ({ from: h.from, to: h.to, days: h.days, out_from: h.out_from, out_to: h.out_to, lunch_from: h.lunch_from, lunch_to: h.lunch_to });
 
 async function pcPair(env, b) {
   const code = String(b.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -3557,7 +3559,8 @@ async function pcPush(env, request, b, ctx) {
     let s = x.s + diff, e = Math.min(x.e + diff, now + 60);
     const day = pcDayOf(s), d0 = pcDayStart(day), wd = new Date(day + 'T00:00:00Z').getUTCDay();
     if (!hours.days.includes(wd) || s < now - 15 * 86400) continue;
-    s = Math.max(s, d0 + hours.from * 60); e = Math.min(e, d0 + hours.to * 60);
+    const winFrom = hours.out_from != null ? hours.out_from : hours.from, winTo = hours.out_to != null ? hours.out_to : hours.to;
+    s = Math.max(s, d0 + winFrom * 60); e = Math.min(e, d0 + winTo * 60);   // record the wider window; the page splits main vs extra
     if (e <= s) continue;
     const app = x.k === 'l' ? '' : pcText(x.a, 60) || 'Unknown';   // idle keeps the program in front, see PC_WAIT
     rows.push([d.id, x.s, s, e, x.k, app, x.k === 'a' && !PC_PRIVATE.has(app.toLowerCase()) ? pcText(x.t, 90) : '']);

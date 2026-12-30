@@ -9,8 +9,8 @@
 <title>Team Day — Tomahawk</title>
 <style>
 @font-face { font-family: 'Manrope'; src: url('/Tomahawk/assets/fonts/Manrope-var.woff2') format('woff2'); font-weight: 200 800; font-display: swap; }
-:root{--ground:#FAFAF7;--card:#fff;--ink:#181818;--quiet:#6E6E68;--line:#E4E4DE;--hero:#F7A600;--hero-hover:#E89C00;--hero-soft:#FCEFCF;--hero-deep:#8A5F00;--coal:#181818;--on-coal:#fff;--work:#188A54;--ask:#D08C00;--not:#D93A1B;--idle:#D5D5CC;--logo:#8A5F00}
-html[data-theme=dark]{--ground:#141412;--card:#1C1C1A;--ink:#F0EFEA;--quiet:#9A9A90;--line:#2C2C28;--hero-soft:#3a2f14;--hero-deep:#F7A600;--coal:#F0EFEA;--on-coal:#181818;--work:#2A9D66;--ask:#C4900E;--not:#D0402A;--idle:#45453F;--logo:#F7A600}
+:root{--ground:#FAFAF7;--card:#fff;--ink:#181818;--quiet:#6E6E68;--line:#E4E4DE;--hero:#F7A600;--hero-hover:#E89C00;--hero-soft:#FCEFCF;--hero-deep:#8A5F00;--coal:#181818;--on-coal:#fff;--work:#188A54;--ask:#D08C00;--not:#D93A1B;--idle:#D5D5CC;--extra:#2563C9;--lunch:#7A5CC0;--box:#F0EFE8;--lunchz:#ECE6F7;--logo:#8A5F00}
+html[data-theme=dark]{--ground:#141412;--card:#1C1C1A;--ink:#F0EFEA;--quiet:#9A9A90;--line:#2C2C28;--hero-soft:#3a2f14;--hero-deep:#F7A600;--coal:#F0EFEA;--on-coal:#181818;--work:#2A9D66;--ask:#C4900E;--not:#D0402A;--idle:#45453F;--extra:#5B8DEF;--lunch:#A98BE0;--box:#201F1C;--lunchz:#2A2433;--logo:#F7A600}
 *{box-sizing:border-box;margin:0;padding:0}
 [hidden]{display:none!important}
 body{font:400 14.5px/1.45 Manrope,-apple-system,'Segoe UI',sans-serif;background:var(--ground);color:var(--ink);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
@@ -45,7 +45,7 @@ h1{font-size:26px;font-weight:800;display:flex;align-items:center}h1:before{cont
 .leg{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:13px;color:var(--quiet);margin-bottom:12px}
 .leg i,.k{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:7px;vertical-align:-1px}
 .cardx{background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 1px 2px rgba(24,24,24,.05);overflow:hidden}
-.r{display:grid;grid-template-columns:minmax(150px,1.1fr) minmax(0,5fr) repeat(4,84px) 28px;gap:14px;align-items:center;padding:14px 20px;width:100%;border:0;border-top:1px solid var(--line);background:none;text-align:left}
+.r{display:grid;grid-template-columns:minmax(140px,1fr) minmax(0,5fr) repeat(6,62px) 28px;gap:12px;align-items:center;padding:14px 20px;width:100%;border:0;border-top:1px solid var(--line);background:none;text-align:left}
 .r.h{border-top:0;font-size:12px;font-weight:600;color:var(--quiet);padding:10px 20px}
 .r:not(.h):not(.nojoin):hover{background:var(--ground)}
 .n b{display:block;font-weight:700}.n small{color:var(--quiet);font-size:12.5px}
@@ -53,6 +53,14 @@ h1{font-size:26px;font-weight:800;display:flex;align-items:center}h1:before{cont
 .bar{position:relative;height:22px;border-radius:4px;background:var(--ground);overflow:hidden}
 .bar span{position:absolute;top:0;bottom:0;border-right:2px solid var(--card)}
 .bar i.gl{position:absolute;top:0;bottom:0;width:0;border-left:1px solid var(--quiet);pointer-events:none}
+.bar i.zone{position:absolute;top:0;bottom:0;pointer-events:none}.bar i.zone.m{background:var(--box)}.bar i.zone.l{background:var(--lunchz)}
+.pie{display:flex;align-items:center;gap:20px;flex-wrap:wrap;margin:2px 0 14px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.pie svg{flex:none}.pie .pt{font-size:15px;font-weight:800;fill:var(--ink)}.pie .ptl{font-size:9px;fill:var(--quiet);text-transform:uppercase;letter-spacing:.05em}
+.pleg{display:flex;flex-direction:column;gap:5px;font-size:12.5px;color:var(--ink)}.pleg .k{margin-right:7px}
+.modal.wide{max-width:980px}
+.pmtop{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.pmx{border:0;background:none;font-size:26px;line-height:1;color:var(--quiet);cursor:pointer;padding:0 4px}
+.pmtot{display:flex;gap:18px;flex-wrap:wrap;margin:10px 0 16px;font-weight:700}.pmtot em{display:block;font-style:normal;font-weight:400;color:var(--quiet);font-size:11px}
+.pmtop .ssub{margin:2px 0 0}
 .ax{position:relative;height:16px}.ax span{position:absolute;transform:translateX(-50%);white-space:nowrap}.ax span:first-child{transform:none}.ax span:last-child{transform:translateX(-100%)}
 .ch{transition:transform .15s;color:var(--quiet);text-align:center;font-size:18px}.open .ch{transform:rotate(90deg)}
 .join{grid-column:2/-1;color:var(--quiet);font-size:13px}.join b{color:var(--ink)}
@@ -88,9 +96,9 @@ h2{font-size:16px;font-weight:700;margin-bottom:2px}.ssub{color:var(--quiet);fon
 .note{font-size:13px;color:var(--quiet);background:var(--ground);border:1px solid var(--line);border-left:3px solid var(--hero);border-radius:10px;padding:11px 13px;line-height:1.55;margin-bottom:14px}
 .toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:var(--coal);color:var(--on-coal);padding:12px 20px;border-radius:10px;font-weight:600;z-index:400}
 .toast[hidden]{display:none}
-@media(max-width:1000px){main{padding:20px 18px 48px}.r{grid-template-columns:minmax(0,1fr) repeat(4,72px) 20px;gap:10px}.r .bar,.r .ax{grid-column:1/-1;grid-row:2}.r.h .ax{display:none}.d{grid-template-columns:1fr}}
+@media(max-width:1000px){main{padding:20px 18px 48px}.r{grid-template-columns:minmax(0,1fr) repeat(6,56px) 20px;gap:9px}.r .bar,.r .ax{grid-column:1/-1;grid-row:2}.r.h .ax{display:none}.d{grid-template-columns:1fr}}
 @media(max-width:640px){.site-header{padding:0 14px}main{padding:16px 14px 44px}.logo-tagline{font-size:12px}.user-name{display:none}.sys-status{display:none!important}
-.r{grid-template-columns:repeat(4,1fr);padding:14px;gap:8px 6px}.r.h{display:none}.n{grid-column:1/-1}.ch{display:none}.r .bar{grid-row:auto;grid-column:1/-1}.num{text-align:left}.num em{display:block;font-style:normal;font-weight:400;font-size:11px;color:var(--quiet)}
+.r{grid-template-columns:repeat(3,1fr);padding:14px;gap:8px 6px}.r.h{display:none}.n{grid-column:1/-1}.ch{display:none}.r .bar{grid-row:auto;grid-column:1/-1}.num{text-align:left}.num em{display:block;font-style:normal;font-weight:400;font-size:11px;color:var(--quiet)}
 .d{padding:12px}.d section{padding:14px}.p{grid-template-columns:minmax(0,1fr) 54px 108px;gap:8px}.p .num,.p .ro{text-align:right}.t{grid-template-columns:132px minmax(0,1fr) 54px;gap:8px}.two{grid-template-columns:1fr}.day .dlabel{min-width:0;flex:1}}
 </style>
 </head>
@@ -145,10 +153,23 @@ async function api(action,{method='GET',body=null}={}){const s=sess(),h={'Conten
 function toast(t){const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>e.hidden=true,3200)}
 
 // groups: work (incl. waiting), ask (not sorted), not (not work), idle/locked
-const C={work:['Work','--work'],ask:['Not sorted yet','--ask'],not:['Not work','--not'],idle:['Idle or locked','--idle']};
+const C={work:['Work','--work'],ask:['Not sorted yet','--ask'],not:['Not work','--not'],idle:['Idle or locked','--idle'],extra:['Extra','--extra'],lunch:['Lunch','--lunch']};
+const COLS=['work','ask','not','idle','extra','lunch'];
 const hm=m=>{m=Math.round(m/60);return (m>=60?Math.floor(m/60)+'h ':'')+(m%60)+'m'};
 const ck=sec=>{const d=new Date(sec*1000+19800000),h=d.getUTCHours(),mi=d.getUTCMinutes();return ((h+11)%12+1)+':'+String(mi).padStart(2,'0')+(h<12?' AM':' PM')};
+const mins2=m=>{let hh=Math.floor(m/60),mm=Math.round(m%60),ap=hh<12?'AM':'PM',h12=hh%12||12;return h12+':'+(mm<10?'0'+mm:mm)+' '+ap};
 function appGroup(a,k,groups){if(k==='w')return 'work';if(k==='i'||k==='l')return 'idle';const g=groups[a];return g==='wait'?'work':(g||'ask')}
+// which part of the day a block falls in, and which bucket it counts toward
+function regionOf(mod,h){if(h.lunch_from!=null&&mod>=h.lunch_from&&mod<h.lunch_to)return 'lunch';if(mod>=h.from&&mod<h.to)return 'main';return 'extra'}
+function bucketOf(o,groups,reg){const idle=(o.k==='i'||o.k==='l');if(reg==='lunch')return idle?'lunch':appGroup(o.a,o.k,groups);if(reg==='extra')return idle?null:'extra';return appGroup(o.a,o.k,groups)}
+// donut of time by category
+function pie(cat){const order=COLS.filter(c=>cat[c]>0),tot=order.reduce((s,c)=>s+cat[c],0);if(!tot)return '';
+ const R=52,r=30,cx=60,cy=60;let a0=-Math.PI/2,seg='';
+ order.forEach(c=>{const frac=cat[c]/tot;if(frac>=0.9999){seg+='<circle cx="'+cx+'" cy="'+cy+'" r="'+((R+r)/2)+'" fill="none" stroke="var('+C[c][1]+')" stroke-width="'+(R-r)+'"/>';return}
+  const a1=a0+frac*2*Math.PI,big=frac>0.5?1:0,x0=cx+R*Math.cos(a0),y0=cy+R*Math.sin(a0),x1=cx+R*Math.cos(a1),y1=cy+R*Math.sin(a1),xi1=cx+r*Math.cos(a1),yi1=cy+r*Math.sin(a1),xi0=cx+r*Math.cos(a0),yi0=cy+r*Math.sin(a0);
+  seg+='<path d="M'+x0.toFixed(2)+' '+y0.toFixed(2)+'A'+R+' '+R+' 0 '+big+' 1 '+x1.toFixed(2)+' '+y1.toFixed(2)+'L'+xi1.toFixed(2)+' '+yi1.toFixed(2)+'A'+r+' '+r+' 0 '+big+' 0 '+xi0.toFixed(2)+' '+yi0.toFixed(2)+'Z" fill="var('+C[c][1]+')"/>';a0=a1});
+ const leg=order.map(c=>'<span><i class="k" style="background:var('+C[c][1]+')"></i>'+C[c][0].replace(' yet','').replace('Idle or locked','Idle')+' — '+hm(cat[c])+' ('+Math.round(cat[c]/tot*100)+'%)</span>').join('');
+ return '<div class="pie"><svg viewBox="0 0 120 120" width="118" height="118" aria-hidden="true">'+seg+'<text x="60" y="57" text-anchor="middle" class="pt">'+hm(tot)+'</text><text x="60" y="72" text-anchor="middle" class="ptl">total</text></svg><div class="pleg">'+leg+'</div></div>'}
 let DATA=null, day=null, open=null, ADMIN=false;
 
 function fmtDay(d){const [y,m,dd]=d.split('-').map(Number),dt=new Date(Date.UTC(y,m-1,dd));
@@ -166,76 +187,96 @@ async function load(){
  DATA=r;ADMIN=!!r.admin;draw()
 }
 
-function totals(segs,groups){const s={work:0,ask:0,not:0,idle:0};segs.forEach(x=>{s[appGroup(x.a,x.k,groups)]+=Math.max(0,x.e-x.s)});return s}
+function totals(segs,groups,d0,hrs){const s={work:0,ask:0,not:0,idle:0,extra:0,lunch:0};segs.forEach(x=>{const b=bucketOf(x,groups,regionOf((x.s-d0)/60,hrs));if(b)s[b]+=Math.max(0,x.e-x.s)});return s}
 
 function draw(){
- const d=DATA, hrs=d.hours, A=hrs.from*60, B=hrs.to*60, span=(B-A);
+ const d=DATA, hrs=d.hours, oF=(hrs.out_from!=null?hrs.out_from:hrs.from), oT=(hrs.out_to!=null?hrs.out_to:hrs.to), A=oF*60, B=oT*60, span=(B-A);
  $('dlabel').textContent=fmtDay(day);$('adminTools').hidden=!ADMIN;
  $('sub').textContent=ADMIN?'Everyone on the office PCs. Click a name to see where the time went.':'Your work on this PC. Click your name to see the day.';
- $('leg').innerHTML=Object.values(C).map(c=>'<span><i style="background:var('+c[1]+')"></i>'+c[0]+'</span>').join('');
+ $('leg').innerHTML=COLS.map(c=>'<span><i style="background:var('+C[c][1]+')"></i>'+C[c][0]+'</span>').join('');
  const byDev={};d.rows.forEach(x=>{(byDev[x.d]=byDev[x.d]||[]).push(x)});
- const d0=d.d0;
- // one block per hour from the start (9:30, 10:30, 11:30 … 5:30)
- const ticks=[];for(let m=hrs.from;m<=hrs.to+0.5;m+=60)ticks.push(m);
- const tickPos=m=>((m*60-A)/span*100);
- const fmtMin=m=>{let hh=Math.floor(m/60),mm=Math.round(m%60);let ap=hh<12?'AM':'PM',h12=hh%12;if(h12===0)h12=12;return h12+':'+(mm<10?'0'+mm:mm)+' '+ap};
- const axis='<div class="ax">'+ticks.map(m=>'<span style="left:'+tickPos(m)+'%">'+fmtMin(m)+'</span>').join('')+'</div>';
- const gl=ticks.map(m=>'<i class="gl" style="left:'+tickPos(m)+'%"></i>').join('');
- let h='<div class="r h"><span>Person</span>'+axis+Object.values(C).map(c=>'<span class="num">'+c[0].replace(' yet','').replace('Idle or locked','Idle')+'</span>').join('')+'<span></span></div>';
+ const d0=d.d0, tickPos=m=>((m*60-A)/span*100);
+ // hourly gridlines aligned to the main start; labels at the window ends + the main hours every 2h
+ const glTicks=[];for(let m=hrs.from;m>=oF-0.5;m-=60)glTicks.push(m);for(let m=hrs.from+60;m<=oT+0.5;m+=60)glTicks.push(m);
+ const labelTicks=[oF];for(let m=hrs.from;m<=hrs.to+0.5;m+=120)labelTicks.push(m);labelTicks.push(oT);
+ const axis='<div class="ax">'+labelTicks.map(m=>'<span style="left:'+tickPos(m)+'%">'+mins2(m)+'</span>').join('')+'</div>';
+ const gl=glTicks.map(m=>'<i class="gl" style="left:'+tickPos(m)+'%"></i>').join('');
+ const zones='<i class="zone m" style="left:'+tickPos(hrs.from)+'%;width:'+(((hrs.to-hrs.from)*60)/span*100)+'%"></i>'+(hrs.lunch_from!=null?'<i class="zone l" style="left:'+tickPos(hrs.lunch_from)+'%;width:'+(((hrs.lunch_to-hrs.lunch_from)*60)/span*100)+'%"></i>':'');
+ let h='<div class="r h"><span>Person</span>'+axis+COLS.map(c=>'<span class="num">'+C[c][0].replace(' yet','').replace('Idle or locked','Idle')+'</span>').join('')+'<span></span></div>';
  const pcs=d.pcs;
  if(!pcs.length){h+='<div class="empty">'+(ADMIN?'No PC added yet. Press <b>+ Add PC</b> to start.':'Nothing recorded for you yet.')+'</div>'}
  pcs.forEach((pc,n)=>{
   const segs=(byDev[pc.id]||[]).slice().sort((a,b)=>a.s-b.s);
-  const joined=pc.joined, s=totals(segs,d.groups);
+  const joined=pc.joined, s=totals(segs,d.groups,d0,hrs);
   const quiet=joined&&pc.active&&pc.last_seen&&day===todayStr()&&pc.last_seen>=d.d0+d.hours.from*60&&(d.now-pc.last_seen>1800);
   const first=segs.length?ck(segs[0].s):'', last=segs.length?ck(segs[segs.length-1].e):'';
-  h+='<button class="r '+(open===n?'open':'')+(joined?'':' nojoin')+'" data-n="'+n+'" aria-expanded="'+(open===n)+'">'+
+  h+='<button class="r'+(joined?'':' nojoin')+'" data-n="'+n+'">'+
     '<span class="n"><b>'+esc(pc.name)+'</b><small>'+esc(pc.pc)+(segs.length?'<br>'+first+' to '+last:'')+(quiet?'<br><span class="warn">\u26A0 Not reporting since '+ck(pc.last_seen)+' \u2014 may need a fix</span>':'')+'</small></span>';
   if(!joined){h+='<span class="join">'+(ADMIN?'Waiting for this PC to connect. Open it on that PC with the code.':'Not connected yet.')+'</span><span class="ch">&rsaquo;</span></button>';}
-  else{h+='<span class="bar">'+segs.map(o=>{const g=appGroup(o.a,o.k,d.groups),lab=o.k==='l'?'PC locked':o.k==='i'?'Idle':o.k==='w'?'Waiting for '+o.a:o.a;
-     return '<span data-t="'+esc(lab+', '+ck(o.s)+' to '+ck(o.e)+', '+hm(o.e-o.s))+'" style="left:'+((Math.max(o.s,d0+A)-d0-A)/span*100)+'%;width:'+(Math.max(0,(Math.min(o.e,d0+B)-Math.max(o.s,d0+A)))/span*100)+'%;background:var('+C[g][1]+')"></span>'}).join('')+gl+'</span>'+
-    Object.keys(C).map(c=>'<span class="num"><em>'+C[c][0].replace(' yet','').replace('Idle or locked','Idle')+'</em>'+(s[c]?hm(s[c]):'0m')+'</span>').join('')+'<span class="ch">&rsaquo;</span></button>';
+  else{h+='<span class="bar">'+zones+segs.map(o=>{const reg=regionOf((o.s-d0)/60,hrs),b=bucketOf(o,d.groups,reg),cc=b||'idle';
+     const base=o.k==='l'?'PC locked':o.k==='i'?'Idle':o.k==='w'?'Waiting for '+o.a:o.a,lab=b==='extra'?'Extra \u00B7 '+base:b==='lunch'?'Lunch':base;
+     return '<span data-t="'+esc(lab+', '+ck(o.s)+' to '+ck(o.e)+', '+hm(o.e-o.s))+'" style="left:'+((Math.max(o.s,d0+A)-d0-A)/span*100)+'%;width:'+(Math.max(0,(Math.min(o.e,d0+B)-Math.max(o.s,d0+A)))/span*100)+'%;background:var('+C[cc][1]+')"></span>'}).join('')+gl+'</span>'+
+    COLS.map(c=>'<span class="num"><em>'+C[c][0].replace(' yet','').replace('Idle or locked','Idle')+'</em>'+(s[c]?hm(s[c]):'0m')+'</span>').join('')+'<span class="ch">&rsaquo;</span></button>';
    }
-   if(open===n){if(joined)h+=detail(segs,d.groups);if(ADMIN)h+='<div class="rm"><button class="btn sm red" data-rm="'+pc.id+'" type="button">Remove this PC</button></div>'}
  });
  $('list').innerHTML=h;
  $('foot').innerHTML=(ADMIN?'Kept for '+d.keep_days+' days, then removed. ':'')+'Times are India time. Hours: '+ck(d0+A)+' to '+ck(d0+B)+'. "Waiting for Claude" or the portal counts as work.';
 }
-function detail(segs,groups){
- const by={};segs.forEach(o=>{const g=appGroup(o.a,o.k,groups);let key,lab,sortable=true;
-  if(o.k==='w'){key='wait:'+o.a;lab='Waiting for '+o.a;sortable=false}else if(o.k==='i'){key='_idle';lab='Idle (no mouse or keyboard)';sortable=false}
-  else if(o.k==='l'){key='_lock';lab='PC locked';sortable=false}else{key=o.a;lab=o.a}
-  const b=by[key]||(by[key]={m:0,lab,g,app:o.a,fixed:!sortable,det:o.t||''});b.m+=Math.max(0,o.e-o.s);if(o.t&&!b.det)b.det=o.t});
- const rank={work:0,ask:1,not:2,idle:3};
+function detail(segs,groups,d0,hrs){
+ const by={};segs.forEach(o=>{const reg=regionOf((o.s-d0)/60,hrs),b=bucketOf(o,groups,reg);if(b==null)return;
+  let key,lab,sortable=true,g=b;
+  if(b==='extra'){key='_extra';lab='Extra time (before '+mins2(hrs.from)+' / after '+mins2(hrs.to)+')';sortable=false}
+  else if(b==='lunch'){key='_lunch';lab='Lunch break';sortable=false}
+  else if(o.k==='w'){key='wait:'+o.a;lab='Waiting for '+o.a;sortable=false;g='work'}
+  else if(o.k==='i'){key='_idle';lab='Idle (no mouse or keyboard)';sortable=false;g='idle'}
+  else if(o.k==='l'){key='_lock';lab='PC locked';sortable=false;g='idle'}
+  else{key=o.a;lab=o.a;g=appGroup(o.a,o.k,groups)}
+  const bb=by[key]||(by[key]={m:0,lab,g,app:o.a,fixed:!sortable,det:o.t||''});bb.m+=Math.max(0,o.e-o.s);if(o.t&&!bb.det)bb.det=o.t});
+ const rank={work:0,extra:1,ask:2,not:3,lunch:4,idle:5};
  const list=Object.values(by).sort((a,b)=>((rank[a.g]==null?9:rank[a.g])-(rank[b.g]==null?9:rank[b.g]))||(b.m-a.m));
- let h='<div class="d"><section><h2>Where the time went</h2><p class="ssub">'+(ADMIN?'Mark a program once; it counts that way for everyone.':'Grouped by program and website.')+'</p>';
+ const cat={};list.forEach(b=>{cat[b.g]=(cat[b.g]||0)+b.m});
+ let h='<div class="d"><section><h2>Where the time went</h2><p class="ssub">'+(ADMIN?'Mark a program once; it counts that way for everyone.':'Grouped by program and website.')+'</p>'+pie(cat);
  h+=list.map(b=>{const sel=ADMIN&&!b.fixed?'<select data-app="'+esc(b.app)+'">'+['work','ask','not'].map(c=>'<option value="'+c+'"'+(b.g===c?' selected':'')+'>'+C[c][0].replace(' yet','')+'</option>').join('')+'</select>':
     '<span class="ro">'+(b.g==='work'?'Work (auto)':b.g==='idle'?'':C[b.g][0].replace(' yet',''))+'</span>';
   return '<div class="p"><span><b><i class="k" style="background:var('+C[b.g][1]+')"></i>'+esc(b.lab)+'</b>'+(b.det?'<small>'+esc(b.det)+'</small>':'')+'</span><span class="num">'+hm(b.m)+'</span>'+sel+'</div>'}).join('')||'<p class="ssub">No programs recorded.</p>';
  h+='</section><section><h2>The full day</h2><p class="ssub">In order, first to last.</p>'+
-  segs.map(o=>{const g=appGroup(o.a,o.k,groups),lab=o.k==='l'?'PC locked':o.k==='i'?'Idle':o.k==='w'?'Waiting for '+o.a:o.a;
-   return '<div class="t"><span>'+ck(o.s)+' to '+ck(o.e)+'</span><span><b><i class="k" style="background:var('+C[g][1]+')"></i>'+esc(lab)+'</b>'+(o.t?'<small>'+esc(o.t)+'</small>':'')+'</span><span class="num">'+hm(o.e-o.s)+'</span></div>'}).join('')+'</section></div>';
+  segs.map(o=>{const reg=regionOf((o.s-d0)/60,hrs),b=bucketOf(o,groups,reg),cc=b||'idle';
+   const base=o.k==='l'?'PC locked':o.k==='i'?'Idle':o.k==='w'?'Waiting for '+o.a:o.a,lab=b==='extra'?'Extra \u00B7 '+base:b==='lunch'?'Lunch':base;
+   return '<div class="t"><span>'+ck(o.s)+' to '+ck(o.e)+'</span><span><b><i class="k" style="background:var('+C[cc][1]+')"></i>'+esc(lab)+'</b>'+(o.t?'<small>'+esc(o.t)+'</small>':'')+'</span><span class="num">'+hm(o.e-o.s)+'</span></div>'}).join('')+'</section></div>';
  return h;
+}
+function openPerson(n){
+ const d=DATA,hrs=d.hours,d0=d.d0,pc=d.pcs[n];if(!pc)return;
+ const byDev={};d.rows.forEach(x=>{(byDev[x.d]=byDev[x.d]||[]).push(x)});
+ const segs=(byDev[pc.id]||[]).slice().sort((a,b)=>a.s-b.s);
+ const rm=ADMIN?'<div class="rm"><button class="btn sm red" data-rm="'+pc.id+'" type="button">Remove this PC</button></div>':'';
+ const close='<button class="pmx" data-close aria-label="Close">&times;</button>';
+ if(!pc.joined){modal('<div class="pmtop"><div><h2>'+esc(pc.name)+'</h2><p class="ssub">'+esc(pc.pc)+'</p></div>'+close+'</div><p class="ssub">This PC has not connected yet. Open the tracker on it with the code.</p>'+rm,true);$('modal').dataset.n=n;return}
+ const s=totals(segs,d.groups,d0,hrs);
+ const head='<div class="pmtop"><div><h2>'+esc(pc.name)+'</h2><p class="ssub">'+esc(pc.pc)+' \u00B7 '+fmtDay(day)+'</p></div>'+close+'</div>'+
+   '<div class="pmtot">'+COLS.map(c=>'<span><em>'+C[c][0].replace(' yet','').replace('Idle or locked','Idle')+'</em>'+(s[c]?hm(s[c]):'0m')+'</span>').join('')+'</div>';
+ const body=segs.length?detail(segs,d.groups,d0,hrs):'<p class="ssub">Nothing recorded for this day yet.</p>';
+ modal(head+body+rm,true);$('modal').dataset.n=n;
 }
 
 // — events —
-$('list').addEventListener('click',async e=>{
- const rm=e.target.closest('[data-rm]');
- if(rm){e.stopPropagation();if(!confirm('Remove this PC from Team Day?\n\nIts past times stay in the records. If the tracker is still running on it, it will stop and remove itself within a few minutes.'))return;rm.disabled=true;const res=await api('pcOff',{method:'POST',body:{id:+rm.dataset.rm}});if(res.ok){toast('PC removed');open=null;load()}else{rm.disabled=false;toast(res.error||'Could not remove')}return}
- const r=e.target.closest('.r[data-n]');if(r&&!e.target.closest('select')){open=open===+r.dataset.n?null:+r.dataset.n;draw()}});
-$('list').addEventListener('change',async e=>{const sel=e.target.closest('select[data-app]');if(!sel)return;
- const res=await api('pcRule',{method:'POST',body:{app:sel.dataset.app,grp:sel.value}});if(res.ok){DATA.groups[sel.dataset.app.toLowerCase()]=sel.value;toast('Saved');draw()}else toast(res.error||'Could not save')});
+$('list').addEventListener('click',e=>{const r=e.target.closest('.r[data-n]');if(r)openPerson(+r.dataset.n)});
+$('ov').addEventListener('click',async e=>{const rm=e.target.closest('[data-rm]');if(!rm)return;
+ if(!confirm('Remove this PC from Team Day?\n\nIts past times stay in the records. If the tracker is still running on it, it will stop and remove itself within a few minutes.'))return;
+ rm.disabled=true;const res=await api('pcOff',{method:'POST',body:{id:+rm.dataset.rm}});if(res.ok){toast('PC removed');closeModal();load()}else{rm.disabled=false;toast(res.error||'Could not remove')}});
+$('ov').addEventListener('change',async e=>{const sel=e.target.closest('select[data-app]');if(!sel)return;
+ const res=await api('pcRule',{method:'POST',body:{app:sel.dataset.app,grp:sel.value}});if(res.ok){DATA.groups[sel.dataset.app.toLowerCase()]=sel.value;toast('Saved');const n=+($('modal').dataset.n);draw();if(!isNaN(n))openPerson(n)}else toast(res.error||'Could not save')});
 $('list').addEventListener('mousemove',e=>{const t=e.target.dataset.t,tip=$('tip');if(!t){tip.style.display='none';return}tip.style.display='block';tip.textContent=t;tip.style.left=Math.min(e.clientX+12,innerWidth-270)+'px';tip.style.top=(e.clientY+16)+'px'});
 $('list').addEventListener('mouseleave',()=>$('tip').style.display='none');
-$('prev').onclick=()=>{day=shift(day,-1);open=null;load()};
-$('next').onclick=()=>{if(day<todayStr()){day=shift(day,1);open=null;load()}};
-$('today').onclick=()=>{day=todayStr();open=null;load()};
+$('prev').onclick=()=>{day=shift(day,-1);closeModal();load()};
+$('next').onclick=()=>{if(day<todayStr()){day=shift(day,1);closeModal();load()}};
+$('today').onclick=()=>{day=todayStr();closeModal();load()};
 $('theme').onclick=()=>{const dk=document.documentElement.getAttribute('data-theme')==='dark';document.documentElement.setAttribute('data-theme',dk?'light':'dark');localStorage.setItem(TK,dk?'light':'dark')};
 $('logout').onclick=async()=>{try{await api('logout',{method:'POST'})}catch(e){}localStorage.removeItem(SK);location.href='../index.html'};
 
 // — admin modals —
-function modal(html){$('modal').innerHTML=html;$('ov').hidden=false}
-function closeModal(){$('ov').hidden=true}
+function modal(html,wide){const m=$('modal');m.className='modal'+(wide?' wide':'');m.innerHTML=html;$('ov').hidden=false}
+function closeModal(){$('ov').hidden=true;$('modal').removeAttribute('data-n')}
 $('ov').addEventListener('click',e=>{if(e.target===$('ov')||e.target.closest('[data-close]'))closeModal()});
 
 $('addpc').onclick=()=>{
