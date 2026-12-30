@@ -1438,7 +1438,7 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
       ccClaimVerify: 'Verifying the request…', ccPaymentCreate: 'Creating the payment link…', ccPaymentVoid: 'Cancelling the payment link…',
       ccPaymentFinal: 'Creating the final invoice…', ccPaymentSkipRepair: 'Skipping the repair payment…',
       delhiveryRepairDone: 'Updating repair status…', ucsku: 'Looking up the product…', delhiveryAmzProductInfo: 'Looking up the product…',
-      ccOrderLookup: 'Looking up the order…', ccInvoiceRequest: 'Fetching the invoice…', ccMediaRequest: 'Sending the upload link…', ccCloseRequest: 'Closing the request…', ccCallTry: 'Saving the call…', refundGetBank: 'Loading bank details…',
+      ccOrderLookup: 'Looking up the order…', ccInvoiceRequest: 'Fetching the invoice…', ccMediaRequest: 'Sending the upload link…', ccAddressRequest: 'Sending the address form…', ccCloseRequest: 'Closing the request…', ccCallTry: 'Saving the call…', refundGetBank: 'Loading bank details…',
       refundCreateLink: 'Creating the refund link…', delhiveryStartRefund: 'Starting the refund…', delhiveryApproveRefund: 'Approving the refund…',
       delhiveryMarkRefunded: 'Marking refunded…'
     };
@@ -4179,6 +4179,18 @@ window.TMSku = (function () {
   }
   // Re-book (27-Dec-2026): call the customer, then "same address or different?" before the booking form opens.
   function askAddress(r, btn, mode, old) {
+    var na = newAddr(r);
+    if (na && !btn.dataset.other) {
+      var pn = document.getElementById('cm-confirm'); if (!pn) return;
+      pn.innerHTML = '<div class="cm-sec-title" style="margin-bottom:8px">Re-book pickup \u00b7 new address from the customer</div>' +
+        '<div class="ad-was" style="border-color:var(--green)"><div class="cm-k">Filled in by the customer ' + esc(fmtWhen(na.at)) + '</div><b>' + esc(na.name) + '</b> \u00b7 ' + esc(na.phone) + '<br>' + esc([na.address, na.city, na.state, na.pincode].filter(Boolean).join(', ')) + '</div>' +
+        '<div class="cm-acts" style="border-top:none;padding-top:0;margin-top:12px"><button class="case-act primary" id="na-go">Book from this address</button><button class="case-act" id="na-other">Use another address</button><button class="case-act" id="na-x">Cancel</button></div>';
+      pn.hidden = false;
+      document.getElementById('na-go').addEventListener('click', function () { this.disabled = true; startPickup(r, btn, mode, r.case_id, { name: na.name, phone: na.phone, add: na.address, pin: String(na.pincode), city: na.city || '', state: na.state || '' }); });
+      document.getElementById('na-other').addEventListener('click', function () { btn.dataset.other = '1'; askAddress(r, btn, mode, old); delete btn.dataset.other; });
+      document.getElementById('na-x').addEventListener('click', function () { pn.hidden = true; pn.innerHTML = ''; });
+      return;
+    }
     var sh = old ? ship(old) : {}, p = pickupOrder(r, mode), panel = document.getElementById('cm-confirm'); if (!panel) return;
     var was = { name: sh.name || p.name, phone: String(sh.phone || p.phone).replace(/\D/g, '').slice(-10), add: sh.add || p.add, pin: String(sh.pin || p.pin), city: sh.city || p.city, state: sh.state || p.state };
     var fld = function (id, k, v, x) { return '<div' + (x || '') + '><div class="cm-k">' + k + '</div><input class="sb-input" id="' + id + '" autocomplete="off" value="' + esc(v) + '"' + (id === 'ad-pin' ? ' inputmode="numeric" maxlength="6"' : id === 'ad-phone' ? ' inputmode="numeric" maxlength="10"' : '') + '></div>'; };
@@ -4201,6 +4213,33 @@ window.TMSku = (function () {
       var bad = !a.name ? ['ad-name', 'Enter the name.'] : !/^[6-9]\d{9}$/.test(a.phone) ? ['ad-phone', 'Enter a valid 10-digit mobile.'] : !/^\d{6}$/.test(a.pin) ? ['ad-pin', 'Enter a valid 6-digit PIN.'] : a.add.length < 10 ? ['ad-add', 'Enter the full address.'] : null;
       if (bad) { alert(bad[1]); q(bad[0]).focus(); return; }
       this.disabled = true; startPickup(r, btn, mode, r.case_id, a);
+    });
+  }
+  // Get new address (30-Dec-2026): the customer fills in a short form, the address comes back on the request.
+  function newAddr(r) { try { return JSON.parse((r && r.adr_new) || 'null'); } catch (e) { return null; } }
+  function addrAsked(r) { return ((r && r.events) || []).some(function (e) { return e.kind === 'address_request'; }); }
+  function askNewAddress(r) {
+    var panel = document.getElementById('cm-confirm'); if (!panel) return;
+    var phone = String(r.phone || '').replace(/\D/g, '').slice(-10), q = function (id) { return document.getElementById(id); };
+    var shut = function () { panel.hidden = true; panel.innerHTML = ''; };
+    panel.innerHTML = '<div class="cm-sec-title" style="margin-bottom:8px">Get new address</div>' +
+      '<div class="ad-was">A short address form goes to <b>' + esc(r.name) + '</b> on WhatsApp <b>' + esc(phone) + '</b>.<br>The request waits in "Waiting for customer". When the customer fills it in, it comes back to "Pickup cancelled" with the new address.</div>' +
+      '<div class="cm-acts" style="border-top:none;padding-top:0;margin-top:12px"><button class="case-act primary" id="na-send">Send form</button><button class="case-act" id="na-no">Cancel</button></div>';
+    panel.hidden = false; document.getElementById('case-body-modal').scrollTop = 0;
+    q('na-no').addEventListener('click', shut);
+    q('na-send').addEventListener('click', async function () {
+      var b = this; b.disabled = true; b.textContent = 'Sending\u2026';
+      var x = await post('ccAddressRequest', { claim_id: r.claim_id }).catch(function (e) { return { error: e.message }; });
+      if (!x || !x.ok) { alert('Not sent: ' + ((x && x.error) || 'error')); b.disabled = false; b.textContent = 'Send form'; return; }
+      var first = String(r.name || '').trim().split(/\s+/)[0] || 'there';
+      var msg = 'Hello ' + first + ', this is TOMAHAWK Tools customer care.\n\nThe courier could not collect your product (request ' + r.claim_id + '). Please fill in your pickup address here, it takes one minute:\n' + x.link + '\n\nWe will book the pickup again after that.';
+      panel.innerHTML = '<div class="cm-sec-title" style="margin-bottom:8px">Get new address</div>' +
+        '<div class="ad-was">' + (x.whatsapp ? '<b style="color:var(--green)">&#10003; Form sent on WhatsApp to ' + esc(phone) + '</b>' : '<b>The link is ready.</b> Press "Open in WhatsApp" and send it to ' + esc(phone) + '.') + '<br>The link works for 7 days, one time.</div>' +
+        '<div class="cm-acts" style="border-top:none;padding-top:0;margin-top:12px">' + (x.whatsapp ? '' : '<a class="case-act primary" target="_blank" rel="noopener" href="' + esc('https://wa.me/91' + phone + '?text=' + encodeURIComponent(msg)) + '">Open in WhatsApp</a>') +
+        '<button class="case-act" id="na-copy">Copy link</button><button class="case-act" id="na-done">Done</button></div>';
+      document.getElementById('case-body-modal').scrollTop = 0;
+      q('na-copy').addEventListener('click', function () { var c = this; navigator.clipboard.writeText(x.link).then(function () { c.textContent = 'Copied \u2713'; }); });
+      q('na-done').addEventListener('click', async function () { this.disabled = true; await load(false); openRequest(r.claim_id); });
     });
   }
   // How many pickups of this request the courier cancelled / lost / returned
@@ -4250,7 +4289,7 @@ window.TMSku = (function () {
       if (alt) { sb.note = o.courier + " can't pick up from " + o.pin + ' — using ' + alt + '.'; o.courier = alt; }
     }
     btn.style.display = 'none';
-    ['req-foc', 'req-drn-refund', 'req-drn-replace', 'req-rebook', 'req-askself', 'req-self'].forEach(function (id) { var x = document.getElementById(id); if (x) x.style.display = 'none'; });
+    ['req-foc', 'req-drn-refund', 'req-drn-replace', 'req-rebook', 'req-newaddr', 'req-askself', 'req-self'].forEach(function (id) { var x = document.getElementById(id); if (x) x.style.display = 'none'; });
     if (isDRN(r)) sb.note = (mode === 'refund' ? 'Return & Refund' : 'Replace & send back') + ' — pickup from the customer.' + (sb.note ? ' ' + sb.note : '');
     if (rebookOf) {
       var old = reqPickupLeg(r);
@@ -4499,7 +4538,7 @@ window.TMSku = (function () {
       var alt = COURIERS.filter(function (x) { return x !== o.courier && sb.sv[x] && sb.sv[x].ok; })[0];
       if (alt) { sb.note = o.courier + " can't deliver to " + o.pin + ' — using ' + alt + '.'; o.courier = alt; }
     }
-    document.querySelectorAll('#req-acts .case-act').forEach(function (b) { if (['req-approve', 'req-foc', 'req-spare', 'req-rebook', 'req-drn-replace', 'req-drn-refund'].indexOf(b.id) !== -1) b.style.display = 'none'; });
+    document.querySelectorAll('#req-acts .case-act').forEach(function (b) { if (['req-approve', 'req-foc', 'req-spare', 'req-rebook', 'req-newaddr', 'req-drn-replace', 'req-drn-refund'].indexOf(b.id) !== -1) b.style.display = 'none'; });
     renderSendBack();
     var panel = document.getElementById('cm-confirm'); if (panel) panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
@@ -4813,7 +4852,7 @@ window.TMSku = (function () {
     });
     document.getElementById('sb-no').addEventListener('click', function () {
       panel.hidden = true; panel.innerHTML = '';
-      if (sb.mode === 'foc' || sb.mode === 'pickup') document.querySelectorAll('#req-approve, #req-foc, #req-rebook, #req-askself, #req-self').forEach(function (b) { b.style.display = ''; });
+      if (sb.mode === 'foc' || sb.mode === 'pickup') document.querySelectorAll('#req-approve, #req-foc, #req-rebook, #req-newaddr, #req-askself, #req-self').forEach(function (b) { b.style.display = ''; });
       if (sb.mode === 'spare') document.querySelectorAll('#req-spare').forEach(function (b) { b.style.display = ''; });
       sb.btn.style.display = ''; sb.btn.disabled = false; sb.btn.innerHTML = sb.rebook ? 'Re-book pickup' : sb.mode === 'pickup' ? 'Book Pickup' : sb.mode === 'spare' ? 'Dispatch spare part' : sb.mode === 'foc' ? 'Send FOC part' : sb.mode === 'resend' ? 'Send back again &#8594;' : 'Send back &#8594;';
       sb = null;
@@ -6924,7 +6963,8 @@ window.TMSku = (function () {
       var mcfT = mcfEv(r) ? ' title="Already sent by ' + esc(mcfEv(r).how || 'MCF') + ' — use ‘Send another’ only if Shikhar says"' : '';
       if (!drn && open && !nv && !r.spare_only) q += '<button type="button" class="case-act' + (mcfT ? ' soft-lock' : ' primary') + (oow ? ' locked' : '') + '" id="req-approve"' + mcfT + '>' + (oow ? '&#128274; Book pickup after payment' : 'Book Pickup') + '</button>';
       // The courier cancelled / lost / returned the pickup before it reached us
-      if (dead && !fin) q += '<button type="button" class="case-act primary" id="req-rebook" title="' + esc('Last pickup ' + r.case_id + ' was ' + pickupDeadReason(reqPickupLeg(r))) + '">Re-book pickup</button>';
+      if (dead && !fin) q += '<button type="button" class="case-act primary" id="req-rebook" title="' + esc('Last pickup ' + r.case_id + ' was ' + pickupDeadReason(reqPickupLeg(r))) + '">Re-book pickup</button>' +
+        '<button type="button" class="case-act" id="req-newaddr" title="The customer fills in a short address form">' + (addrAsked(r) ? 'Ask for the address again' : 'Get new address') + '</button>';
       // 2nd pickup cancelled too → ask the customer to send it by their own courier (27-Dec-2026)
       if (dead && !fin && pickupFails(r) >= 2) q = q.replace('case-act primary" id="req-rebook"', 'case-act" id="req-rebook"')
         .replace(/^/, '<button type="button" class="case-act primary" id="req-askself">' + (selfAsked(r) ? 'Ask for self ship again' : 'Ask for self ship') + '</button>') +
@@ -6975,6 +7015,7 @@ window.TMSku = (function () {
       askAddress(r, b, job === 'Refund' ? 'refund' : job === 'Replacement' ? 'replace' : undefined, old);
     });
     on('req-askself', function () { askSelfShip(r); });
+    on('req-newaddr', function () { askNewAddress(r); });
     if (isNV(r)) { if (document.getElementById('vf-box')) { wireVerify(r); invPrefill(r); } return; }
     // Delivered date (website orders): fetched once, then saved on the request
     if (!isDRN(r) && !r.delivered_at && !delHtml[r.claim_id]) {
@@ -7362,14 +7403,15 @@ window.TMSku = (function () {
     invoice_request: 'Asked for invoice again', invoice_uploaded: 'Customer uploaded invoice',
     media_request: 'Asked for photos / video again', media_uploaded: 'Customer uploaded photos / video', whatsapp: 'WhatsApp', closed: 'Closed', call_try: 'Call not connected', customer_again: 'Customer submitted again', merged: 'Merged from another request', feedback: 'Customer feedback',
     handed_over: 'Customer collected', converted: 'Converted to warranty request',
+    address_request: 'Asked for a new address', address_received: 'Customer sent a new address',
     pickup_cancelled: 'Pickup cancelled by courier', rebooked: 'Pickup re-booked' };
   function canActReq() { return window.TM_ROLE === 'admin' || window.TM_ROLE === 'manager'; }
   function isNV(r) { return /^(TEST-)?NV-/.test(r.claim_id || ''); }
   // Waiting for customer → WHAT we're waiting on (23-Nov-2026): the latest "ask" in the
   // request history decides it. Returns { label, note, at } or null when not waiting.
-  var WAIT_ASKS = { media_request: 'Photos / video', invoice_request: 'Invoice', payment_link: 'Payment',
+  var WAIT_ASKS = { address_request: 'New address', media_request: 'Photos / video', invoice_request: 'Invoice', payment_link: 'Payment',
     tip: 'Tip result', quote: 'Quote OK', ask_info: 'More info' };
-  var WAIT_DONE = { media_request: 'media_uploaded', invoice_request: 'invoice_uploaded', payment_link: 'payment_received', quote: 'consent' };
+  var WAIT_DONE = { address_request: 'address_received', media_request: 'media_uploaded', invoice_request: 'invoice_uploaded', payment_link: 'payment_received', quote: 'consent' };
   function waitingFor(r) {
     if (isAwaitingPay(r)) {
       var pl = (r.events || []).filter(function (e) { return e.kind === 'payment_link'; }).pop() || {};
@@ -7740,7 +7782,7 @@ window.TMSku = (function () {
         '<td class="prod-cell req-prod" title="' + esc(r.confirmed_product || r.product) + '">' + prodCell(r.confirmed_product || r.product, r.confirmed_sku || (r.confirmed_product ? '' : r.order_skus)) + '</td>' +
         '<td class="ref-cell" title="' + esc((r.platform || '\u2014') + ' · ' + (r.order_id || '\u2014')) + '">' + esc(r.platform || '\u2014') + '<div class="sub mono">' + esc(r.order_id || '\u2014') + '</div></td>' +
         '<td>' + (wf ? '<span class="badge ' + st[1] + '" title="' + esc(wf.note) + '">Waiting: ' + esc(wf.label) + '</span>' + (daysAgo(wf.at) !== null ? '<div class="sub">asked ' + (daysAgo(wf.at) ? daysAgo(wf.at) + 'd ago' : 'today') + '</div>' : '')
-          : '<span class="badge ' + st[1] + '">' + esc(st[0]) + '</span>') + (wf && wf.label === 'Payment' ? facChip(r) : payChip(r)) + (st[0] === 'Pickup cancelled' ? '<div class="sub req-why" title="' + esc(pickupWhy(reqPickupLeg(r))) + '">' + esc(pickupWhy(reqPickupLeg(r))) + (selfAsked(r) ? ' \u00b7 self ship asked ' + esc(shortWhen(selfAsked(r).at)) : pickupFails(r) >= 2 ? ' \u00b7 2nd time' : '') + '</div>' : '') + (cs ? '<div class="sub">' + esc(r.case_id + ' · ' + cs) + '</div>' : '') + '</td>' +
+          : '<span class="badge ' + st[1] + '">' + esc(st[0]) + '</span>') + (wf && wf.label === 'Payment' ? facChip(r) : payChip(r)) + (st[0] === 'Pickup cancelled' ? '<div class="sub req-why" title="' + esc(pickupWhy(reqPickupLeg(r))) + '">' + esc(pickupWhy(reqPickupLeg(r))) + (selfAsked(r) ? ' \u00b7 self ship asked ' + esc(shortWhen(selfAsked(r).at)) : pickupFails(r) >= 2 ? ' \u00b7 2nd time' : '') + '</div>' + (newAddr(r) ? '<span class="badge b-green">New address received</span>' : '') : '') + (cs ? '<div class="sub">' + esc(r.case_id + ' · ' + cs) + '</div>' : '') + '</td>' +
         '<td class="need-cell" title="' + esc(r.issue_type + (r.issue_detail ? ' — ' + r.issue_detail : '')) + '">' + noteLineHtml(latestNote(r)) + esc(r.issue_type) + (wf && wf.note ? '<div class="sub" title="' + esc(wf.note) + '">Asked: ' + esc(wf.note) + '</div>' : (isDRN(r) && r.issue_detail ? '<div class="sub">' + esc(r.issue_detail) + '</div>' : '')) + '</td>' +
         '<td>' + reqAgeHtml(r) + '</td>' +
         '<td class="act-cell muted">' + (r.file_count || 0) + ' file(s)</td></tr>' + sub;
