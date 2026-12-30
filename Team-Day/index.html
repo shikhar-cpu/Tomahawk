@@ -54,17 +54,24 @@ h1{font-size:26px;font-weight:800;display:flex;align-items:center}h1:before{cont
 .bar span{position:absolute;top:0;bottom:0;border-right:2px solid var(--card)}
 .bar i.gl{position:absolute;top:0;bottom:0;width:0;border-left:1px solid var(--quiet);pointer-events:none}
 .bar i.zone{position:absolute;top:0;bottom:0;pointer-events:none}.bar i.zone.m{background:var(--box)}.bar i.zone.l{background:var(--lunchz)}
-.pies{display:flex;flex-wrap:nowrap;gap:20px;margin:14px 0 4px}
-.pie{flex:1 1 0;min-width:0;background:var(--box);border-radius:12px;padding:14px 16px;display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px}
+.pies{display:flex;flex-wrap:wrap;gap:20px;margin:14px 0 4px}
+.pie{flex:1 1 320px;min-width:260px;background:var(--box);border-radius:12px;padding:14px 16px;display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px}
 .pie svg{flex:none;width:210px;height:210px}.pie .pt{font-size:16px;font-weight:800;fill:var(--ink)}.pie .ptl{font-size:9px;fill:var(--quiet);text-transform:uppercase;letter-spacing:.05em}
 .pcap{width:100%;font-size:11px;font-weight:700;color:var(--quiet);text-transform:uppercase;letter-spacing:.05em;margin-bottom:2px}
 .pleg{display:flex;flex-direction:column;gap:8px;font-size:12.5px;color:var(--ink);flex:1 1 150px;min-width:0}
 .pleg span{display:flex;align-items:center}.pleg i.mk{width:11px;height:11px;border-radius:3px;flex:none;margin-right:8px}.pleg .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pleg .amt{margin-left:auto;color:var(--quiet);font-variant-numeric:tabular-nums;padding-left:10px;white-space:nowrap}
 .ic{position:relative;width:20px;height:20px;flex:none;display:inline-flex;align-items:center;justify-content:center;margin-right:9px;border-radius:5px;background:var(--box)}
 .ic em{font-style:normal;font-size:13px;line-height:1}.ic.svg{background:#fff}.ic.svg svg{width:13px;height:13px}.ic.badge{font-size:11px;font-weight:800;line-height:1}
-.modal.wide{max-width:min(1320px,95vw)}
+.modal.wide{max-width:min(1480px,96vw)}
 .pmtop{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
 .pmtop h2{font-size:21px;font-weight:800;margin:0}.pmtop .ssub{margin:3px 0 0}
+.loginbar{display:flex;align-items:center;gap:16px;flex-wrap:wrap;background:var(--box);border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin:12px 0 4px}
+.loginbar .lg,.loginbar .lgtot{display:flex;flex-direction:column;gap:2px;line-height:1.15}
+.loginbar small{color:var(--quiet);font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.03em}
+.loginbar b{font-size:18px;font-weight:800}
+.loginbar .arr{color:var(--quiet);font-size:20px;font-weight:700;align-self:flex-end;padding-bottom:1px}
+.loginbar .lgtot{margin-left:auto;text-align:right;padding-left:16px;border-left:1px solid var(--line)}
+.loginbar .lgtot b{color:var(--work)}
 .pmx{border:0;background:var(--box);color:var(--quiet);width:34px;height:34px;border-radius:9px;font-size:20px;line-height:1;cursor:pointer;flex:none}
 .chips{display:flex;flex-wrap:wrap;gap:9px;margin:14px 0 2px}
 .chip{display:flex;flex-direction:column;gap:2px;background:var(--box);border-radius:12px;padding:9px 13px;min-width:88px;flex:1 1 88px}
@@ -208,6 +215,13 @@ function appPie(segs){const by={};segs.forEach(o=>{if(o.k==='i'||o.k==='l')retur
  const top=arr.slice(0,8).map((x,i)=>({label:x.a,m:x.m,color:APP_COLORS[i]}));const other=arr.slice(8).reduce((s,x)=>s+x.m,0);
  if(other>0)top.push({label:'Other apps',m:other,color:APP_COLORS[8]});
  return donut(top,'apps','By app',true)}
+// customer-care donut: time spent in the customer-care tools (shown for CC staff only)
+const CC_TOOLS={'tomahawk portal':['Tomahawk portal','#F7A600'],'zoho':['Zoho','#6C5CE7'],'gmail':['Gmail','#EA4335'],'outlook':['Gmail','#EA4335'],'whatsapp':['WhatsApp','#16A34A'],'delhivery':['Delhivery','#0E9AA7'],'ekart':['Delhivery','#0E9AA7'],'claude':['Claude','#D97757']};
+function ccPie(segs){const by={};segs.forEach(o=>{if(o.k==='i'||o.k==='l'||o.k==='w')return;const t=CC_TOOLS[String(o.a||'').toLowerCase()];if(!t)return;
+  (by[t[0]]=by[t[0]]||{label:t[0],m:0,color:t[1]}).m+=Math.max(0,o.e-o.s)});
+ const arr=Object.values(by).sort((a,b)=>b.m-a.m);
+ if(!arr.length)return '<div class="pie"><div class="pcap">Customer care</div><p class="ssub" style="flex:1 1 100%;margin:0;padding:6px 2px">No customer-care tools used in this window.</p></div>';
+ return donut(arr,'care','Customer care',true)}
 let DATA=null, day=null, open=null, ADMIN=false, popExp={apps:false,logs:false};
 
 function fmtDay(d){const [y,m,dd]=d.split('-').map(Number),dt=new Date(Date.UTC(y,m-1,dd));
@@ -272,7 +286,7 @@ function draw(){
  $('list').innerHTML=h;
  $('foot').innerHTML=(ADMIN?'Kept for '+d.keep_days+' days, then removed. ':'')+'Times are India time. Hours: '+ck(d0+A)+' to '+ck(d0+B)+'. "Waiting for Claude" or the portal counts as work.';
 }
-function detail(segs,groups,d0,hrs){
+function detail(segs,groups,d0,hrs,showCC){
  const by={};segs.forEach(o=>{const reg=regionOf((o.s-d0)/60,hrs),b=bucketOf(o,groups,reg);if(b==null)return;
   let key,lab,sortable=true,g=b;
   if(b==='extra'){key='_extra';lab='Extra time (before '+mins2(hrs.from)+' / after '+mins2(hrs.to)+')';sortable=false}
@@ -285,7 +299,7 @@ function detail(segs,groups,d0,hrs){
  const rank={work:0,extra:1,ask:2,not:3,lunch:4,idle:5};
  const list=Object.values(by).sort((a,b)=>((rank[a.g]==null?9:rank[a.g])-(rank[b.g]==null?9:rank[b.g]))||(b.m-a.m));
  const cat={};list.forEach(b=>{cat[b.g]=(cat[b.g]||0)+b.m});
- let h='<div class="d"><section><h2>Where the time went</h2><p class="ssub">'+(ADMIN?'Mark a program once; it counts that way for everyone.':'Grouped by program and website.')+'</p><div class="pies">'+pie(cat)+appPie(segs)+'</div>';
+ let h='<div class="d"><section><h2>Where the time went</h2><p class="ssub">'+(ADMIN?'Mark a program once; it counts that way for everyone.':'Grouped by program and website.')+'</p><div class="pies">'+pie(cat)+appPie(segs)+(showCC?ccPie(segs):'')+'</div>';
  const progHtml=list.map(b=>{const sel=ADMIN&&!b.fixed?'<select data-app="'+esc(b.app)+'">'+['work','ask','not'].map(c=>'<option value="'+c+'"'+(b.g===c?' selected':'')+'>'+C[c][0].replace(' yet','')+'</option>').join('')+'</select>':
     '<span class="ro">'+(b.g==='work'?'Work (auto)':b.g==='idle'?'':C[b.g][0].replace(' yet',''))+'</span>';
   return '<div class="p"><span class="who">'+appIcon(b.fixed?b.lab:b.app)+'<span class="tx"><b>'+esc(b.lab)+'</b>'+(b.det?'<small>'+esc(b.det)+'</small>':'')+'</span></span><span class="pill">'+hm(b.m)+'</span>'+sel+'</div>'}).join('')||'<p class="ssub">No programs recorded.</p>';
@@ -309,8 +323,15 @@ function openPerson(n){
  const s=totals(segs,d.groups,d0,hrs);
  const head='<div class="pmtop"><div><h2>'+esc(pc.name)+'</h2><p class="ssub">'+esc(pc.pc)+' \u00B7 '+fmtDay(day)+'</p></div>'+close+'</div>'+
    '<div class="chips">'+COLS.map(c=>'<div class="chip"><b>'+(s[c]?hm(s[c]):'0m')+'</b><span><i style="background:var('+C[c][1]+')"></i>'+C[c][0].replace(' yet','').replace('Idle or locked','Idle')+'</span></div>').join('')+'</div>';
- const body=segs.length?detail(segs,d.groups,d0,hrs):'<p class="ssub">Nothing recorded for this day yet.</p>';
- modal(head+body+rm,true);$('modal').dataset.n=n;
+ let loginLine='';
+ if(segs.length){const first=segs[0].s,lastE=segs[segs.length-1].e,
+   live=day===todayStr()&&pc.active&&pc.last_seen&&(d.now-pc.last_seen<=1800);
+  loginLine='<div class="loginbar"><span class="lg"><small>PC on</small><b>'+ck(first)+'</b></span>'+
+   '<span class="arr">\u2192</span><span class="lg"><small>'+(live?'Status':'PC off')+'</small><b>'+(live?'On now':ck(lastE))+'</b></span>'+
+   '<span class="lgtot"><small>Total login time</small><b>'+hm(lastE-first)+'</b></span></div>'}
+ const showCC=/nitesh|faiqu/i.test(pc.name);
+ const body=segs.length?detail(segs,d.groups,d0,hrs,showCC):'<p class="ssub">Nothing recorded for this day yet.</p>';
+ modal(head+loginLine+body+rm,true);$('modal').dataset.n=n;
 }
 
 // — events —
