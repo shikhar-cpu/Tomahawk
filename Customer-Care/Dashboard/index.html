@@ -8494,9 +8494,11 @@ window.TMSku = (function () {
         send.disabled = true; send.textContent = 'Sending…';
         try {
           var x = await post('ccMediaRequest', { claim_id: r.claim_id, message: msg, ask: video ? 'video' : undefined }).catch(function () { return null; });   // empty / broken reply
-          if (!x || !x.ok || !x.link) throw new Error((x && x.error) || 'no proper reply from the server, please try again');
+          if (!x || !x.ok || !x.link) throw new Error((x && x.error) || 'no proper reply from the server. The WhatsApp may have gone: check History before trying again');
           box.innerHTML = '<div class="pay-hint" style="margin-bottom:6px">' +
             (x.whatsapp ? '<div><span style="color:var(--green)">&#10003; WhatsApp sent</span></div>'
+              : /may have gone/i.test(x.whatsapp_note || '')
+              ? '<div><span style="color:var(--accent)">&#9888; WhatsApp may have been sent</span> <span class="muted">— check the chat before sending anything again.</span></div>'
               : '<div><span style="color:var(--accent)">&#9888; WhatsApp not sent</span> <span class="muted">(' + esc(x.whatsapp_note || '') + ')</span> — copy the ' + (video ? 'message' : 'link') + ' below and send it.</div>') +
             '<div style="margin-top:4px">Request is now <b>Waiting for customer</b>; it comes back to review when they upload.</div></div>' +
             '<div class="rm-row"><input class="sb-input" id="rm-link" readonly value="' + esc(x.link) + '" style="flex:1 1 200px;min-width:0">' +
