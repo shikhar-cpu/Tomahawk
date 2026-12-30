@@ -742,6 +742,9 @@ body.cc-fit .case-table.grouped { height: auto; }
 .age-red { color: var(--red); background: color-mix(in srgb, var(--red) 13%, transparent); }
 html:not([data-theme="light"]) .age-amber { color: var(--accent); }
 .nd-plain { color: var(--text2); font-weight: 500; }
+.nd-cp { min-width: 0; line-height: 0; }
+.nd-cp .dsp-tag { margin-top: 2px; padding: 0 7px; font-size: 11px; line-height: 16px; border-radius: 5px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: top; }
+.nd-h .nd-cp .dsp-tag { margin-top: 0; }
 .case-table td.act-cell { white-space: nowrap; text-align: right; }
 /* Fixed columns (23-Nov-2026): same 9 columns + widths on every tab; only the data changes */
 .case-table { table-layout: fixed; min-width: 1100px; }
@@ -1148,7 +1151,7 @@ table, .tile-n, .pay-total, .money { font-variant-numeric: tabular-nums; }
 .sb-diff { background: none; border: 0; padding: 4px 0; margin-left: 8px; font: inherit; color: var(--accent); text-decoration: underline; cursor: pointer; }
 @media (max-width: 640px) { #cm-confirm .cm-summary { grid-template-columns: minmax(0, 1fr); } #cm-confirm .cm-summary > div { grid-column: 1 / -1 !important; min-width: 0; } .sb-diff { display: block; margin-left: 0; } }
 /* ↻2 — send-back re-sent after an RTO (attempt no.) */
-.act-2 { display: flex; flex-direction: column; gap: 5px; align-items: stretch; } .act-2 .row-btn { padding-left: 6px; padding-right: 6px; white-space: normal; line-height: 1.25; } .rb-dis, .case-act.dis { background: #dc2626; border: 1px solid #dc2626; color: #fff; } .rb-dis:hover, .case-act.dis:hover { background: #b91c1c; }
+.act-2 { display: flex; flex-direction: column; gap: 5px; align-items: stretch; } .act-2 .row-btn { padding: 4px 6px; white-space: normal; line-height: 1.25; } .rb-dis, .case-act.dis { background: #dc2626; border: 1px solid #dc2626; color: #fff; } .rb-dis:hover, .case-act.dis:hover { background: #b91c1c; }
 .att-chip { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 999px; font-size: 10px; font-weight: 700; line-height: 16px; vertical-align: 1px; background: color-mix(in srgb, var(--red) 14%, transparent); color: var(--red); }
 .b-green, .badge.created { background: var(--ok-soft); color: var(--green); }
 .b-amber { background: var(--warn-soft); color: var(--warn); }
@@ -3154,7 +3157,7 @@ window.TMSku = (function () {
     if (st.label === 'Arrived') sub = fmtMs(tsMs((scannedIn(c.reverse) ? c.reverse : c.forward).arrived_at));
     // Same badge as before: truck facing left = coming to us, right = going to the customer.
     // Payment chip (SRN cases) from the request behind the case — same as New requests
-    return badgeHtml(st) + payChip(caseRequest(c)) + (sub ? '<div class="sub st-sub">' + esc(sub) + '</div>' : '') + cpTag(c);
+    return badgeHtml(st) + payChip(caseRequest(c)) + (sub ? '<div class="sub st-sub">' + esc(sub) + '</div>' : '');
   }
 
   // What's needed: the one thing to do about this case right now —
@@ -3190,17 +3193,17 @@ window.TMSku = (function () {
     }
     else if (c.st.tone === 'in' && liveLeg(c) && ekartReturnWindow(liveLeg(c), legIssue(liveLeg(c)))) {
       var elig = ekartReturnWindow(liveLeg(c), legIssue(liveLeg(c)));
-      return '<div class="nd-plain" title="Ekart only acts on returns 15 days after pickup">In Ekart\u2019s 15-day window \u00b7 eligible ' + esc(dayLabel(elig)) + '</div>';
+      return '<div class="nd-plain" title="Ekart only acts on returns 15 days after pickup">In Ekart\u2019s 15-day window \u00b7 eligible ' + esc(dayLabel(elig)) + '</div>' + cpTag(c);
     }
     else {
       h = { 'in': 'On the way to us', 'bad-in': 'Pickup problem', house: fwdCancelled(c) ? 'Send again or cancel case' : c.st.label === 'Arrived' ? 'RTO is back — mark Received' : c.st.label === 'Repair Done' ? 'Pending for Send Back' : c.st.label, out: 'On the way to customer', 'bad-out': 'Delivery problem', closed: 'Closed' }[c.st.tone] || '—';
-      return '<div class="nd-plain">' + esc(h) + '</div>';
+      return '<div class="nd-plain">' + esc(h) + '</div>' + cpTag(c);
     }
     // One line only (overview). The second line stays just for ticket state
     // (raised / re-escalate); hub, dates and reasons live in the ticket popup.
     var ticketLine = callLine || (e && (e.raised || e.followup) ? sub : '');
-    return '<div class="nd-wrap">' + ico + '<div class="nd-txt"><div class="nd-h' + (muted ? ' is-muted' : '') + '">' + esc(h) + agePill(age) + '</div>' +
-      (ticketLine ? '<div class="sub">' + esc(ticketLine) + '</div>' : '') + '</div></div>';
+    return '<div class="nd-wrap">' + ico + '<div class="nd-txt"><div class="nd-h' + (muted ? ' is-muted' : '') + '">' + esc(h) + agePill(age) + (ticketLine ? cpTag(c) : '') + '</div>' +
+      (ticketLine ? '<div class="sub">' + esc(ticketLine) + '</div>' : cpTag(c)) + '</div></div>';
   }
 
   // Problem reported on Scan Returns → only the dispute until the courier's answer is in (accepted, rejected or not needed):
@@ -3239,7 +3242,11 @@ window.TMSku = (function () {
     var x = cpOf(c);
     return x ? '<button class="case-act' + (x.status === 'to_file' ? ' dis' : '') + '" data-act="dispute" data-awb="' + esc(x.awb) + '">' + esc(TMDispute.label(x)) + '</button>' : '';
   }
-  function cpTag(c) { var x = cpOf(c); return x ? '<div>' + TMDispute.tag(x) + '</div>' : ''; }
+  // Problem tag = the small second line of What's needed, together with "Raise dispute"; the row keeps its normal height (30-Dec-2026)
+  function cpTag(c) {
+    var x = cpOf(c); if (!x) return '';
+    return '<div class="nd-cp">' + TMDispute.tag(x).replace('title="', 'title="Problem: ' + esc(x.kind) + '. ').replace('>Problem: ', '>') + '</div>';   // short on screen, full on hover
+  }
   function openDispute(awb) {
     var st = function () { return (TMDispute.of([awb]) || {}).status; }, was = st();
     TMDispute.open(awb, function () {
