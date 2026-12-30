@@ -17,7 +17,7 @@ try { if (localStorage.getItem('tm_theme') !== 'dark') document.documentElement.
   Scan Returns: Field Operations scans customer care and Shopify parcels that come back to the warehouse. 28-Dec-2026.
   It only saves "Arrived". Admin / Faique still checks the parcel and marks it Received in the Customer Care Dashboard.
   "Report a problem" also notes what is wrong, with photos, for a complaint to the courier (Dashboard and Shopify Orders > Raise dispute).
-  Worker actions: ccProblemSave / ccScanPhotos / ccScanParcel / ccScanArrive / ccScanToday / ccScanRead (only the customer's name is sent here, no phone or address).
+  Worker actions: ccRepairHand (Repair Needed: sent for repair / repaired) / ccProblemSave / ccScanPhotos / ccScanParcel / ccScanArrive / ccScanToday / ccScanRead (only the customer's name is sent here, no phone or address).
   Login: the shared tm_session_v1, or the team site's single login (signIn below), same as the hub.
 -->
 <style>
@@ -379,10 +379,19 @@ html .site-header { flex-wrap: nowrap !important; overflow: visible !important; 
 .pm-menu button { cursor: pointer; } .pm-menu button:hover { background: var(--bg-hover); } .pm-menu .out { color: #ef4444; }
 .pm-row i { width: 10px; height: 10px; margin: 0 4px; border-radius: 50%; background: #22c55e; }
 .hh { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; } .days { display: flex; gap: 8px; } .days button { width: 48px; padding: 0; font-size: 24px; line-height: 1; } #all, #fix-all { width: 100%; margin-top: 8px; }
-/* Send to Repair (Naimuddin, 30-Dec-2026): full width under the two boxes, as many columns as fit */
+/* Repair Needed (Naimuddin, 30-Dec-2026): full width under the two boxes, as many columns as fit */
 /* ?view=repair (the card in the Team app): only this list, all of it */
 html.fix-only .sr > :not(.fix), html.fix-only #fix-all { display: none !important; } html.fix-only .sr { padding-bottom: 40px; }
 .fix { grid-column: 1 / -1; } #fix-l { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); column-gap: 32px; margin-top: 8px; } #fix-l .it { border-top: 1px solid var(--border-subtle); }
+/* The app's own list: one big card per product (Naimuddin, 30-Dec-2026) */
+html.fix-only .fix h2, html.fix-only .fix h2 + .m { display: none; } html.fix-only .tabs { margin-top: 0; }
+html.fix-only .fix { background: none; border: 0; padding: 0; } html.fix-only #fix-l { grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: 14px; margin-top: 14px; }
+.tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; max-width: 560px; } .tabs button { padding: 0 8px; } .tabs button[aria-pressed="true"] { background: var(--accent-dim); border-color: #F5A800; color: var(--accent); }
+.rc { display: flex; flex-direction: column; gap: 14px; padding: 16px; border-radius: 14px; background: var(--bg-surface); border: 1px solid var(--border-default); min-width: 0; }
+.rc-t { display: flex; gap: 14px; flex: 1; } .rc-t > div:last-child { flex: 1; min-width: 0; } .rc h3 { font-size: 18px; line-height: 1.25; margin: 8px 0 2px; overflow-wrap: anywhere; } .rc-i { margin-top: 8px; line-height: 1.5; overflow-wrap: anywhere; } .rc-i b { display: block; }
+.rc .pics { flex: none; width: 124px; min-height: 124px; margin: 0; align-content: flex-start; } .rc .pics:empty { display: grid; place-items: center; align-content: center; border-radius: 10px; border: 1px dashed var(--border-strong); } .rc .pics:empty::after { content: "No photo"; color: var(--text-secondary); font-size: 13px; }
+.rc .pics img { width: 124px; height: 124px; } .rc .pics img:not(:only-child):not(.big) { width: 58px; height: 58px; } .rc-t:has(.big) { flex-wrap: wrap; } .rc-t:has(.big) .pics { width: 100%; } .rc .pics img.big { width: 100% !important; height: min(80vw, 380px) !important; }
+.sr .rc .back { width: 100%; min-height: 48px; } .rc .err { color: var(--c-red); font-weight: 600; font-size: 14px; }
 .tag.age { background: var(--bg-raised); color: var(--text-secondary); border-color: var(--border-default); } .tag.late { background: var(--c-red-dim); color: var(--c-red); border-color: var(--c-red-border); } .tag.chk { background: var(--c-orange-dim); color: var(--c-orange); border-color: var(--c-orange-border); }
 .it:first-child { border-top: 0; } .it b { display: block; overflow-wrap: anywhere; }
 .tag { font-size: 12px; font-weight: 700; padding: 5px 10px; border-radius: 99px; white-space: nowrap; background: var(--c-green-dim); color: var(--c-green); border: 1px solid var(--c-green-border); }
@@ -425,8 +434,8 @@ html.fix-only .sr > :not(.fix), html.fix-only #fix-all { display: none !importan
   <section class="box"><div class="hh"><h2><span id="list-t">Scanned today</span><span id="count"></span></h2>
     <div class="days" id="days" hidden><button id="day-b" aria-label="Day before">&#8249;</button><button id="day-f" aria-label="Next day">&#8250;</button></div></div>
     <div id="list"><div class="sk"></div><div class="sk"></div></div><button id="all" hidden></button></section>
-  <section class="box fix" id="fix" hidden><h2>Send to Repair<span id="fix-n"></span></h2><p class="m">Parcels with us that need repair, longest waiting first.</p>
-    <div id="fix-l"></div><button id="fix-all" hidden></button></section>
+  <section class="box fix" id="fix" hidden><h2>Repair Needed<span id="fix-n"></span></h2><p class="m">Parcels not sent for repair yet, longest waiting first.</p>
+    <div class="tabs" id="tabs" hidden><button data-t="0" aria-pressed="true"></button><button data-t="1" aria-pressed="false"></button></div><div id="fix-l"></div><button id="fix-all" hidden></button></section>
 </main>
 <div id="prob" role="dialog" aria-modal="true" aria-labelledby="pb-t" hidden>
   <div class="pb-in">
@@ -514,7 +523,7 @@ html.fix-only .sr > :not(.fix), html.fix-only #fix-all { display: none !importan
     if (navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 200]);
   }
   // Product pictures: asked for in the background, kept in memory; a card that is already open gets its picture when it comes
-  const PIC = new Map(), picKey = p => p.source === 'Shopify' ? p.request : p.product;
+  const PIC = new Map(), NAMES = {}, picKey = p => p.source === 'Shopify' ? p.request : p.product;
   const picHtml = p => { const u = PIC.get(picKey(p)) || []; return u.map(x => `<img src="${esc(x)}" alt="" referrerpolicy="no-referrer">`).join(''); };
   const picBox = p => `<div class="pics" data-k="${esc(picKey(p) || '')}">${picHtml(p)}</div>`;
   async function loadPics(list) {
@@ -525,6 +534,7 @@ html.fix-only .sr > :not(.fix), html.fix-only #fix-all { display: none !importan
     const r = await api('ccScanPhotos', { products: uniq.filter(p => p.source !== 'Shopify').map(picKey), orders: uniq.filter(p => p.source === 'Shopify').map(picKey) });
     uniq.forEach(p => { const k = picKey(p); if (r.ok) PIC.set(k, (r.photos || {})[k] || []); else PIC.delete(k); });
     if (!r.ok) return;
+    Object.assign(NAMES, r.names); document.querySelectorAll('[data-nm]').forEach(d => { d.textContent = NAMES[d.dataset.nm] || ''; });
     document.querySelectorAll('.pics').forEach(d => { const p = uniq.find(x => picKey(x) === d.dataset.k); if (p && !d.firstChild) d.innerHTML = picHtml(p); });
     if (need.length > uniq.length) loadPics(list);
   }
@@ -690,7 +700,7 @@ html.fix-only .sr > :not(.fix), html.fix-only #fix-all { display: none !importan
     }
     if (!r.ok && quiet) return;
     if (!r.ok && fixOnly) $('fix-l').innerHTML = tell(esc(r.error || 'Could not load the list.'));
-    if (r.ok) { today = r.parcels; todayYmd = r.day; if (r.repair) { fix = r.repair; drawFix(); } }
+    if (r.ok) { today = r.parcels; todayYmd = r.day; if (r.repair && !handing) { fix = r.repair; drawFix(); if (fixOnly) loadPics(fix); } }
     if (day) return;                               // an older day is on screen
     if (!r.ok) { $('list').innerHTML = tell(esc(r.error || 'Could not load the list.')); $('all').hidden = true; return; }
     drawList(today);
@@ -708,18 +718,56 @@ html.fix-only .sr > :not(.fix), html.fix-only #fix-all { display: none !importan
       `<span class="tag${p.problem ? ' bad' : ''}">${p.problem ? esc(p.problem) : p.received_at ? 'Received' : 'Arrived'}</span></div>`).join('') || tell(day ? 'No parcel scanned on this day.' : 'No parcel scanned today.');
   }
 
-  // Send to Repair: the server decides which parcels; the ones waiting longest come first
-  let fix = [], fixOpen = fixOnly;
+  // Repair Needed: the server decides which parcels; the ones waiting longest come first
+  let fix = [], fixOpen = false, fixTab = 0, handing = 0, drawnAt = 0;
   if (fixOnly) {
-    document.documentElement.classList.add('fix-only'); document.querySelector('.logo-tagline').textContent = 'Send to Repair'; document.title = 'Send to Repair · Tomahawk Operations';
-    $('fix').hidden = false; $('fix-l').innerHTML = '<div class="sk"></div><div class="sk"></div>';
+    document.documentElement.classList.add('fix-only'); document.querySelector('.logo-tagline').textContent = 'Repair Needed'; document.title = 'Repair Needed · Tomahawk Operations';
+    $('fix').hidden = false; $('fix-l').innerHTML = '<div class="sk" style="height:210px"></div><div class="sk" style="height:210px"></div>';
   }
+  // Calendar days in India since that time
+  const daysAgo = t => { const ist = x => Math.floor((x + 198e5) / 864e5); return ist(Date.now()) - ist(Date.parse(String(t).replace(' ', 'T') + 'Z')); };
+  // The app's list (Naimuddin, 30-Dec-2026): tab 1 "Send for Repair" = one tap when the product is handed to the repairer; tab 2 "Repair Done" =
+  // with the repairer, one tap when it is repaired. Then it is back in the Dashboard as Repair done. A wrong "Repaired" is reopened there.
+  function tabNames() {
+    const gone = fix.filter(p => p.given_at).length;
+    $('tabs').hidden = false;
+    $('tabs').querySelectorAll('button').forEach((b, i) => { b.textContent = (i ? 'Repair Done (' + gone : 'Send for Repair (' + (fix.length - gone)) + ')'; b.setAttribute('aria-pressed', String(i === fixTab)); });
+  }
+  function drawCards() {
+    const wait = fix.filter(p => !p.given_at), gone = fix.filter(p => p.given_at).sort((a, b) => String(b.given_at).localeCompare(String(a.given_at))), list = fixTab ? gone : wait;
+    tabNames();
+    $('fix-l').innerHTML = list.map(p => {
+      const n = daysAgo(p.since);
+      return `<div class="rc" data-id="${p.id}"><div class="rc-t">${picBox(p)}<div><span class="tag ${!p.checked ? 'chk' : n >= 7 ? 'late' : 'age'}">${!p.checked ? 'Not checked yet' : n < 1 ? 'Came today' : 'With us ' + n + (n === 1 ? ' day' : ' days')}</span>` +
+        `<h3>${esc(p.product || 'Product not known')}</h3><p class="m" data-nm="${esc(p.product || '')}">${esc(NAMES[p.product] || '')}</p><p class="rc-i"><b>${esc(p.request)}</b>${esc(p.customer || '')}</p></div></div>` +
+        (p.given_at ? `<p class="m">With the repairer since <b>${esc(when(p.given_at))}</b>${p.given_by ? ', given by ' + esc(p.given_by) : ''}</p><button class="p" data-op="done">Repaired</button><button class="back" data-op="back">Not given, move back</button>`
+          : p.checked ? '<button class="p" data-op="give">Send for repair</button>' : tell('Customer Care must check this parcel first.')) + '</div>';
+    }).join('') || tell(fixTab ? 'No product is with the repairer.' : 'No parcel is waiting for repair.');
+  }
+  $('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { fixTab = +b.dataset.t; drawCards(); } });
+  $('fix-l').addEventListener('click', async e => {
+    const b = e.target.closest('.rc > button'); if (!b || b.disabled || Date.now() - drawnAt < 600) return;   // a card just left: a quick second tap must not hit the next one
+    const box = b.closest('.rc'), id = +box.dataset.id, op = b.dataset.op, was = b.textContent, old = box.querySelector('.err');
+    if (old) old.remove();
+    const all = box.querySelectorAll('button'); all.forEach(x => { x.disabled = true; }); b.textContent = 'Saving…'; handing++;
+    const r = await api('ccRepairHand', { id, op });
+    handing--;
+    if (r.ok && !r.done) { fix.forEach(p => { if (p.id === id) { p.given_at = r.given_at; p.given_by = r.given_by; } }); }
+    else if (r.ok || r.gone) fix = fix.filter(p => p.id !== id);
+    else { all.forEach(x => { x.disabled = false; }); b.textContent = was; b.insertAdjacentHTML('beforebegin', '<p class="err" role="alert">Not saved. ' + esc(r.error || 'Try again.') + '</p>'); return; }
+    if (r.ok && navigator.vibrate) navigator.vibrate(60);
+    if (box.isConnected) box.remove();
+    drawnAt = Date.now(); if (!handing) drawCards(); else tabNames();                     // another card is still saving: its button must stay as it is
+  });
+
   function drawFix() {
+    if (fixOnly) { drawCards(); return; }
     const few = window.matchMedia('(min-width: 900px)').matches ? 8 : 3;
-    $('fix').hidden = false; $('fix-n').textContent = ' (' + fix.length + ')';
-    $('fix-all').hidden = fix.length <= few; $('fix-all').textContent = fixOpen ? 'Show less' : 'View all ' + fix.length + ' parcels \u203a';
-    $('fix-l').innerHTML = (fixOpen ? fix : fix.slice(0, few)).map(p => {
-      const ist = t => Math.floor((t + 198e5) / 864e5), n = ist(Date.now()) - ist(Date.parse(String(p.since).replace(' ', 'T') + 'Z'));   // calendar days in India
+    const list = fix.filter(p => !p.given_at);   // the ones not with the repairer yet
+    $('fix').hidden = false; $('fix-n').textContent = ' (' + list.length + ')';
+    $('fix-all').hidden = list.length <= few; $('fix-all').textContent = fixOpen ? 'Show less' : 'View all ' + list.length + ' parcels \u203a';
+    $('fix-l').innerHTML = (fixOpen ? list : list.slice(0, few)).map(p => {
+      const n = daysAgo(p.since);
       return `<div class="it">${logo(p.source)}<div><b>${esc(p.product || p.request)}</b><span class="m">${esc(p.request)}${p.customer ? ' · ' + esc(p.customer) : ''}</span></div>` +
         `<span class="tag ${!p.checked ? 'chk' : n >= 7 ? 'late' : 'age'}">${!p.checked ? 'Not checked yet' : n < 1 ? 'Came today' : n + (n === 1 ? ' day' : ' days')}</span></div>`;
     }).join('') || tell('No parcel is waiting for repair.');

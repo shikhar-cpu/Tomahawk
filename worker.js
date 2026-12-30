@@ -2243,7 +2243,7 @@ const ACTION_TIERS = {
   // — Reverse pickup: mark a parcel as received at the warehouse. —
   delhiveryMarkReceived: 'manager_up', delhiveryMarkRefunded: 'manager_up',
   // — Scan Returns page (28-Dec-2026): Field Operations scans a parcel in = "Arrived" only, never Received. —
-  ccScanParcel: 'scanner_app', ccScanArrive: 'scanner_app', ccScanToday: 'scanner_app', ccScanRead: 'scanner_app', ccScanPhotos: 'scanner_app', ccProblemSave: 'scanner_app',
+  ccScanParcel: 'scanner_app', ccScanArrive: 'scanner_app', ccScanToday: 'scanner_app', ccScanRead: 'scanner_app', ccScanPhotos: 'scanner_app', ccRepairHand: 'scanner_app', ccProblemSave: 'scanner_app',
   ccProblemList: 'viewer_read', ccProblemFiles: 'viewer_read', ccProblemUpdate: 'manager_up', ccProblemText: 'manager_up',   // courier complaints (29-Dec-2026)
   // — CC inward (05-Dec-2026): received units → one UC PO a day (CCR/DDMMYY), made by hand from Approvals. —
   ccInwardList: 'viewer_read', ccInwardTrail: 'viewer_read', ccInwardSave: 'manager_up', ccInwardRemove: 'manager_up',
@@ -2354,7 +2354,7 @@ const ALWAYS_GATED = new Set(['pcDay', 'fbrLoad', 'fbrGet', 'fbrArrive', 'fbrRec
   'qryList', 'qryFiles', 'qryReply', 'qryClose', 'qryReopen',
   'ccShareAdd', 'ccWaSharesList', 'ccClaimAddsList', 'ccGrievanceSync', 'ccGrievanceList', 'ccGrievanceMails', 'ccGrievanceFile', 'ccGrievancePhone', 'ccGrievanceVerdict', 'ccGrievanceReplyDraft', 'ccGrievancePhoneSave', 'ccGrievanceReply', 'ccGrievanceClose', 'ccGrievanceReopen', 'ccGrievanceConnect', 'ccGrievanceMakeRequest', 'ccGrievanceMailbox', 'ccClaimShare', 'ccCaseAddSilent',
   'perfLoad', 'perfOpen', 'perfWorkAdd', 'perfWorkDecide', 'perfSettingSave', 'perfZohoSync',
-  'ccScanParcel', 'ccScanArrive', 'ccScanToday', 'ccScanRead', 'ccScanPhotos',
+  'ccScanParcel', 'ccScanArrive', 'ccScanToday', 'ccScanRead', 'ccScanPhotos', 'ccRepairHand',
   'ccProblemSave', 'ccProblemList', 'ccProblemFiles', 'ccProblemUpdate', 'ccProblemText']);  // 23-Dec-2026: Care actions need a login
 
 function getAuthRequirement(act) {
@@ -8443,7 +8443,17 @@ const portalWorker = {
         //   ccScanToday → parcels scanned in today (IST) + the ones still coming · ccScanRead { image } → AI reads the printed numbers,
         //   only a number that is really in our bookings counts. Sends the customer's name (Naimuddin, 28-Dec-2026), never phone or address.
         // Product pictures for Scan Returns, asked for after the list so a scan never waits (Naimuddin, 29-Dec-2026)
-        if (act === 'ccScanPhotos') return json({ ok: true, photos: await scanPhotos(env, body.products, body.orders) });
+        if (act === 'ccScanPhotos') {
+          const [photos, names] = await Promise.all([scanPhotos(env, body.products, body.orders), scanNames(env, body.products)]);
+          return json({ ok: true, photos, names });
+        }
+        // "Repair Needed" list: handed to the repairer, back, or repaired (Naimuddin, 30-Dec-2026)
+        if (act === 'ccRepairHand') {
+          await ensureDelhiveryTable(env.DB); await ensureCourierComplaints(env.DB);
+          const su = (await resolveSession(request, env.DB)) || {};
+          const out = await repairHand(env, body, su);
+          return json(out, out.ok ? 200 : 400);
+        }
         // Problem with a parcel that came back → complaint to the courier (Naimuddin, 29-Dec-2026)
         if (/^ccProblem(Save|List|Files|Update|Text)$/.test(act || '')) {
           const su = (await resolveSession(request, env.DB)) || {};
@@ -8461,7 +8471,7 @@ const portalWorker = {
               AND handed_over_at IS NULL AND rto_closed_at IS NULL
               AND ((direction = 'reverse' AND track_stage = 'Delivered') OR (COALESCE(direction, 'forward') <> 'reverse' AND track_stage = 'RTO Delivered'))`).first();
             await ensureCourierComplaints(env.DB);
-            const fix = await env.DB.prepare('SELECT COUNT(*) AS n ' + SCAN_REPAIR_FROM).first();   // "Send to Repair" card in the Team app
+            const fix = await env.DB.prepare('SELECT COUNT(*) AS n ' + SCAN_REPAIR_FROM + ' AND r.repairer_at IS NULL').first();   // "Repair Needed" card in the Team app: not given to the repairer yet
             return json({ ok: true, pending: (n && n.n) || 0, repair: (fix && fix.n) || 0 });
           }
           if (act === 'ccScanToday') {
@@ -8480,11 +8490,11 @@ const portalWorker = {
               AND (direction = 'reverse' OR track_stage IN ('RTO', 'RTO Delivered')) ORDER BY created_at DESC LIMIT 1000`).all()).results || [];
             const shop = (await env.DB.prepare(`SELECT * FROM shopify_shipments WHERE received_at IS NULL
               AND (track_stage IN ('RTO', 'RTO Delivered') OR uc_status = 'RETURN_EXPECTED') ORDER BY shipped_at DESC LIMIT 1000`).all()).results || [];
-            // "Send to Repair" card (Naimuddin, 30-Dec-2026): Repair parcels that are with us, longest waiting first. Off the list once
+            // "Repair Needed" card (Naimuddin, 30-Dec-2026): Repair parcels that are with us, longest waiting first. Off the list once
             // Repair done, switched to Replacement / refund, sent back or handed over. An open courier dispute holds the parcel, so it is left out.
             const fix = (await env.DB.prepare(`SELECT r.* ${SCAN_REPAIR_FROM} ORDER BY COALESCE(r.arrived_at, r.received_at, r.in_process_at) LIMIT 300`).all()).results || [];
             return json({ ok: true, day, parcels,
-              repair: fix.map(r => ({ ...scanParcelView(r), since: r.arrived_at || r.received_at || r.in_process_at, checked: !!(r.received_at || r.in_process_at) })),
+              repair: fix.map(r => ({ ...scanParcelView(r), id: r.id, given_at: r.repairer_at || null, given_by: r.repairer_by || '', since: r.arrived_at || r.received_at || r.in_process_at, checked: !!r.received_at })),
               coming: coming.map(r => ({ state: scanParcelState(r), parcel: scanParcelView(r) })).filter(x => x.state === 'found' || x.state === 'arrived')
                 .concat(shop.map(r => ({ state: scanShopState(r), parcel: scanShopView(r) }))).map(x => ({ ...x, parcel: kind(x.parcel) })) });
           }
@@ -8698,25 +8708,8 @@ const portalWorker = {
             if (rv.claim_id) await srAddEvent(env.DB, rv.claim_id, { by: who, kind: 'note', note: 'Inspect & Repair reopened (Repair done undone)' }, {});
             return json({ ok: true });
           }
-          if (rv.claim_id) {
-            try {
-              await ensureRepairPaymentsTable(env.DB);
-              const l = await rpLatest(env.DB, rv.claim_id, 'logistics');
-              // Self-ship out of warranty: no Step 1 advance, but service & parts still applies
-              let selfOow = false;
-              if (rv.courier === 'Self-ship') {
-                const cl = await env.DB.prepare('SELECT warranty_status FROM warranty_claims WHERE claim_id = ?').bind(rv.claim_id).first();
-                selfOow = !!cl && !srIsFree(cl);
-              }
-              if (selfOow || (l && l.doc_type === 'retainer' && l.status !== 'void')) {
-                const rp = await rpLatest(env.DB, rv.claim_id, 'repair');
-                if (!rp || !['paid', 'skipped'].includes(rp.status))
-                  return json({ ok: false, error: rp && rp.status === 'pending'
-                    ? 'The repair payment (Payments · Step 2) is not paid yet.'
-                    : 'Send the repair quote, or mark "Not repaired" in Payments, first.' }, 400);
-              }
-            } catch (e) { console.error('repair-done payment check', e.message); }
-          }
+          const unpaid = await repairPayBlock(env, rv);
+          if (unpaid) return json({ ok: false, error: unpaid }, 400);
           await env.DB.prepare("UPDATE delhivery_orders SET repair_done_at = COALESCE(repair_done_at, datetime('now')), repair_done_by = COALESCE(repair_done_by, ?) WHERE order_id = ?").bind(who, oid).run();
           if (rv.claim_id) await srAddEvent(env.DB, rv.claim_id, { by: who, kind: 'note', note: 'Step 5 done — ' + (/^Replace/.test(rv.job_type || '') ? 'replacement ready' : 'repair done') }, {});
           return json({ ok: true });
@@ -10439,7 +10432,9 @@ const ensureDelhiveryTable = onceEnsure('ensureDelhiveryTable', async function e
                      'putaway_no TEXT',
                      // Scan Returns page (28-Dec-2026): parcel scanned in at the warehouse. Not the same as
                      // received_at — Admin / Faique still checks it and marks it Received.
-                     'arrived_at TEXT', 'arrived_by TEXT']) {
+                     'arrived_at TEXT', 'arrived_by TEXT',
+                     // Repair Needed list (30-Dec-2026): product handed to the repairer. Not handed_over_at, which is the customer's own collection.
+                     'repairer_at TEXT', 'repairer_by TEXT']) {
     try { await DB.prepare(`ALTER TABLE delhivery_orders ADD COLUMN ${col}`).run(); } catch (e) { /* column already exists */ }
   }
   // Indexes (26-Nov-2026, D1 quota fix) — tracking UPDATE ... WHERE waybill = ?,
@@ -10647,7 +10642,7 @@ async function scanPhotos(env, products, orders) {
     } catch (e) { console.error('scanPhotos orders:', e.message); }
   }
   // "TCS-401-Chainsaw-CL-B" has no picture of its own: the same machine without the last -B has one
-  const same = s => s.replace(/-B$/, '');
+  const same = s => s === 'TLP-8005-Bare-Tool' ? 'TLP-8005-Leaf-Picker' : s.replace(/-B$/, '');   // the leaf picker without battery is listed under another name
   const skus = [...new Set(Object.values(want).concat(Object.values(lines)).flat().flatMap(s => [s, same(s)]))], pic = {};
   const parts = [];
   for (let i = 0; i < skus.length; i += 20) parts.push(skus.slice(i, i + 20));   // withItemPhotos takes 20 at a time
@@ -10718,12 +10713,74 @@ async function scanAiRead(env, dataUrl) {
   } catch (e) { console.error('scan ai read:', e.message); return { ok: false, error: 'AI could not read the photo' }; }
   finally { clearTimeout(timer); }
 }
-// Repair parcels that are with us, for the "Send to Repair" list and its count (the rule is explained at ccScanToday)
+// Repair parcels that are with us, for the "Repair Needed" list and its count (the rule is explained at ccScanToday)
 const SCAN_REPAIR_FROM = `FROM delhivery_orders r WHERE r.direction = 'reverse' AND r.delhivery_ok = 1 AND r.job_type LIKE 'Repair%'
   AND (r.arrived_at IS NOT NULL OR r.received_at IS NOT NULL OR r.in_process_at IS NOT NULL) AND r.repair_done_at IS NULL AND r.cancelled_at IS NULL
   AND r.refunded_at IS NULL AND r.handed_over_at IS NULL AND COALESCE(r.resolution, '') <> 'refund'
   AND NOT EXISTS (SELECT 1 FROM delhivery_orders f WHERE f.order_id = r.linked_order_id AND f.delhivery_ok = 1 AND f.cancelled_at IS NULL AND COALESCE(f.track_stage, '') <> 'Cancelled')
   AND NOT EXISTS (SELECT 1 FROM courier_complaints c WHERE c.awb = r.waybill AND c.status IN ('to_file', 'filed'))`;
+// Chargeable repair: "Repair done" waits until the customer's repair payment is settled. → the message, or ''
+async function repairPayBlock(env, rv) {
+  if (rv.claim_id) {
+    try {
+      await ensureRepairPaymentsTable(env.DB);
+      const l = await rpLatest(env.DB, rv.claim_id, 'logistics');
+      // Self-ship out of warranty: no Step 1 advance, but service & parts still applies
+      let selfOow = false;
+      if (rv.courier === 'Self-ship') {
+        const cl = await env.DB.prepare('SELECT warranty_status FROM warranty_claims WHERE claim_id = ?').bind(rv.claim_id).first();
+        selfOow = !!cl && !srIsFree(cl);
+      }
+      if (selfOow || (l && l.doc_type === 'retainer' && l.status !== 'void')) {
+        const rp = await rpLatest(env.DB, rv.claim_id, 'repair');
+        if (!rp || !['paid', 'skipped'].includes(rp.status))
+          return rp && rp.status === 'pending'
+            ? 'The repair payment (Payments · Step 2) is not paid yet.'
+            : 'Send the repair quote, or mark "Not repaired" in Payments, first.';
+      }
+    } catch (e) { console.error('repair-done payment check', e.message); }
+  }
+  return '';
+}
+// Repair Needed page. { id, op }: give = handed to the repairer · back = tapped by mistake · done = repaired, the same as
+// "Repair done" in the Dashboard (the case waits there for the next step). Each is written in the request's history; no message to the customer.
+async function repairHand(env, body, user) {
+  const DB = env.DB, id = Number(body.id), op = String(body.op || ''), who = String(user.display_name || user.username || 'unknown');
+  if (!Number.isInteger(id) || id < 1 || !['give', 'back', 'done'].includes(op)) return { ok: false, error: 'Parcel not given' };
+  const r = await DB.prepare('SELECT r.* ' + SCAN_REPAIR_FROM + ' AND r.id = ?').bind(id).first();
+  if (!r) return { ok: false, gone: true, error: 'This product is not in the repair list any more.' };
+  if (op !== 'back' && !r.received_at) return { ok: false, error: 'Customer Care must check this parcel first.' };
+  if (op === 'done') {
+    if (!r.repairer_at) return { ok: false, error: 'Tap "Send for repair" first.' };
+    if (await srHoldBlocksBooking(DB, { order: r.order_id, claim_id: r.claim_id }, user)) return { ok: false, error: 'This case is on hold by Shikhar.' };
+    if (await repairPayBlock(env, r)) return { ok: false, error: 'The repair charge is not settled with the customer yet. Tell the Customer Care team.' };
+  }
+  const done = await (op === 'back' ? DB.prepare('UPDATE delhivery_orders SET repairer_at = NULL, repairer_by = NULL WHERE id = ? AND repairer_at IS NOT NULL').bind(id)
+    : op === 'give' ? DB.prepare("UPDATE delhivery_orders SET repairer_at = datetime('now'), repairer_by = ? WHERE id = ? AND repairer_at IS NULL").bind(who, id)
+    : DB.prepare("UPDATE delhivery_orders SET repair_done_at = datetime('now'), repair_done_by = ? WHERE id = ? AND repair_done_at IS NULL").bind(String(user.username || who), id)).run();
+  if (r.claim_id && done.meta && done.meta.changes) {   // two phones, one tap each: written once
+    try { await srAddEvent(DB, r.claim_id, { by: who, kind: 'note', note: { give: 'Product given to the repairer', back: 'Not with the repairer (tapped by mistake)', done: 'Step 5 done — repair done' }[op] }, {}); }
+    catch (e) { console.error('repairHand note:', e.message); }
+  }
+  const now = await DB.prepare('SELECT repairer_at, repairer_by FROM delhivery_orders WHERE id = ?').bind(id).first();
+  return { ok: true, done: op === 'done', given_at: now.repairer_at || null, given_by: now.repairer_by || '' };
+}
+// { 'TCD-12K_1B': 'TCD-12K 12V Single-Speed Cordless Drill + 1x Battery', 'TCS-4B': 'Scissor' }: Unicommerce's name, or the kind of machine
+async function scanNames(env, products) {
+  const out = {}, want = [...new Set((Array.isArray(products) ? products : []).map(x => String(x || '').trim()).filter(x => /^[\w.+/&-]{1,80}$/.test(x)))].slice(0, 60);
+  if (!want.length) return out;
+  try {
+    ((await env.DB.prepare(`SELECT uc_sku, category FROM sku_master WHERE category <> '' AND uc_sku IN (${want.map(() => '?').join(',')})`).bind(...want).all()).results || [])
+      .forEach(x => { out[x.uc_sku] = x.category; });
+    const r = await fetch(env.SUPABASE_URL.replace(/\/$/, '') + '/rest/v1/uc_item_types?select=sku,n:raw->>name,c:raw->>categoryName&sku=in.(' +
+      want.map(s => encodeURIComponent('"' + s + '"')).join(',') + ')', { headers: supabaseHeaders(env), signal: AbortSignal.timeout(8000) });
+    if (r.ok) (await r.json()).forEach(x => {
+      if (x.n && x.n !== x.sku) out[x.sku] = x.n;
+      else if (!out[x.sku] && x.c && x.c !== 'Default') out[x.sku] = x.c.replace(/-/g, ' ');
+    });
+  } catch (e) { console.error('scanNames:', e.message); }
+  return out;
+}
 function scanParcelView(r) {
   return {
     source: 'Customer Care', request: r.claim_id || r.order_id, awb: r.waybill, customer: String(shipOf(r).name || '').trim().slice(0, 80),
