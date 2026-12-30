@@ -13904,6 +13904,7 @@ async function exoStartCall(env, user, b, origin) {
     f.set('CallType', 'trans'); f.set('TimeLimit', String(EXO_MAX_CALL_SEC)); f.set('TimeOut', String(EXO_RING_SEC));
     f.set('CustomField', key);
     f.set('Record', 'true');   // 21-Dec-2026: recorded, for the transcript on the case
+    f.set('RecordingChannels', 'dual');   // 30-Dec-2026: staff and customer on separate tracks, so the call summary knows who said what
     f.set('StatusCallback', origin + '/?action=exotelCallback');
     f.set('StatusCallbackEvents[0]', 'terminal'); f.set('StatusCallbackContentType', 'application/json');
     const call = await exoApi(env, 'POST', '/Calls/connect.json', f);
