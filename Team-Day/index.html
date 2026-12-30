@@ -54,6 +54,7 @@ h1{font-size:26px;font-weight:800;display:flex;align-items:center}h1:before{cont
 .ax{position:relative;height:16px}.ax span{position:absolute;transform:translateX(-50%);white-space:nowrap}.ax span:first-child{transform:none}.ax span:last-child{transform:translateX(-100%)}
 .ch{transition:transform .15s;color:var(--quiet);text-align:center;font-size:18px}.open .ch{transform:rotate(90deg)}
 .join{grid-column:2/-1;color:var(--quiet);font-size:13px}.join b{color:var(--ink)}
+.warn{color:var(--not);font-weight:600}
 .d{border-top:1px solid var(--line);background:var(--ground);padding:18px 20px;display:grid;grid-template-columns:1fr 1fr;gap:18px}
 .d section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
 h2{font-size:16px;font-weight:700;margin-bottom:2px}.ssub{color:var(--quiet);font-size:12.5px;margin-bottom:10px}
@@ -180,9 +181,10 @@ function draw(){
  pcs.forEach((pc,n)=>{
   const segs=(byDev[pc.id]||[]).slice().sort((a,b)=>a.s-b.s);
   const joined=pc.joined, s=totals(segs,d.groups);
+  const quiet=joined&&pc.active&&pc.last_seen&&day===todayStr()&&pc.last_seen>=d.d0+d.hours.from*60&&(d.now-pc.last_seen>1800);
   const first=segs.length?ck(segs[0].s):'', last=segs.length?ck(segs[segs.length-1].e):'';
   h+='<button class="r '+(open===n?'open':'')+(joined?'':' nojoin')+'" data-n="'+n+'" aria-expanded="'+(open===n)+'">'+
-    '<span class="n"><b>'+esc(pc.name)+'</b><small>'+esc(pc.pc)+(segs.length?'<br>'+first+' to '+last:'')+'</small></span>';
+    '<span class="n"><b>'+esc(pc.name)+'</b><small>'+esc(pc.pc)+(segs.length?'<br>'+first+' to '+last:'')+(quiet?'<br><span class="warn">\u26A0 Not reporting since '+ck(pc.last_seen)+' \u2014 may need a fix</span>':'')+'</small></span>';
   if(!joined){h+='<span class="join">'+(ADMIN?'Waiting for this PC to connect. Open it on that PC with the code.':'Not connected yet.')+'</span><span class="ch">&rsaquo;</span></button>';}
   else{h+='<span class="bar">'+segs.map(o=>{const g=appGroup(o.a,o.k,d.groups),lab=o.k==='l'?'PC locked':o.k==='i'?'Idle':o.k==='w'?'Waiting for '+o.a:o.a;
      return '<span data-t="'+esc(lab+', '+ck(o.s)+' to '+ck(o.e)+', '+hm(o.e-o.s))+'" style="left:'+((Math.max(o.s,d0+A)-d0-A)/span*100)+'%;width:'+(Math.max(0,(Math.min(o.e,d0+B)-Math.max(o.s,d0+A)))/span*100)+'%;background:var('+C[g][1]+')"></span>'}).join('')+'</span>'+
