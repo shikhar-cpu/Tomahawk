@@ -3506,6 +3506,7 @@ const ensurePcTables = onceEnsure('ensurePcTables', async function (DB) {
     DB.prepare("CREATE TABLE IF NOT EXISTS pc_rules (app TEXT PRIMARY KEY, grp TEXT NOT NULL, by_user TEXT, at TEXT DEFAULT (datetime('now')))"),
     DB.prepare("CREATE TABLE IF NOT EXISTS pc_set (id INTEGER PRIMARY KEY AUTOINCREMENT, k TEXT NOT NULL, v TEXT NOT NULL, by_user TEXT, at TEXT DEFAULT (datetime('now')))")
   ]);
+  try { await DB.prepare('ALTER TABLE pc_devices ADD COLUMN alert_sent INTEGER DEFAULT 0').run(); } catch (e) { /* already there */ }
 });
 async function pcQuitHash(DB) {
   const r = await DB.prepare("SELECT v FROM pc_set WHERE k = 'quit' ORDER BY id DESC LIMIT 1").first();
@@ -3551,7 +3552,7 @@ async function pcPush(env, request, b, ctx) {
     rows.push([d.id, x.s, s, e, x.k, app, x.k === 'a' && !PC_PRIVATE.has(app.toLowerCase()) ? pcText(x.t, 90) : '']);
   }
   const st = rows.map(r => env.DB.prepare('INSERT INTO pc_time (device_id, c, s, e, k, app, detail) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(device_id, c) DO UPDATE SET e = excluded.e').bind(...r));
-  st.push(env.DB.prepare('UPDATE pc_devices SET last_seen = ?, version = ? WHERE id = ?').bind(now, pcText(b.version, 20), d.id));
+  st.push(env.DB.prepare('UPDATE pc_devices SET last_seen = ?, version = ?, alert_sent = 0 WHERE id = ?').bind(now, pcText(b.version, 20), d.id));
   await env.DB.batch(st);
   if (ctx && Math.random() < 0.005) ctx.waitUntil(env.DB.prepare('DELETE FROM pc_time WHERE s < ?').bind(now - PC_KEEP_DAYS * 86400).run().catch(() => {}));
   return { ok: true, saved: rows.length, now, hours: pcConf(hours), quit: await pcQuitHash(env.DB) };
@@ -3564,7 +3565,7 @@ function pcGroup(app, rules) {
 async function pcDay(env, user, day) {
   const all = user.role === 'admin', me = String(user.username).toLowerCase(), d0 = pcDayStart(day);
   const [dv, tm, rl, hours, us] = await Promise.all([
-    env.DB.prepare('SELECT id, username, name, pc, key_hash IS NOT NULL AS joined, active, last_seen, version, code_until FROM pc_devices' + (all ? '' : ' WHERE lower(username) = ?') + ' ORDER BY name, id').bind(...(all ? [] : [me])).all(),
+    env.DB.prepare('SELECT id, username, name, pc, key_hash IS NOT NULL AS joined, active, last_seen, version, code_until, alert_sent FROM pc_devices' + (all ? '' : ' WHERE lower(username) = ?') + ' ORDER BY name, id').bind(...(all ? [] : [me])).all(),
     env.DB.prepare('SELECT device_id d, s, e, k, app a, detail t FROM pc_time WHERE s >= ? AND s < ?' + (all ? '' : ' AND device_id IN (SELECT id FROM pc_devices WHERE lower(username) = ?)') + ' ORDER BY s').bind(...(all ? [d0, d0 + 86400] : [d0, d0 + 86400, me])).all(),
     env.DB.prepare('SELECT app, grp FROM pc_rules').all(), pcHours(env.DB),
     all ? env.DB.prepare("SELECT username, display_name FROM tm_users WHERE active = 1 AND username NOT IN ('admin', 'selfhelp=bot') ORDER BY username").all() : { results: [] }
@@ -3605,6 +3606,40 @@ async function pcNewCode() {
   let code = '';
   while (code.length < 8) { const n = crypto.getRandomValues(new Uint8Array(1))[0]; if (n < 248) code += abc[n % 31]; }
   return { code: code.slice(0, 4) + '-' + code.slice(4), hash: await pcHash(code), until: Math.floor(Date.now() / 1000) + 86400 };
+}
+
+// A PC that reported earlier today but has gone quiet for over 30 min during work
+// hours probably has a problem (switched off, tracker closed, no internet). Email
+// the admin once; the flag clears itself the next time that PC reports (pcPush).
+async function pcSilentCheck(env) {
+  await ensurePcTables(env.DB);
+  const hours = await pcHours(env.DB), now = Math.floor(Date.now() / 1000);
+  const ist = new Date(now * 1000 + 19800000), minNow = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+  if (!hours.days.includes(ist.getUTCDay()) || minNow < hours.from || minNow >= hours.to) return;
+  const dayStart = Math.floor(Date.parse(ist.toISOString().slice(0, 10) + 'T00:00:00+05:30') / 1000);
+  const workStart = dayStart + hours.from * 60, quiet = now - 30 * 60;
+  const rows = (await env.DB.prepare(
+    'SELECT id, name, pc FROM pc_devices WHERE active = 1 AND key_hash IS NOT NULL AND COALESCE(alert_sent, 0) = 0 AND last_seen >= ? AND last_seen < ?'
+  ).bind(workStart, quiet).all()).results || [];
+  for (const d of rows) {
+    await env.DB.prepare('UPDATE pc_devices SET alert_sent = 1 WHERE id = ?').bind(d.id).run();
+    const title = 'PC Tracker stopped sending: ' + d.name + ' (' + d.pc + ')';
+    await env.DB.prepare("INSERT INTO health_issues (source, severity, title, description, reported_by, created_at) VALUES ('pc_tracker', 'warning', ?, ?, 'pc-tracker', datetime('now'))")
+      .bind(title, 'No time received from ' + d.pc + ' for over 30 minutes during work hours. Please check that the PC is on, that the Tomahawk PC Tracker icon is near the clock, and that it has internet.').run().catch(() => {});
+    if (env.RESEND_API_KEY) {
+      try {
+        await fetch('https://api.resend.com/emails', {
+          method: 'POST', headers: { Authorization: 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            from: env.HEALTH_ALERT_FROM || 'Tomahawk Health <onboarding@resend.dev>',
+            to: env.HEALTH_ALERT_TO || 'naimuddin@bullet.co.in',
+            subject: '\u26A0\uFE0F ' + title,
+            text: 'The Tomahawk PC Tracker on ' + d.pc + ' (' + d.name + ') has not sent anything for over 30 minutes during work hours.\n\nPlease check:\n1. Is the PC switched on and signed in?\n2. Is the small Tomahawk icon near the clock?\n3. Does the PC have internet?\n\nTeam Day: https://shikhar-cpu.github.io/Tomahawk/Team-Day/'
+          })
+        });
+      } catch (e) { console.error('pc tracker alert email failed:', e.message); }
+    }
+  }
 }
 
 async function pcRoute(env, act, body, url, user, request, ctx) {
@@ -9307,6 +9342,7 @@ const portalWorker = {
         .then(r => { if (r.uploads) console.log('request uploads clean-up: removed ' + r.uploads + ' upload(s), ' + r.files + ' file(s)'); })
         .catch(err => console.error('request uploads clean-up:', err.message)));
     }
+    ctx.waitUntil(pcSilentCheck(env).catch(err => console.error('pc tracker silent check:', err.message)));   // Team Day (30-Dec-2026)
     ctx.waitUntil(
       checkNewRoEmails(env)
         .then(result => recordHeartbeat(
