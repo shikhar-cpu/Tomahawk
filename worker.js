@@ -14610,12 +14610,19 @@ async function srCloseRequest(env, user, b) {
     pickedUp = !!(rev && rev.received_at);
     if (key === 'solved' && rev && rev.received_at)
       return { ok: false, error: 'The product was picked up (' + row.case_id + '), so it was not solved without pickup — pick another reason.' };
-    const revLive = rev && !rev.cancelled_at && rev.track_stage !== 'Cancelled';
+    // A free-part parcel is the case's own leg but goes TO the customer: once delivered it is not a booked pickup (31-Dec-2026)
+    const sentAndDelivered = rev && rev.direction === 'forward' && rev.track_stage === 'Delivered';
+    const revLive = rev && !rev.cancelled_at && rev.track_stage !== 'Cancelled' && !sentAndDelivered;
     const fwdDone = fwd && fwd.track_stage === 'Delivered';
     if (revLive && !fwdDone)
       return { ok: false, error: rev.received_at
         ? 'The product is with us (' + row.case_id + ') — send it back to the customer first, then close.'
         : 'Pickup ' + row.case_id + ' is booked — cancel the pickup first, then close.' };
+    // Free part delivered, but a separate pickup from the customer is still open → still can't close
+    if (sentAndDelivered) {
+      const open = await env.DB.prepare("SELECT order_id FROM delhivery_orders WHERE (claim_id = ? OR linked_order_id = ?) AND direction = 'reverse' AND delhivery_ok = 1 AND cancelled_at IS NULL AND COALESCE(track_stage, '') <> 'Cancelled' LIMIT 1").bind(row.claim_id, row.case_id).first();
+      if (open) return { ok: false, error: 'Pickup ' + open.order_id + ' is booked — cancel the pickup first, then close.' };
+    }
   }
   // 2) Money: paid advances need a refund → confirm; unpaid links get cancelled
   await ensureRepairPaymentsTable(env.DB);
