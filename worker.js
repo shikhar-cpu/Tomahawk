@@ -12564,6 +12564,10 @@ async function srAction(env, user, b) {
     return { ok: false, error: 'A free ' + (row.foc_part || 'part') + ' was already sent (' + (row.foc_why || 'outside the portal') + '). Use "Send another" only if Shikhar says.' };
   if (kind === 'approve' && /^NV-/.test(row.claim_id)) return { ok: false, error: 'Verify the order first (Verify order tab)' };
   if ((kind === 'resolve' || kind === 'not_covered') && (await srMcfOpen(env.DB, row.claim_id)).length) return { ok: false, error: SR_MCF_OPEN_MSG };
+  if ((kind === 'resolve' || kind === 'not_covered') && srIsBot(user)) {
+    const unsafe = await srBotSafetyBlock(env, row);
+    if (unsafe) return { ok: false, error: unsafe };
+  }
   if (kind === 'approve' && (b.foc === true || b.spare === true) && (await srMcfOpen(env.DB, row.claim_id)).length) return { ok: false, error: SR_MCF_OPEN_MSG };
   let rebookOf = null;   // set when this approve re-books a courier-cancelled pickup
   let focInsteadOf = null;   // set when an FOC part goes out instead of re-booking a cancelled pickup (10-Dec-2026)
@@ -12632,9 +12636,11 @@ async function srAction(env, user, b) {
     if (msg && (kind === 'approve' || kind === 'resolve')) lines.push('', msg);
     emailed = await srEmailCustomer(env, row, spareApprove ? 'Spare part on its way' : focApprove ? 'Free part on its way' : rebookOf ? 'Pickup booked again' : k.subject, lines);
   }
+  const told = kind === 'approve' ? srBotInstruction(user, b) : '';   // history only, never in the customer's mail
+  const note = rebookOf ? (b.self_ship === true ? 'Self-shipped parcel ' : 'New pickup ') + sets.case_id + ' replaces cancelled ' + rebookOf + (addrNote ? '. ' + addrNote : '') + (msg ? ' — ' + msg : '')
+    : focInsteadOf ? 'FOC ' + sets.case_id + ' sent instead of re-booking cancelled pickup ' + focInsteadOf + (msg ? ' — ' + msg : '') : (msg || null);
   await srAddEvent(env.DB, row.claim_id, { by: (user && user.username) || 'unknown', kind: rebookOf && b.self_ship !== true ? 'rebooked' : kind,
-    note: rebookOf ? (b.self_ship === true ? 'Self-shipped parcel ' : 'New pickup ') + sets.case_id + ' replaces cancelled ' + rebookOf + (addrNote ? '. ' + addrNote : '') + (msg ? ' — ' + msg : '')
-      : focInsteadOf ? 'FOC ' + sets.case_id + ' sent instead of re-booking cancelled pickup ' + focInsteadOf + (msg ? ' — ' + msg : '') : (msg || null),
+    note: told ? [note, srBotSays('booked', told)].filter(Boolean).join(' · ') : note,
     case_id: sets.case_id || null, emailed }, sets);
   // Re-booked pickup points back at the cancelled one.
   if (rebookOf) await env.DB.prepare('UPDATE delhivery_orders SET prev_order_id = ? WHERE order_id = ?').bind(rebookOf, sets.case_id).run();
@@ -12659,6 +12665,26 @@ async function srAction(env, user, b) {
 // SK's server (care/mcf_queue.py, bot login) reads the queue, asks Amazon and writes back.
 //   status: queued → sending (job has taken it) → sent | failed   ·   queued → cancelled
 const SR_MCF_BOT = 'selfhelp=bot';
+// ── Care bot on Shikhar's instruction (30-Dec-2026) ──
+// Two extra powers for the bot login only, and only when the call carries instructed_by: 'shikhar' and the
+// instruction text: close a request whose free part went by Amazon, and ask for a free part by Amazon.
+// Both are written into the request history. Money, refunds, payment links, deletes and roles: no change.
+const SR_BOT_BOSS = 'shikhar';
+const srIsBot = user => !!user && user.username === SR_MCF_BOT;
+function srBotInstruction(user, b) {   // the instruction text, or ''
+  if (!srIsBot(user) || !b || b.instructed_by !== SR_BOT_BOSS || typeof b.instruction !== 'string') return '';
+  const text = b.instruction.replace(/\s+/g, ' ').trim().slice(0, 300);
+  return text.length >= 5 ? text : '';
+}
+const srBotSays = (verb, text) => verb + " by care bot on Shikhar's instruction: \"" + text + '"';
+// The bot never closes a safety complaint unless a call that connected is logged on the request → the refusal, or ''
+async function srBotSafetyBlock(env, row) {
+  const why = await srSafetyWhy(env, row);
+  if (!why) return '';
+  await ensureCcCalls(env.DB);
+  const call = await env.DB.prepare('SELECT 1 AS x FROM cc_calls WHERE case_key IN (?, ?) AND talk_sec > 0 LIMIT 1').bind(row.claim_id, row.prev_claim_id || row.claim_id).first();
+  return call ? '' : 'The care bot cannot close this (' + why + ') until a connected call is logged on it.';
+}
 const SR_MCF_OPEN_MSG = 'A free part for this request is waiting to go from Amazon. Cancel that first.';
 const ensureMcfTable = onceEnsure('ensureMcfTable', async function ensureMcfTable_run(DB) {
   await DB.prepare(`CREATE TABLE IF NOT EXISTS cc_mcf_requests (
@@ -12708,7 +12734,9 @@ async function srMcfRequest(env, user, b) {
   await ensureServiceRequestCols(env.DB);
   await ensureDelhiveryTable(env.DB);
   await ensureMcfTable(env.DB);
-  if (user.username === SR_MCF_BOT) return { ok: false, error: 'A person has to ask for this' };
+  const told = srBotInstruction(user, b);
+  if (srIsBot(user) && !told) return { ok: false, error: 'A person has to ask for this' };
+  if (told && (b.send_another === true || b.allow_second === true)) return { ok: false, error: 'A second free part has to be sent by a person' };
   if (!(await srMcfInfo(env)).on) return { ok: false, error: 'Amazon is not switched on. Send it by courier.' };
   const claimId = String(b.claim_id || '').trim();
   const row = claimId ? await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ? OR prev_claim_id = ?').bind(claimId, claimId).first() : null;
@@ -12730,6 +12758,11 @@ async function srMcfRequest(env, user, b) {
   const t = (v, n) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, n);
   const addr = t(b.address, 300) || row.address, pin = t(b.pincode, 6) || String(row.pincode || '');
   if (!row.name || !row.phone || !addr || !/^\d{6}$/.test(pin)) return { ok: false, error: 'The request is missing the name, number, address or PIN' };
+  if (told) {   // a courier parcel booked for this request that never got saved on it still counts
+    const fwd = await env.DB.prepare("SELECT order_id FROM delhivery_orders WHERE COALESCE(direction, 'forward') = 'forward' AND delhivery_ok = 1 AND cancelled_at IS NULL " +
+      "AND COALESCE(track_stage, '') <> 'Cancelled' AND (claim_id = ? OR order_id = ? OR order_id LIKE ?) LIMIT 1").bind(row.claim_id, 'F' + row.claim_id, 'F' + row.claim_id + '-%').first();
+    if (fwd) return { ok: false, error: 'A parcel to the customer already exists for this request (' + fwd.order_id + ')' };
+  }
   const mine = (await env.DB.prepare('SELECT part_sku, status, order_ref FROM cc_mcf_requests WHERE claim_id = ?').bind(row.claim_id).all()).results || [];
   for (const p of parts) {
     if (mine.some(m => m.part_sku === p.sku && (m.status === 'queued' || m.status === 'sending'))) return { ok: false, error: p.sku + ' is already waiting to go from Amazon' };
@@ -12751,7 +12784,7 @@ async function srMcfRequest(env, user, b) {
     if (/UNIQUE/i.test(String(e && e.message))) return { ok: false, error: 'This part is already waiting to go from Amazon' };
     throw e;
   }
-  await srAddEvent(env.DB, row.claim_id, { by: user.username, kind: 'mcf_queued', note: 'Sending from Amazon: ' + parts.map(p => p.sku + (p.qty > 1 ? ' x' + p.qty : '')).join(' + ') }, {});
+  await srAddEvent(env.DB, row.claim_id, { by: user.username, kind: 'mcf_queued', note: 'Sending from Amazon: ' + parts.map(p => p.sku + (p.qty > 1 ? ' x' + p.qty : '')).join(' + ') + (told ? ' · ' + srBotSays('asked', told) : '') }, {});
   return { ok: true };
 }
 async function srMcfRow(env, id) {
@@ -12969,7 +13002,7 @@ async function srMcfInfo(env) {
   const row = await env.DB.prepare("SELECT value FROM tm_settings WHERE key = 'mcf_stock'").first();
   let v = {}; try { v = JSON.parse((row && row.value) || '{}'); } catch (e) { /* bad row = never checked */ }
   // on = the server job sent stock in the last 6 hours; without it nothing would pick a request up
-  return { ok: true, on: !!v.at && Date.now() - Date.parse(v.at) < 6 * 3600000, at: v.at || null, stock: v.stock || {} };
+  return { ok: true, on: !!v.at && Date.now() - Date.parse(v.at) < 6 * 3600000, at: v.at || null, stock: v.stock || {}, bot_actions: 1 };
 }
 
 // ══ APPROVE WITH CHOICES (30-Dec-2026, SK approved the design) ════════════
@@ -14483,8 +14516,13 @@ async function srCloseRequest(env, user, b) {
   const row = await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ?').bind(String(b.claim_id || '').trim()).first();
   if (!row) return { ok: false, error: 'No such request' };
   if (srHoldBlocks(row, user)) return { ok: false, error: 'On hold by Shikhar' };
-  if (row.foc_state === 'sent_mcf' && !row.case_id && !canApproveRefund(user)) return { ok: false, error: 'Free part already sent. Only Shikhar can close.' };   // admin / shikhar
+  const bot = srIsBot(user), told = srBotInstruction(user, b);
+  if (row.foc_state === 'sent_mcf' && !row.case_id && !canApproveRefund(user) && !told) return { ok: false, error: 'Free part already sent. Only Shikhar can close.' };   // admin / shikhar (or the bot on his instruction)
   if (['closed', 'not_covered'].includes(row.status)) return { ok: false, error: 'This request is already closed' };
+  if (bot) {
+    const unsafe = await srBotSafetyBlock(env, row);
+    if (unsafe) return { ok: false, error: unsafe };
+  }
   if ((await srMcfOpen(env.DB, row.claim_id)).length) return { ok: false, error: SR_MCF_OPEN_MSG };
   const key = String(b.reason || '');
   const rs = SR_CLOSE_REASONS[key];
@@ -14517,6 +14555,8 @@ async function srCloseRequest(env, user, b) {
   await ensureRepairPaymentsTable(env.DB);
   const pays = (await env.DB.prepare("SELECT * FROM repair_payments WHERE claim_id = ? AND COALESCE(kind, 'repair') <> 'final'").bind(row.claim_id).all()).results || [];
   const paid = pays.filter(p => p.status === 'paid');
+  if (bot && await env.DB.prepare("SELECT 1 AS x FROM repair_payments WHERE claim_id = ? AND status IN ('paid', 'pending') LIMIT 1").bind(row.claim_id).first())
+    return { ok: false, error: 'There is a payment or a payment link on this request. A person has to close it.' };
   const paidTot = paid.reduce((t, p) => t + Number(p.total || 0), 0);
   if (paid.length && !b.confirm_refund)
     return { ok: false, needs_confirm: true, paid_total: paidTot, paid: paid.map(p => p.invoice_number),
@@ -14532,12 +14572,12 @@ async function srCloseRequest(env, user, b) {
   await env.DB.prepare("UPDATE warranty_claims SET close_reason = ?, closed_at = datetime('now'), claim_not_used = ?, adr_token_hash = NULL, med_token_hash = NULL, inv_token_hash = NULL WHERE claim_id = ?")
     .bind(rs.label + (key === 'other' ? ': ' + other : ''), notUsed ? 1 : 0, row.claim_id).run();
   await srAddEvent(env.DB, row.claim_id, { by, kind: 'closed',
-    note: 'Closed · ' + rs.label + (key === 'other' ? ': ' + other : '') + (notUsed ? ' · warranty claim not used' : '') + (b.note ? ' · ' + String(b.note).slice(0, 300) : '') +
+    note: 'Closed · ' + rs.label + (key === 'other' ? ': ' + other : '') + (notUsed ? ' · warranty claim not used' : '') + (b.note ? ' · ' + String(b.note).slice(0, 300) : '') + (told ? ' · ' + srBotSays('closed', told) : '') +
       (paid.length ? ' · ₹' + paidTot.toFixed(2) + ' paid — refund in Razorpay' : '') +
       (voided.length ? ' · cancelled unpaid link ' + voided.join(', ') : '') }, { status });
   // 4) WhatsApp request_closed (best effort)
   let wa = { sent: false, skipped: 'not ticked' };
-  if (b.whatsapp !== false) {
+  if (bot ? b.whatsapp === true : b.whatsapp !== false) {   // the bot messages the customer only when asked to
     try { wa = await srSendWhatsAppFollowup(env, row, 'request_closed',
       { 'Close Reason': custText, 'Feedback Token': await srFeedbackToken(env, row) }, new Date().toISOString().slice(0, 16), by); }
     catch (e) { wa = { sent: false, error: e.message }; }
