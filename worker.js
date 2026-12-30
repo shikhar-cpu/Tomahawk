@@ -5961,9 +5961,10 @@ const portalWorker = {
 
         // ── RETURNS VERIFIER — drafts from the WhatsApp group (open ones only; photo comes with one draft) ──
         if (action === 'rsv_listDrafts') {
-          await ensureReturnsDraftsTable(env.DB);
+          await ensureReturnsSlipsTable(env.DB); await ensureReturnsDraftsTable(env.DB);
+          await rslipNumberDrafts(env.DB);
           const rows = await env.DB.prepare(
-            "SELECT id, sender, sent_at, caption, status, line_count, created_at FROM returns_slip_drafts WHERE status IN ('ready', 'unread') ORDER BY id DESC LIMIT 50"
+            "SELECT id, return_no, sender, sent_at, caption, status, line_count, created_at FROM returns_slip_drafts WHERE status IN ('ready', 'unread') ORDER BY id DESC LIMIT 50"
           ).all();
           return json({ ok: true, drafts: rows.results || [] });
         }
@@ -5973,7 +5974,7 @@ const portalWorker = {
           if (!d) return json({ ok: false, error: 'Draft not found' }, 404);
           if (d.status !== 'ready' && d.status !== 'unread') return json({ ok: false, error: d.status === 'submitted' ? 'This slip is already submitted' : 'This draft was removed' }, 409);
           const read = JSON.parse(d.read_json || '{}');
-          return json({ ok: true, id: d.id, status: d.status, sender: d.sender, sent_at: d.sent_at, caption: d.caption,
+          return json({ ok: true, id: d.id, return_no: d.return_no, status: d.status, sender: d.sender, sent_at: d.sent_at, caption: d.caption,
             date: read.date || '', lines: read.lines || [], lines2: read.lines2 || null, data_url: 'data:image/jpeg;base64,' + (d.data_b64 || '') });
         }
 
@@ -7631,23 +7632,15 @@ const portalWorker = {
           const lineCount = parseInt(body.line_count, 10) || items.length;
           const sessionUser = await resolveSession(request, env.DB);
           const who = (sessionUser && (sessionUser.display_name || sessionUser.username)) || 'unauthenticated';
-          // Return number = UC PO number: RTN/MMYY/NNN, MMYY = month submitted
-          // (IST), counter restarts every month.
-          const ist = new Date(Date.now() + 5.5 * 3600 * 1000);
-          const mmyy = String(ist.getUTCMonth() + 1).padStart(2, '0') + String(ist.getUTCFullYear()).slice(-2);
-          const prefix = 'RTN/' + mmyy + '/';
-          const last = await env.DB.prepare(
-            "SELECT MAX(CAST(substr(return_no, 10) AS INTEGER)) AS n FROM returns_slips WHERE return_no LIKE ?"
-          ).bind(prefix + '%').first();
-          const returnNo = prefix + String(((last && last.n) || 0) + 1).padStart(3, '0');
+          await ensureReturnsDraftsTable(env.DB);
           // A WhatsApp draft is closed before the slip is saved, so two people
           // (or a double click) can never submit the same draft twice.
           const draftId = parseInt(body.draft_id, 10) || 0;
-          let draftWas = '';
+          let draftWas = '', draftNo = null;   // a draft already has its number (it was sent to the group)
           if (draftId) {
-            await ensureReturnsDraftsTable(env.DB);
-            const d = await env.DB.prepare('SELECT status FROM returns_slip_drafts WHERE id = ?').bind(draftId).first();
-            draftWas = (d && d.status) || '';
+            await rslipNumberDrafts(env.DB, draftId);
+            const d = await env.DB.prepare('SELECT status, return_no FROM returns_slip_drafts WHERE id = ?').bind(draftId).first();
+            draftWas = (d && d.status) || ''; draftNo = (d && d.return_no) || null;
             const claim = await env.DB.prepare(
               "UPDATE returns_slip_drafts SET status = 'submitted', closed_by = ?, closed_at = datetime('now') WHERE id = ? AND status IN ('ready', 'unread')"
             ).bind(who, draftId).run();
@@ -7656,8 +7649,8 @@ const portalWorker = {
           let res;
           try {
             res = await env.DB.prepare(
-              'INSERT INTO returns_slips (slip_date, items_json, line_count, total_qty, created_by, return_no, source) VALUES (?, ?, ?, ?, ?, ?, ?)'
-            ).bind(slipDate, JSON.stringify(items), lineCount, totalQty, who, returnNo, draftId ? 'wa:' + draftId : null).run();
+              `INSERT INTO returns_slips (slip_date, items_json, line_count, total_qty, created_by, return_no, source) VALUES (?1, ?2, ?3, ?4, ?5, COALESCE(?6, ${rtnNextSql('?7')}), ?8)`
+            ).bind(slipDate, JSON.stringify(items), lineCount, totalQty, who, draftNo, rtnPrefix(), draftId ? 'wa:' + draftId : null).run();
           } catch (e) {
             if (draftId) await env.DB.prepare('UPDATE returns_slip_drafts SET status = ?, closed_by = NULL, closed_at = NULL WHERE id = ?').bind(draftWas, draftId).run();
             throw e;
@@ -7670,7 +7663,8 @@ const portalWorker = {
             await env.DB.prepare('INSERT OR REPLACE INTO returns_slip_photos (slip_id, mime, data_b64) VALUES (?, ?, ?)')
               .bind(newId, 'image/jpeg', photo).run();
           }
-          return json({ ok: true, id: res.meta && res.meta.last_row_id, return_no: returnNo, total_qty: totalQty, sku_count: items.length });
+          const saved = await env.DB.prepare('SELECT return_no FROM returns_slips WHERE id = ?').bind(newId).first();
+          return json({ ok: true, id: newId, return_no: saved && saved.return_no, total_qty: totalQty, sku_count: items.length });
         }
 
         // ── OPS CHATBOT — natural-language stock lookup ───────────────────
@@ -21111,8 +21105,29 @@ async function ensureReturnsDraftsTable(DB) {
     line_count INTEGER DEFAULT 0,
     data_b64   TEXT,                          -- the photo (JPEG); empty for not_slip
     tries      INTEGER DEFAULT 0, busy_until TEXT,
-    created_at TEXT DEFAULT (datetime('now')), closed_by TEXT, closed_at TEXT
+    created_at TEXT DEFAULT (datetime('now')), closed_by TEXT, closed_at TEXT,
+    return_no  TEXT                           -- RTN/MMYY/NNN, fixed while it is a draft; the push uses the same number
   )`).run();
+  const cols = await DB.prepare('PRAGMA table_info(returns_slip_drafts)').all();
+  if (!(cols.results || []).some(c => c.name === 'return_no')) await DB.prepare('ALTER TABLE returns_slip_drafts ADD COLUMN return_no TEXT').run().catch(e => { if (!/duplicate column/i.test(e.message)) throw e; });
+}
+
+// Return number = UC PO number: RTN/MMYY/NNN (IST month, counter restarts every month).
+function rtnPrefix() {
+  const ist = new Date(Date.now() + 5.5 * 3600000).toISOString();
+  return 'RTN/' + ist.slice(5, 7) + ist.slice(2, 4) + '/';
+}
+// The next free number, as SQL, so it is taken in the same statement that saves it. p = the
+// placeholder that holds rtnPrefix(). WhatsApp drafts hold numbers too: count both tables.
+function rtnNextSql(p) {
+  const top = t => `COALESCE((SELECT MAX(CAST(substr(return_no, 10) AS INTEGER)) FROM ${t} WHERE return_no LIKE ${p} || '%'), 0)`;
+  return `${p} || printf('%03d', MAX(${top('returns_slips')}, ${top('returns_slip_drafts')}) + 1)`;
+}
+// Drafts saved before numbers existed (30-Dec-2026) get theirs here, oldest first. id = one draft only.
+async function rslipNumberDrafts(DB, id) {
+  const rows = (await DB.prepare("SELECT id FROM returns_slip_drafts WHERE return_no IS NULL AND status IN ('ready', 'unread') AND " +
+    (id ? 'id = ?1' : "(status = 'ready' OR tries >= ?1) AND busy_until IS NULL") + ' ORDER BY id').bind(id || RSLIP_MAX_TRIES).all()).results || [];
+  for (const d of rows) await DB.prepare(`UPDATE returns_slip_drafts SET return_no = ${rtnNextSql('?1')} WHERE id = ?2 AND return_no IS NULL`).bind(rtnPrefix(), d.id).run();
 }
 
 async function rslipAsk(env, model, b64, waitMs) {
@@ -21161,7 +21176,7 @@ async function rslipFromGroup(env, body) {
   const b64 = String(body.photo_b64 || '');
   if (!msgId) return json({ ok: false, error: 'message_id required' }, 400);
   if (!b64 || b64.length > 1500000 || !/^\/9j\/[A-Za-z0-9+/]+=*$/.test(b64)) return json({ ok: false, error: 'photo_b64 must be a JPEG up to 1 MB, base64 without a prefix' }, 400);
-  await ensureReturnsDraftsTable(DB);
+  await ensureReturnsSlipsTable(DB); await ensureReturnsDraftsTable(DB);
   const t = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
   await DB.prepare('INSERT OR IGNORE INTO returns_slip_drafts (message_id, sender, sent_at, caption, data_b64) VALUES (?, ?, ?, ?, ?)')
     .bind(msgId, t(body.sender, 80), t(body.sent_at, 40), t(body.caption, 300), b64).run();
@@ -21188,15 +21203,16 @@ async function rslipFromGroup(env, body) {
   }
   // Someone may have finished or removed the draft while it was being read: then say nothing.
   const done = await DB.prepare(
-    "UPDATE returns_slip_drafts SET status = ?, read_json = ?, line_count = ?, busy_until = NULL WHERE id = ? AND status = 'unread'"
-  ).bind(good ? 'ready' : 'unread', good ? JSON.stringify(read) : null, good ? read.lines.length : 0, row.id).run();
+    `UPDATE returns_slip_drafts SET status = ?2, read_json = ?3, line_count = ?4, busy_until = NULL, return_no = COALESCE(return_no, ${rtnNextSql('?1')}) WHERE id = ?5 AND status = 'unread'`
+  ).bind(rtnPrefix(), good ? 'ready' : 'unread', good ? JSON.stringify(read) : null, good ? read.lines.length : 0, row.id).run();
+  const no = ((await DB.prepare('SELECT return_no FROM returns_slip_drafts WHERE id = ?').bind(row.id).first()) || {}).return_no;
   if (done.meta && done.meta.changes) {
     const text = good
-      ? 'Return slip read: ' + read.lines.length + ' lines. The draft is saved, please check it and push:\n' + RSLIP_PAGE + row.id
-      : 'I could not read this return slip photo. The photo is saved, please open it and fill in the lines:\n' + RSLIP_PAGE + row.id;
+      ? 'Purchase order number: ' + no + '\nReturn slip read: ' + read.lines.length + ' lines. The draft is saved, please check it and push:\n' + RSLIP_PAGE + row.id
+      : 'Purchase order number: ' + no + '\nI could not read this return slip photo. The photo is saved, please open it and fill in the lines:\n' + RSLIP_PAGE + row.id;
     try { await rotpGroupPost(env, text); } catch (e) { console.error('slip reply:', e.message); }   // the draft is safe either way
   }
-  return json({ ok: true, draft_id: row.id, status: good ? 'ready' : 'unread', lines: good ? read.lines.length : 0 });
+  return json({ ok: true, draft_id: row.id, return_no: no, status: good ? 'ready' : 'unread', lines: good ? read.lines.length : 0 });
 }
 
 // ══════════════════════════════════════════════════════════════════
@@ -24761,7 +24777,7 @@ const ensureFbrTables = onceEnsure('fbr', async function (DB) {
   // ok_by / ok_at: a manager approved a box on hold, so its good pieces may go on a PO
   const bc = (await DB.prepare('PRAGMA table_info(fbr_boxes)').all()).results || [];
   for (const c of ['ok_by', 'ok_at']) if (!bc.some(x => x.name === c)) await DB.prepare(`ALTER TABLE fbr_boxes ADD COLUMN ${c} TEXT`).run().catch(e => { if (!/duplicate column/i.test(e.message)) throw e; });
-  await ensureReturnsSlipsTable(DB);
+  await ensureReturnsSlipsTable(DB); await ensureReturnsDraftsTable(DB);   // Create PO numbers count both
 });
 
 // Supabase sometimes answers one call of many with 401 or 5xx: try again before giving up
@@ -25141,11 +25157,11 @@ async function handleFbaReturns(act, body, url, env, user) {
     if (wrong) return bad(wrong.sku + ': ' + wrong.err);
     const sum = new Map(); lines.forEach(l => l.parts.forEach(p => sum.set(p.sku, (sum.get(p.sku) || 0) + p.qty)));
     const items = [...sum].map(([sku, qty]) => ({ sku, qty })), units = items.reduce((a, i) => a + i.qty, 0);
-    const ist = new Date(Date.now() + 5.5 * 3600000).toISOString(), prefix = 'RTN/' + ist.slice(5, 7) + ist.slice(2, 4) + '/', source = 'fba:' + randomHex(12);
+    const ist = new Date(Date.now() + 5.5 * 3600000).toISOString(), prefix = rtnPrefix(), source = 'fba:' + randomHex(12);
     // One transaction: the PO is made only if every piece is still free, and the pieces move only if the PO was made
     const res = await DB.batch([
       DB.prepare(`INSERT INTO returns_slips (slip_date, items_json, line_count, total_qty, created_by, return_no, source, uc_status, uc_requested_by, uc_requested_at)
-        SELECT ?1, ?2, ?3, ?4, ?5, ?6 || printf('%03d', COALESCE((SELECT MAX(CAST(substr(return_no, 10) AS INTEGER)) FROM returns_slips WHERE return_no LIKE ?6 || '%'), 0) + 1), ?7, 'queued', ?5, datetime('now')
+        SELECT ?1, ?2, ?3, ?4, ?5, ${rtnNextSql('?6')}, ?7, 'queued', ?5, datetime('now')
         WHERE (SELECT COUNT(*) FROM fbr_tasks WHERE ${pick}) = ?8 AND (SELECT SUM(qty) FROM fbr_tasks WHERE ${pick}) = ?9`)
         .bind(ist.slice(0, 10), JSON.stringify(items), items.length, units, who, prefix, source, ids.length, pcs),
       DB.prepare(`UPDATE fbr_tasks SET status = 'po', po_no = (SELECT return_no FROM returns_slips WHERE source = ?1), decided_by = ?2, decided_at = datetime('now')

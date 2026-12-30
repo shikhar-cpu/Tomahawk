@@ -1690,7 +1690,7 @@ html .site-header { background: var(--tmh-bg); }
     $('wa-drafts').hidden = !drafts.length || $('view-verify').hidden;
     $('wa-count').textContent = drafts.length || '';
     $('wa-list').innerHTML = drafts.map(function (d) {
-      return '<div class="wa-item' + (d.id === draftId ? ' is-open' : '') + '"><div class="wa-info"><b>' +
+      return '<div class="wa-item' + (d.id === draftId ? ' is-open' : '') + '"><div class="wa-info"><b>' + (d.return_no ? esc(d.return_no) + ' · ' : '') +
         (d.status === 'ready' ? esc(d.line_count) + ' lines' : 'Not read, fill in the lines') + '</b><span>' + esc(fmtDateTime(d.created_at)) + (d.sender ? ' · ' + esc(d.sender) : '') + '</span></div>' +
         (d.id === draftId ? '<span class="state-pill st-ok">Open</span>' : '<button class="btn btn-sm btn-primary" data-draft="' + d.id + '">Open</button>') +
         (canSubmit ? '<button class="btn btn-sm" data-drop="' + d.id + '">Not needed</button>' : '') + '</div>';
@@ -1713,7 +1713,7 @@ html .site-header { background: var(--tmh-bg); }
       clearPhoto();
       img.onload = function () { $('photo-empty').hidden = true; img.hidden = false; zoom = 0; applyZoom(); stage.scrollTo(0, 0); $('scan-btn').disabled = false; };
       img.src = res.data_url;
-      $('photo-name').textContent = 'WhatsApp' + (res.sender ? ' · ' + res.sender : '');
+      $('photo-name').textContent = (res.return_no ? res.return_no + ' · ' : '') + 'WhatsApp' + (res.sender ? ' · ' + res.sender : '');
       lines = [newLine()]; $('slip-date').value = todayISO();
       setDraft(res.id);
       if (res.lines.length) showRead(res); else { renderLines(); toast('This photo was not read. Click Scan slip, or type the lines.', 'err'); }
