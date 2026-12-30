@@ -177,7 +177,7 @@ function draw(){
  const d0=d.d0;
  const ticks=[];for(let hh=Math.ceil(hrs.from/60);hh*60<=hrs.to;hh+=(span>7*3600?2:1))ticks.push(hh);
  const axis='<div class="ax">'+ticks.map(h=>'<span style="left:'+((h*60-A)/span*100)+'%">'+((h+11)%12+1)+(h<12?' AM':' PM')+'</span>').join('')+'</div>';
- const gl=ticks.map(h=>'<i class="gl" style="left:'+((h*60-A)/span*100)+'%"></i>').join('');
+ let gl='';for(let hh=Math.ceil(hrs.from/60);hh*60<=hrs.to;hh++)gl+='<i class="gl" style="left:'+((hh*60-A)/span*100)+'%"></i>';
  let h='<div class="r h"><span>Person</span>'+axis+Object.values(C).map(c=>'<span class="num">'+c[0].replace(' yet','').replace('Idle or locked','Idle')+'</span>').join('')+'<span></span></div>';
  const pcs=d.pcs;
  if(!pcs.length){h+='<div class="empty">'+(ADMIN?'No PC added yet. Press <b>+ Add PC</b> to start.':'Nothing recorded for you yet.')+'</div>'}
