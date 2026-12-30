@@ -3437,8 +3437,9 @@ window.TMSku = (function () {
           return g[i] ? '<span><b style="color:' + x[1] + '">' + g[i] + '</b> ' + x[0] + '</span>' : '';
         }).join('') + '</div>';
       }
+      var failed = t.key === 'requests' ? reqLoadErr : t.key === 'queries' ? qryLoadErr : t.key === 'grievance' ? grvErr : '';   // unknown is not zero
       return '<button class="tile' + (t.urgent ? ' urgent' : '') + (tileFilter === t.key ? ' active' : '') + '" data-f="' + t.key + '" style="--tile-c:' + t.c + '">' +
-        '<div class="tile-n">' + n + '</div><div class="tile-l">' + esc(t.label) + '</div>' + split + '</button>';
+        '<div class="tile-n">' + (failed ? '?' : n) + '</div><div class="tile-l">' + esc(t.label) + '</div>' + split + '</button>';
     }).join('');
     el.querySelectorAll('.tile').forEach(function (t) {
       t.addEventListener('click', function () {
@@ -3595,6 +3596,7 @@ window.TMSku = (function () {
       tr.addEventListener('click', function () { openCase(c); });
       var ab = tr.querySelector('[data-act="esc"]');
       if (ab) ab.addEventListener('click', function (ev) { ev.stopPropagation(); openEsc(c); });
+      if (heldReq(caseRequest(c))) tr.querySelectorAll('[data-act="called"], [data-act="esc"]').forEach(function (b) { b.disabled = true; b.title = 'On hold by Shikhar'; });
       var cb = tr.querySelector('[data-act="called"]');
       if (cb) cb.addEventListener('click', async function (ev) {
         ev.stopPropagation();
@@ -3624,7 +3626,14 @@ window.TMSku = (function () {
   // ── Case popup: both legs + live tracking per leg ──
   // User 26 Dec 2026: popups on this page close only with the X, not by an outside click or Esc.
   var modal = document.getElementById('case-modal');
-  function closeCase() { modal.hidden = true; }
+  // Opening a case adds one history step, so Back closes the case instead of leaving the page
+  var casePushed = false;
+  function hideCase() { modal.hidden = true; }
+  function closeCase() { hideCase(); if (casePushed) { casePushed = false; history.back(); } }
+  window.addEventListener('popstate', function () {
+    if (history.state && history.state.ccCase) { if (modal.hidden) history.back(); return; }   // Forward onto a closed case: step back
+    casePushed = false; if (!modal.hidden) hideCase();
+  });
   document.getElementById('case-close').addEventListener('click', closeCase);
   // J / K (SK 23 Dec 2026: "shorcut j and ke should take is between cases too"): with the popup open,
   // J = next and K = previous in the list behind it (same order as the screen, across pages).
@@ -4033,8 +4042,6 @@ window.TMSku = (function () {
     orderInfo(id).then(function (d) {
       var box = document.getElementById('rq-items'); if (!box || openKey !== key) return;
       var ls = markReported(orderLines(d), r, d), rev = c && c.reverse && !pickupDead(c.reverse) ? pickedText(c.reverse) : {};
-      var gi = document.getElementById('gl-items');   // At a glance: "Bare tool ×1 + 2Ah battery ×2"
-      if (gi && ls.length) gi.innerHTML = ls.map(function (l) { return '<span title="' + esc(l.name || l.sku) + '">' + esc(l.name ? shortTitle(l.name) : l.sku) + '</span> ×' + l.qty; }).join(' + ');
       if (!ls.length || (ls.length === 1 && ls[0].qty < 2)) return;
       box.innerHTML = '<span class="rq-lbl">In this order :</span><div class="oi-list">' + ls.map(function (l) {
         return '<div>' + (l.rep ? '<b>' : '') + '<span class="mono">' + esc(l.sku) + '</span> × ' + l.qty + (l.rep ? '</b>' : '') +
@@ -4279,29 +4286,33 @@ window.TMSku = (function () {
   // once, in the same thread as "We've received your request", with the choices
   // as WhatsApp buttons. Nothing is booked here: book the part / pickup once the
   // customer answers on WhatsApp.
+  var FIX_MAIL_ON = false;   // mirrors SR_FIX_MAIL_ON in worker.js: while off, the choice is only saved (no email)
   var FIX_PARTS = ['Motherboard / PCB', 'Switch', 'Carbon brush set', 'Battery', 'Charger', 'Chain', 'Guide bar', 'Blade', 'Motor', 'Trigger', 'Chuck'];
   function fixSent(r) { return ((r && r.events) || []).filter(function (e) { return e.kind === 'fix_choice' && e.emailed; }); }
   function fixSentHtml(r) {
-    var s = fixSent(r); if (!s.length) return '';
-    var e = s[s.length - 1];
-    return '<span class="cm-muted" style="font-size:12px">Approval mail sent ' + esc(dayLabel(Date.parse(e.at))) + ' (' + (e.mode === 'part' ? 'spare part' : 'must come back') + ')</span> ';
+    var all = ((r && r.events) || []).filter(function (e) { return e.kind === 'fix_choice'; });
+    if (!all.length) return '';
+    var e = all[all.length - 1];
+    return '<span class="cm-muted" style="font-size:12px">' + (e.emailed ? 'Approval mail sent ' : 'Saved, no email, ') + esc(dayLabel(Date.parse(e.at))) + ' (' + (e.mode === 'part' ? 'spare part' : 'must come back') + ')</span> ';
   }
   function fixChoicePanel(r, mode) {
     var box = document.getElementById('req-fix-box'); if (!box) return;
     var done = fixSent(r).filter(function (e) { return e.mode === mode; })[0];
     if (done && !confirm('This approval mail already went on ' + fmtWhen(done.at) + '. It goes only once, the server will refuse a second one. Open anyway?')) return;
     var part = mode === 'part';
-    box.innerHTML = '<div class="cm-sec-title" style="margin-bottom:8px">' + (part ? 'Approve: spare part can fix it' : 'Approve: product must come back') + '</div>' +
+    var goLabel = FIX_MAIL_ON ? 'Send approval mail' : 'Save, no email';
+    box.innerHTML = '<div class="cm-sec-title" style="margin-bottom:8px">' + (part ? 'Part can fix it' : 'Product must come back') + (FIX_MAIL_ON ? '' : ' (save, no email)') + '</div>' +
       '<div class="cm-summary">' +
         (part ? '<div class="span2"><div class="cm-k">Spare part</div><input class="sb-input" id="fx-part" list="fx-parts" maxlength="60" autocomplete="off" placeholder="e.g. Motherboard / PCB">' +
           '<datalist id="fx-parts">' + FIX_PARTS.map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist></div>' +
           '<div><div class="cm-k">Where it goes</div><label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" id="fx-inside"> Part sits inside the machine (local technician fits it)</label></div>' : '') +
-        '<div class="span3 cm-muted">The customer gets one email (same thread as "We\'ve received your request") with ' +
-          (part ? '3 choices: free spare part · courier it to us · home pickup.' : '2 choices: courier it to us · home pickup.') +
-          ' They answer on WhatsApp. Shikhar gets a BCC copy. Nothing is booked yet.</div>' +
+        '<div class="span3 cm-muted">' + (!FIX_MAIL_ON ? 'Saves the team\u2019s decision only. Nothing is sent to the customer and nothing is booked.'
+          : 'The customer gets one email (same thread as "We\'ve received your request") with ' +
+          (part ? '3 choices: free spare part \u00b7 courier it to us \u00b7 home pickup.' : '2 choices: courier it to us \u00b7 home pickup.') +
+          ' They answer on WhatsApp. Shikhar gets a BCC copy. Nothing is booked yet.') + '</div>' +
       '</div>' +
       '<div class="cm-acts" style="border-top:none;padding-top:0;margin-top:12px">' +
-        '<button class="case-act primary" id="fx-go">Send approval mail</button><button class="case-act" id="fx-no">Cancel</button></div>';
+        '<button class="case-act primary" id="fx-go">' + goLabel + '</button><button class="case-act" id="fx-no">Cancel</button></div>';
     box.hidden = false;
     document.getElementById('fx-no').addEventListener('click', function () { box.hidden = true; box.innerHTML = ''; });
     document.getElementById('fx-go').addEventListener('click', async function () {
@@ -4310,15 +4321,16 @@ window.TMSku = (function () {
         body.part = document.getElementById('fx-part').value.trim(); body.inside = document.getElementById('fx-inside').checked;
         if (!body.part) { alert('Write which spare part first.'); return; }
       }
-      if (!confirm('Email ' + (r.email || 'the customer') + ' the approval with the choices?\n\nIt goes only once.')) return;
-      btn.disabled = true; btn.textContent = 'Sending…';
+      if (!FIX_MAIL_ON) body.no_mail = true;
+      else if (!confirm('Email ' + (r.email || 'the customer') + ' the approval with the choices?\n\nIt goes only once.')) return;
+      btn.disabled = true; btn.textContent = FIX_MAIL_ON ? 'Sending…' : 'Saving…';
       try {
         var res = await post('ccFixChoice', body);
         if (!res || !res.ok) throw new Error((res && res.error) || 'failed');
         if (res.warning) alert(res.warning);
-      } catch (e) { alert("Couldn't send: " + e.message); btn.disabled = false; btn.textContent = 'Send approval mail'; return; }
-      btn.textContent = 'Sent \u2713';
-      try { await load(false); openRequest(r.claim_id); } catch (e) { alert('Mail sent. The page did not refresh, press Refresh.'); }
+      } catch (e) { alert("Couldn't save: " + e.message); btn.disabled = false; btn.textContent = goLabel; return; }
+      btn.textContent = FIX_MAIL_ON ? 'Sent \u2713' : 'Saved \u2713';
+      try { await load(false); openRequest(r.claim_id); } catch (e) { alert('Saved. The page did not refresh, press Refresh.'); }
     });
     box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
@@ -6513,7 +6525,7 @@ window.TMSku = (function () {
     stepsCtx = { c: c, r: r, pay: null };
     var pays = casePaysShown(r), refund = c ? refundInfoHtml(c) : '';
     var box = document.getElementById('case-body-modal');
-    box.innerHTML = '<div id="cc-steps"></div>' + (r ? mcfBannerHtml(r) : '') + glanceHtml(c, r, sh, computeSteps(c, r, null)) +
+    box.innerHTML = '<div id="cc-steps"></div>' + (r ? mcfBannerHtml(r) : '') + glanceHtml(r) +
       // The form of the button just clicked opens here, on top
       '<div class="one-task"><div id="cm-confirm" hidden></div><div id="req-close-box" hidden></div><div id="req-compose" hidden></div><div id="req-fix-box" hidden></div><div id="req-mark-box" hidden></div></div>' +
       '<div class="one-grid">' +
@@ -6531,6 +6543,7 @@ window.TMSku = (function () {
       '</div>' +
       (acts ? '<div class="cm-acts one-acts" id="cm-main-acts">' + acts + '</div>' : '');
     modal.hidden = false;
+    if (!casePushed) { history.pushState({ ccCase: true }, ''); casePushed = true; }
     if (!redraw) box.scrollTop = 0;
     // A form opened by a button → bring it into view
     box.querySelectorAll('.one-task > div').forEach(function (el) {
@@ -6551,7 +6564,7 @@ window.TMSku = (function () {
     });
     if (pays) { payView = c ? 'case' : 'req'; payClaim = r.claim_id; } else { payView = null; payClaim = null; }
     if (r) wireRequest(r);
-    wireGlance();
+    wireSameCust();
     fillOrderItems(c, r);
     if (c) wireCase(c, r, legs);
     if (pays) { loadPayment(r, false); loadCoupon(r); }
@@ -6615,11 +6628,28 @@ window.TMSku = (function () {
     return ' <span class="badge ' + (w.on === 'hold' || waitDue(w) ? 'b-red' : 'b-amber') + ' rep-chip" title="' + esc(w.note || '') + '">' +
       esc((WAIT_ON[w.on] || w.on) + (w.who ? ' (' + w.who + ')' : '') + due) + '</span>';
   }
-  // Hold: every action button of the request is locked for staff (worker refuses too); notes stay open
-  function applyHold(r) {
-    var w = waitMark(r); if (!w || w.on !== 'hold' || isBoss()) return;
-    document.querySelectorAll('#req-acts button, #gl-go button, .one-task button, #pay-box button').forEach(function (b) { if (b.id === 'req-more') return; b.disabled = true; b.title = 'On hold by Shikhar \u2014 only notes until he releases it'; });
+  // Hold: for staff EVERY action on the case page is locked (worker refuses too); only notes and read-only
+  // controls stay. Re-applied after every render by the observer, because the payment box, share menu and
+  // call button are drawn later.
+  var HOLD_KEEP = '#case-close, #nt-save, #nt-toggle, #nt-box, #hist-toggle, #req-more, [data-mk="x"], [data-same], .copy-btn, .track-btn, .req-files a, .req-files button';
+  function heldReq(r) { var w = r && waitMark(r); return !!w && w.on === 'hold' && !isBoss(); }
+  function heldForMe() { return heldReq(stepsCtx && stepsCtx.r); }
+  function lockHeld() {
+    if (!heldForMe()) return;
+    document.querySelectorAll('#case-modal button, #case-modal a[href], #case-modal select, #case-modal input, #case-modal textarea').forEach(function (b) {
+      if (b.matches(HOLD_KEEP)) return;
+      if (b.tagName === 'A') { if (b.getAttribute('aria-disabled') !== 'true') { b.setAttribute('aria-disabled', 'true'); b.style.opacity = '.45'; b.title = 'On hold by Shikhar'; } }
+      else if (!b.disabled) { b.disabled = true; b.title = 'On hold by Shikhar \u2014 only notes until he releases it'; }
+    });
   }
+  (function () {
+    var m = document.getElementById('case-modal');
+    new MutationObserver(lockHeld).observe(m, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'href'] });
+    m.addEventListener('click', function (e) {
+      var b = e.target.closest('button, a[href]');
+      if (b && heldForMe() && !b.matches(HOLD_KEEP)) { e.preventDefault(); e.stopImmediatePropagation(); }
+    }, true);
+  })();
   // ── Technical questions (30-Dec-2026): moved by hand, display tab only (WRN/SRN/DRN type unchanged) ──
   function isTech(r) { var ev = ((r && r.events) || []).filter(function (e) { return e.kind === 'recat'; }).pop(); return !!ev && ev.to === 'tech'; }
   // ── "More" panel: marks that need no booking ──
@@ -6705,37 +6735,9 @@ window.TMSku = (function () {
   function itemsFromSkus(v) {   // "TCS-8A, TBA-2AH x2" → "TCS-8A ×1 + TBA-2AH ×2"
     return String(v || '').split(',').map(function (x) { x = x.trim(); if (!x) return ''; var m = /^(.*?)\s+x(\d+)$/i.exec(x); return m ? m[1] + ' ×' + m[2] : x + ' ×1'; }).filter(Boolean).join(' + ');
   }
-  function glanceHtml(c, r, sh, st) {
-    var chip = function (k, v, cls, title) { return '<div class="gl-c' + (cls ? ' ' + cls : '') + '"' + (title ? ' title="' + esc(title) + '"' : '') + '><div class="cm-k">' + k + '</div><div>' + (v || '&#8212;') + '</div></div>'; };
-    var name = (r && r.name) || sh.name, city = (r && r.city) || sh.city;
-    var full = (r && r.product) || (c && c.product) || '', model = modelOf(r, c), short = shortTitle(full);
-    var prod = esc(short || model) + (model && short && key36(short).indexOf(key36(model)) === -1 ? ' · <span class="mono">' + esc(model) + '</span>' : '');
-    var words = r ? splitDesc(r.description).text : '';
-    var bought = r && r.order_date, stage = st ? (st.outcome ? st.outcome.label : st.cur < 7 ? (st.steps[st.cur].label || STEP_DEFS[st.cur][2]) + (mcfEv(r) && !(r && r.case_id) ? ' \u00b7 no action' : '') : 'Done') : '';
-    return '<div class="gl" id="cc-glance">' +
-      chip('Customer', esc(name || '') + (city ? ' <span class="muted">· ' + esc(city) + '</span>' : '')) +
-      chip('Product', prod, '', full) +
-      chip('In the order', '<span id="gl-items">' + esc(itemsFromSkus(r && r.order_skus)) + '</span>') +
-      (r ? chip('Problem', '<span class="gl-t">' + (words ? '\u201c' + esc(words) + '\u201d' : '<span class="muted">(no message)</span>') + '</span>' +
-        (words.length > 60 ? '<button type="button" class="gl-more" id="gl-more">more</button>' : ''), 'gl-prob') : '') +
-      (r ? chip('Purchased', bought ? esc(fmtDay(bought)) + agoText(bought) : '') : '') +
-      (r && !isDRN(r) ? chip('Delivered', '<span id="gl-delivered">' + (r.delivered_at ? esc(fmtDay(String(r.delivered_at).slice(0, 10))) + agoText(r.delivered_at) : delHtml[r.claim_id] || '<span class="muted">Checking\u2026</span>') + '</span>') : '') +
-      (r && !isDRN(r) ? chip('Warranty', wtyPill(r, r.warranty_until)) : '') +
-      '<div class="gl-c gl-next"><div><div class="cm-k">Next step</div><div><b>' + esc(stage) + '</b></div></div><span id="gl-go"></span></div>' +
-      (r ? sameCustHtml(r) : '') +
-    '</div>';
-  }
-  function wireGlance() {   // the one primary button of the bottom bar, repeated in the strip
-    var go = document.getElementById('gl-go'), main = document.querySelector('#cm-main-acts .case-act.primary');
-    if (go && main) {
-      var b = document.createElement('button'); b.type = 'button'; b.className = 'case-act primary'; b.innerHTML = main.innerHTML;
-      if (main.classList.contains('locked')) b.classList.add('locked');
-      b.addEventListener('click', function () { main.click(); }); go.appendChild(b);
-    }
-    wireSameCust();
-    var more = document.getElementById('gl-more');
-    if (more) more.addEventListener('click', function () { var p = more.closest('.gl-prob'); p.classList.toggle('open'); more.textContent = p.classList.contains('open') ? 'less' : 'more'; });
-  }
+  // The "At a glance" chips repeated the Customer / Order / Product tables, so only the
+  // same-customer list stays under the step bar.
+  function glanceHtml(r) { var h = r ? sameCustHtml(r) : ''; return h ? '<div class="gl">' + h + '</div>' : ''; }
   // label | value table (30-Dec-2026). rows: [label, html] — html is already escaped; falsy rows are skipped
   function kvTable(rows) {
     return '<table class="kv-tbl"><tbody>' + rows.filter(Boolean).map(function (x) {
@@ -6858,10 +6860,12 @@ window.TMSku = (function () {
       if (open && !nv && !oow && !drn && !mcfEv(r)) q += '<button type="button" class="case-act" id="req-self">Customer self-shipped</button>';
       // Approve with choices (30-Dec-2026): one approval mail with the customer's options (spare part / courier / pickup)
       if (open && !nv && !oow && !drn && !r.spare_only && !mcfEv(r)) q += fixSentHtml(r) +
-        '<button type="button" class="case-act" id="req-fix-part" title="Mail the customer: free spare part, courier it, or pickup">Approve: spare part can fix it</button>' +
-        '<button type="button" class="case-act" id="req-fix-back" title="Mail the customer: courier it or pickup">Approve: product must come back</button>';
+        '<button type="button" class="case-act" id="req-fix-part">' + (FIX_MAIL_ON ? 'Approve: spare part can fix it' : 'Part can fix it (save, no email)') + '</button>' +
+        '<button type="button" class="case-act" id="req-fix-back">' + (FIX_MAIL_ON ? 'Approve: product must come back' : 'Must come back (save, no email)') + '</button>';
       if (!fin) q += '<button type="button" class="case-act" id="req-more" title="Sent by MCF · Move to Technical · Waiting on… · Hold">More &#9662;</button>';
-      q += fin ? '<button class="case-act" data-k="reopen">Reopen</button>' : '<button class="case-act danger" id="req-close">Close request</button>';
+      // Free part already sent outside the portal: only Shikhar / admin may close (worker refuses too)
+      q += fin ? '<button class="case-act" data-k="reopen">Reopen</button>'
+        : r.foc_state === 'sent_mcf' && !r.case_id && !isBoss() ? '' : '<button class="case-act danger" id="req-close">Close request</button>';
       h += '<span id="req-acts">' + q + '</span>';
     }
     return h;
@@ -6887,7 +6891,6 @@ window.TMSku = (function () {
     on('req-drn-refund', function (b) { startPickup(r, b, 'refund'); });
     on('req-self', function () { if (another() && noteGate()) selfShipPanel(r); });
     on('req-more', function () { markPanel(r); });
-    applyHold(r);
     on('req-fix-part', function () { if (noteGate()) fixChoicePanel(r, 'part'); });
     on('req-fix-back', function () { if (noteGate()) fixChoicePanel(r, 'return'); });
     // Re-book keeps the first booking's job (Refund / Replacement / Repair)
@@ -6899,7 +6902,7 @@ window.TMSku = (function () {
     if (isNV(r)) { if (document.getElementById('vf-box')) { wireVerify(r); invPrefill(r); } return; }
     // Delivered date (website orders): fetched once, then saved on the request
     if (!isDRN(r) && !r.delivered_at && !delHtml[r.claim_id]) {
-      var put = function (html) { delHtml[r.claim_id] = html; ['rq-delivered', 'gl-delivered'].forEach(function (id) { var el = document.getElementById(id); if (el && openReqId === r.claim_id) el.innerHTML = html; }); };
+      var put = function (html) { delHtml[r.claim_id] = html; ['rq-delivered'].forEach(function (id) { var el = document.getElementById(id); if (el && openReqId === r.claim_id) el.innerHTML = html; }); };
       api('ccDeliveredDate&claim_id=' + encodeURIComponent(r.claim_id)).then(function (res) {
         if (res && res.ok && res.delivered_at) { r.delivered_at = res.delivered_at; put(esc(fmtDay(String(res.delivered_at).slice(0, 10))) + agoText(res.delivered_at)); }
         else if (res && res.ok && res.about)
@@ -6908,7 +6911,7 @@ window.TMSku = (function () {
           put('<span class="co-ok">&#10003; Delivered</span><div class="pay-hint">date not shared by ' + esc(r.platform || 'the marketplace') + '</div>');
         else put('<span class="muted" title="' + esc((res && (res.reason || res.error)) || '') + '">' +
           (res && res.status ? esc(String(res.status).replace(/_/g, ' ').toLowerCase()) : 'Not delivered yet') + '</span>');
-      }).catch(function () { ['rq-delivered', 'gl-delivered'].forEach(function (id) { var el = document.getElementById(id); if (el) el.textContent = '—'; }); });
+      }).catch(function () { ['rq-delivered'].forEach(function (id) { var el = document.getElementById(id); if (el) el.textContent = '—'; }); });
     }
   }
 
@@ -7185,7 +7188,7 @@ window.TMSku = (function () {
   // ask for info, send a tip, send a repair quote, not covered, or approve
   // (opens Create Pickup prefilled; booking the pickup approves it). Every
   // action emails the customer (worker: ccClaimAction). ──
-  var requests = [], reqFilter = 'verify', openReqId = null;
+  var requests = [], reqFilter = 'verify', openReqId = null, reqLoadErr = '';
   var reqPS = (function () { try { var v = localStorage.getItem('cc_req_ps'); return v === null ? 50 : +v; } catch (e) { return 50; } })();   // 0 = All
   var reqSort = (function () { try { return localStorage.getItem('cc_req_sort') || 'new'; } catch (e) { return 'new'; } })();
   var reqPage = 1;   // requests pagination — 10 per page, same as the cases list
@@ -7355,8 +7358,9 @@ window.TMSku = (function () {
   async function loadRequests() {
     try {
       var res = await api('ccClaimsList&days=90');
-      if (res && res.ok) requests = res.requests || [];
-    } catch (e) { /* keep last list */ }
+      if (res && res.ok) { requests = res.requests || []; reqLoadErr = ''; }
+      else reqLoadErr = requests.length ? '' : ((res && res.error) || 'Could not load the requests.');
+    } catch (e) { if (!requests.length) reqLoadErr = 'Could not load the requests. Check the internet and refresh.'; }   // else keep last list
   }
 
   function showView(which) {
@@ -7572,7 +7576,7 @@ window.TMSku = (function () {
     // clicking the selected card again shows everything.
     chips.innerHTML = REQ_FILTERS.filter(function (f) { return f.key !== 'all'; }).map(function (f) {
       return '<button class="req-card' + (reqFilter === f.key ? ' on' : '') + (f.key === 'done' ? ' req-card-done' : '') + '" data-k="' + f.key + '">' +
-        '<b>' + requests.filter(f.test).length + '</b><span>' + esc(f.label) + '</span></button>';
+        '<b>' + (reqLoadErr ? '?' : requests.filter(f.test).length) + '</b><span>' + esc(f.label) + '</span></button>';
     }).join('');
     chips.querySelectorAll('.req-card').forEach(function (b) {
       b.addEventListener('click', function () { reqFilter = reqFilter === b.dataset.k ? 'all' : b.dataset.k; reqPage = 1; renderRequests(); });
@@ -7584,6 +7588,11 @@ window.TMSku = (function () {
       return test(r) && colPass('req', r) && (!q || [r.claim_id, r.prev_claim_id, r.name, r.phone, r.order_id, r.product, r.confirmed_product, r.email, r.order_skus, r.confirmed_sku, r.asin].join(' ').toLowerCase().indexOf(q) !== -1);
     });
     var body = document.getElementById('req-body');
+    if (reqLoadErr && !requests.length) {
+      body.closest('table').classList.remove('req-full');
+      body.innerHTML = '<tr><td colspan="9" class="muted">' + esc(reqLoadErr) + '</td></tr>';
+      renderReqPager(0, 1); return;
+    }
     if (!rows.length) {
       body.closest('table').classList.remove('req-full');
       // Searched for a request that already has its pickup booked → it's a case now; link to it.
@@ -9188,7 +9197,7 @@ window.TMSku = (function () {
   function renderQueries() {
     var chips = document.getElementById('qry-chips');
     chips.innerHTML = [['open', 'Open'], ['replied', 'Replied'], ['closed', 'Closed']].map(function (f) {
-      return '<button class="req-card' + (qryFilter === f[0] ? ' on' : '') + '" data-k="' + f[0] + '"><b>' + queries.filter(function (x) { return x.status === f[0]; }).length + '</b><span>' + f[1] + '</span></button>';
+      return '<button class="req-card' + (qryFilter === f[0] ? ' on' : '') + '" data-k="' + f[0] + '"><b>' + (qryLoadErr ? '?' : queries.filter(function (x) { return x.status === f[0]; }).length) + '</b><span>' + f[1] + '</span></button>';
     }).join('');
     chips.querySelectorAll('.req-card').forEach(function (b) { b.addEventListener('click', function () { qryFilter = b.dataset.k; qryPage = 1; renderQueries(); }); });
     var q = document.getElementById('qry-q').value.trim().toLowerCase();

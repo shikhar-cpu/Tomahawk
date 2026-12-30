@@ -4537,7 +4537,16 @@ const portalWorker = {
           ns.forEach(n => { noteOf[n.case_key] = { note: n.note, by: n.by_user, at: String(n.created_at || '').replace(' ', 'T') + 'Z' }; });
         } catch (e) { /* no notes table yet */ }
         const lastNote = r => [noteOf[r.claim_id], noteOf[r.prev_claim_id]].filter(Boolean).sort((x, y) => String(y.at).localeCompare(String(x.at)))[0] || null;
-        return json({ ok: true, requests: rows.map(r => ({ ...r, pay: payOf[r.claim_id] || null, last_note: lastNote(r), events: srEvents(r), events_json: undefined })) });
+        // Answered calls (read only): the page uses it to tell "New" from "To review"
+        const calledOf = {};
+        let callsUnknown = false;
+        try {
+          const cs = (await env.DB.prepare("SELECT case_key, MAX(created_at) at FROM cc_calls WHERE result = 'answered' GROUP BY case_key").all()).results || [];
+          cs.forEach(c => { calledOf[c.case_key] = String(c.at || '').replace(' ', 'T') + 'Z'; });
+        } catch (e) {   // "no table yet" = nobody was called; any other failure = we don't know
+          if (!/no such table/i.test(String(e && e.message))) { callsUnknown = true; console.error('ccClaimsList calls:', e.message); }
+        }
+        return json({ ok: true, calls_unknown: callsUnknown, requests: rows.map(r => ({ ...r, calls_unknown: callsUnknown || undefined, pay: payOf[r.claim_id] || null, last_note: lastNote(r), called_at: calledOf[r.claim_id] || calledOf[r.prev_claim_id] || null, events: srEvents(r), events_json: undefined })) });
       }
       if (request.method === 'GET' && action === 'ccClaimGet') {
         await ensureServiceRequestCols(env.DB);
@@ -4661,6 +4670,7 @@ const portalWorker = {
           if (!row) return json({ ok: false, error: 'No such request' }, 404);
           const user = authResult.user || (await resolveSession(request, env.DB));
           const who = (user && user.username) || 'admin';
+          if (await srHoldBlocksId(env.DB, id, user)) return json({ ok: false, error: 'On hold by Shikhar' }, 400);
           // A double click within 2 minutes is the same share
           const dup = await env.DB.prepare("SELECT id, created_at FROM cc_shares WHERE claim_id = ? AND kind = ? AND created_at >= datetime('now', '-2 minutes') LIMIT 1").bind(id, kind).first();
           if (dup) return json({ ok: true, id: dup.id, dup: true });
@@ -8103,9 +8113,11 @@ const portalWorker = {
           const jt = body.job_type === 'Replacement' ? 'Replacement' : body.job_type === 'Repair' ? 'Repair' : '';
           const ids = (Array.isArray(body.order_ids) ? body.order_ids : []).map(x => String(x || '').trim()).filter(Boolean).slice(0, 10);
           if (!jt || !ids.length) return json({ ok: false, error: 'order_ids and job_type (Repair / Replacement) required' }, 400);
-          const who = ((await resolveSession(request, env.DB)) || {}).username || 'admin';
+          const sessionUser = await resolveSession(request, env.DB);
+          const who = (sessionUser || {}).username || 'admin';
           const rows = (await env.DB.prepare('SELECT id, order_id, direction, claim_id, payload_json FROM delhivery_orders WHERE order_id IN (' + ids.map(() => '?').join(',') + ')').bind(...ids).all()).results || [];
           if (!rows.length) return json({ ok: false, error: 'Orders not found' }, 404);
+          for (const x of rows) if (await srHoldBlocksBooking(env.DB, { order: x.order_id, claim_id: x.claim_id || body.claim_id }, sessionUser)) return json({ ok: false, error: 'On hold by Shikhar' }, 400);
           const stmts = rows.map(r => {
             if (r.direction === 'reverse') return env.DB.prepare('UPDATE delhivery_orders SET job_type = ? WHERE id = ?').bind(jt, r.id);
             const fj = jt === 'Repair' ? 'Repaired' : 'Replacement';
@@ -8397,12 +8409,13 @@ const portalWorker = {
           const who = ((await resolveSession(request, env.DB)) || {}).username || 'unknown';
           const rv = await env.DB.prepare("SELECT * FROM delhivery_orders WHERE order_id = ? AND direction = 'reverse' AND delhivery_ok = 1").bind(oid).first();
           if (!rv) return json({ ok: false, error: 'No booked reverse pickup with that Order ID' }, 404);
+          if (await srHoldBlocksBooking(env.DB, { order: oid, claim_id: rv.claim_id }, await resolveSession(request, env.DB))) return json({ ok: false, error: 'On hold by Shikhar' }, 400);
           if (!rv.received_at) return json({ ok: false, error: 'Mark the parcel Received first' }, 400);
           if (body.undo) {
             const fw = rv.linked_order_id ? await env.DB.prepare("SELECT track_stage, cancelled_at FROM delhivery_orders WHERE order_id = ? AND delhivery_ok = 1").bind(rv.linked_order_id).first() : null;
             if (fw && !fw.cancelled_at && fw.track_stage !== 'Cancelled') return json({ ok: false, error: 'A send-back is already booked — cancel it first.' }, 400);
             await env.DB.prepare('UPDATE delhivery_orders SET repair_done_at = NULL, repair_done_by = NULL WHERE order_id = ?').bind(oid).run();
-            if (rv.claim_id) await srAddEvent(env.DB, rv.claim_id, { by: who, kind: 'note', note: 'Step 5 reopened (Repair done undone)' }, {});
+            if (rv.claim_id) await srAddEvent(env.DB, rv.claim_id, { by: who, kind: 'note', note: 'Inspect & Repair reopened (Repair done undone)' }, {});
             return json({ ok: true });
           }
           if (rv.claim_id) {
@@ -8441,6 +8454,7 @@ const portalWorker = {
           const amount = body.amount == null || body.amount === '' ? null : Number(body.amount);
           const r = await env.DB.prepare("SELECT * FROM delhivery_orders WHERE order_id = ? AND direction = 'reverse' AND delhivery_ok = 1").bind(oid).first();
           if (!r) return json({ ok: false, error: 'Pickup not found' }, 404);
+          if (await srHoldBlocksBooking(env.DB, { order: oid, claim_id: r.claim_id }, await resolveSession(request, env.DB))) return json({ ok: false, error: 'On hold by Shikhar' }, 400);
           if (!r.received_at) return json({ ok: false, error: 'Mark the parcel received first' }, 400);
           if (r.refunded_at) return json({ ok: false, error: 'Already refunded' }, 400);
           if (amount !== null && !(amount > 0)) return json({ ok: false, error: 'Refund amount must be more than 0' }, 400);
@@ -8575,7 +8589,8 @@ const portalWorker = {
           await ensureDelhiveryTable(env.DB);
           const oid = String(body.order_id || '').trim();
           if (!oid) return json({ ok: false, error: 'order_id required' }, 400);
-          const row = await env.DB.prepare("SELECT received_at, bank_submitted_at, resolution, refund_approved_at FROM delhivery_orders WHERE order_id = ? AND direction = 'reverse' AND delhivery_ok = 1").bind(oid).first();
+          const row = await env.DB.prepare("SELECT claim_id, received_at, bank_submitted_at, resolution, refund_approved_at FROM delhivery_orders WHERE order_id = ? AND direction = 'reverse' AND delhivery_ok = 1").bind(oid).first();
+          if (row && await srHoldBlocksBooking(env.DB, { order: oid, claim_id: row.claim_id }, await resolveSession(request, env.DB))) return json({ ok: false, error: 'On hold by Shikhar' }, 400);
           if (!row || !row.received_at) return json({ ok: false, error: 'Mark the parcel received first' }, 400);
           if (row.resolution === 'refund' && !row.refund_approved_at) return json({ ok: false, error: 'Refund must be approved (Admin / Shikhar) first' }, 400);
           const utr = String(body.utr || '').trim().slice(0, 40);
@@ -8619,6 +8634,7 @@ const portalWorker = {
         if (act === 'ekartCreateOrder') {
           await ensureDelhiveryTable(env.DB);
           const o = body.order || {};
+          if (await srHoldBlocksBooking(env.DB, o, await resolveSession(request, env.DB))) return json({ ok: false, error: 'On hold by Shikhar' }, 400);
           const isReverse = o.direction === 'reverse';
           if (isReverse) o.payment_mode = 'Pickup';
           const required = ['name', 'add', 'pin', 'city', 'state', 'phone', 'order', 'payment_mode', 'products_desc', 'quantity', 'total_amount'];
@@ -8664,6 +8680,7 @@ const portalWorker = {
         if (act === 'selfShipCreate') {
           await ensureDelhiveryTable(env.DB);
           const o = body.order || {};
+          if (await srHoldBlocksBooking(env.DB, o, await resolveSession(request, env.DB))) return json({ ok: false, error: 'On hold by Shikhar' }, 400);
           const required = ['name', 'add', 'pin', 'phone', 'order', 'products_desc', 'job_type', 'self_courier'];
           const missing = required.filter(f => o[f] === undefined || o[f] === null || String(o[f]).trim() === '');
           if (missing.length) return json({ ok: false, error: 'Missing required field(s): ' + missing.join(', ') }, 400);
@@ -8737,6 +8754,7 @@ const portalWorker = {
         if (act === 'otherCourierCreate') {
           await ensureDelhiveryTable(env.DB);
           const o = body.order || {};
+          if (await srHoldBlocksBooking(env.DB, o, await resolveSession(request, env.DB))) return json({ ok: false, error: 'On hold by Shikhar' }, 400);
           if (o.direction === 'reverse') return json({ ok: false, error: 'Other courier is for parcels going out only' }, 400);
           const required = ['name', 'add', 'pin', 'phone', 'order', 'products_desc', 'job_type'];
           const missing = required.filter(f => o[f] === undefined || o[f] === null || String(o[f]).trim() === '');
@@ -8831,6 +8849,8 @@ const portalWorker = {
           const oid = String(body.order_id || '').trim();
           if (!oid) return json({ ok: false, error: 'order_id required' }, 400);
           const sessionUser = (await resolveSession(request, env.DB)) || {};
+          const held = await env.DB.prepare('SELECT claim_id FROM delhivery_orders WHERE order_id = ?').bind(oid).first();
+          if (await srHoldBlocksBooking(env.DB, { order: oid, claim_id: held && held.claim_id }, sessionUser)) return json({ ok: false, error: 'On hold by Shikhar' }, 400);
           const r = await env.DB.prepare(
             "UPDATE delhivery_orders SET cust_called_at = ?, cust_called_by = ? WHERE order_id = ? AND COALESCE(direction, 'forward') = 'forward' AND delhivery_ok = 1"
           ).bind(new Date().toISOString(), sessionUser.username || 'unknown', oid).run();
@@ -8841,6 +8861,7 @@ const portalWorker = {
         if (act === 'delhiveryCreateOrder') {
           await ensureDelhiveryTable(env.DB);
           const o = body.order || {};
+          if (await srHoldBlocksBooking(env.DB, o, await resolveSession(request, env.DB))) return json({ ok: false, error: 'On hold by Shikhar' }, 400);
           // Reverse pickup = same Delhivery create call with payment_mode
           // "Pickup": Delhivery collects from the customer (name/add/pin
           // below) and delivers to our pickup_location warehouse.
@@ -11820,6 +11841,8 @@ async function srAction(env, user, b) {
   if (held && held.on === 'hold' && kind !== 'note' && !(user && (user.role === 'admin' || String(user.username || '').toLowerCase() === 'shikhar')))
     return { ok: false, error: 'On hold by Shikhar — only notes until he releases it' };
   // Part already sent outside the portal (Amazon MCF / warehouse): a booking needs an explicit "send another"
+  if ((kind === 'resolve' || kind === 'not_covered') && row.foc_state === 'sent_mcf' && !row.case_id && !canApproveRefund(user))
+    return { ok: false, error: 'Free part already sent. Only Shikhar can close.' };
   if (kind === 'approve' && row.foc_state === 'sent_mcf' && !row.case_id && b.send_another !== true)
     return { ok: false, error: 'A free ' + (row.foc_part || 'part') + ' was already sent (' + (row.foc_why || 'outside the portal') + '). Use "Send another" only if Shikhar says.' };
   if (kind === 'approve' && /^NV-/.test(row.claim_id)) return { ok: false, error: 'Verify the order first (Verify order tab)' };
@@ -11930,7 +11953,8 @@ async function srFixChoice(env, user, b) {
   await ensureServiceRequestCols(env.DB);
   const claimId = String(b.claim_id || '').trim();
   const mode = String(b.mode || '');
-  if (!SR_FIX_MAIL_ON) return { ok: false, error: 'The approval mail is switched off until Shikhar turns it on.' };
+  const noMail = b.no_mail === true;   // save the team's choice only: no email, no lock, nothing sent
+  if (!noMail && !SR_FIX_MAIL_ON) return { ok: false, error: 'The approval mail is switched off until Shikhar turns it on.' };
   if (!claimId || !['part', 'return'].includes(mode)) return { ok: false, error: 'claim_id and mode (part / return) are required' };
   const part = String(b.part || '').replace(/\s+/g, ' ').trim().slice(0, 60);
   const inside = mode === 'part' && b.inside === true;
@@ -11945,8 +11969,13 @@ async function srFixChoice(env, user, b) {
   if (row.warranty_status !== 'Under warranty') return { ok: false, error: 'Only for requests under warranty' };
   if (row.case_id) return { ok: false, error: 'This request already has a case (' + row.case_id + ')' };
   if (row.foc_state === 'sent_mcf' && b.send_another !== true) return { ok: false, error: 'A free ' + (row.foc_part || 'part') + ' was already sent (' + (row.foc_why || 'outside the portal') + ').' };
-  if (!row.email || !validEmail(String(row.email).trim())) return { ok: false, error: 'The request has no valid customer email' };
   const by = (user && user.username) || 'unknown';
+  if (noMail) {
+    await srAddEvent(env.DB, row.claim_id, { by, kind: 'fix_choice', mode, part: part || null, inside, emailed: false,
+      note: (mode === 'part' ? 'Spare part can fix it (' + part + (inside ? ', sits inside the machine' : '') + ')' : 'Product must come back') + ' · saved, no email sent' }, {});
+    return { ok: true, emailed: false };
+  }
+  if (!row.email || !validEmail(String(row.email).trim())) return { ok: false, error: 'The request has no valid customer email' };
   const lockKey = 'fixmail:' + row.claim_id + ':' + mode;
   const lock = await env.DB.prepare('INSERT OR IGNORE INTO tm_settings (key, value) VALUES (?, ?)')
     .bind(lockKey, JSON.stringify({ at: new Date().toISOString(), by })).run();
@@ -12165,6 +12194,19 @@ function srHoldBlocks(row, user) {   // held, and this user is not admin / shikh
   const w = srMarkWaitNow(row);
   return !!w && w.on === 'hold' && !(user && (user.role === 'admin' || String(user.username || '').toLowerCase() === 'shikhar'));
 }
+async function srHoldBlocksId(DB, id, user) {   // by Request ID (old or new)
+  if (!id) return false;
+  await ensureServiceRequestCols(DB);
+  const row = await DB.prepare('SELECT events_json FROM warranty_claims WHERE claim_id = ? OR prev_claim_id = ?').bind(id, id).first();
+  return !!row && srHoldBlocks(row, user);
+}
+// A courier booking names its request in the order ID (R/F + Request ID) or at the start of the remark
+async function srHoldBlocksBooking(DB, o, user) {
+  const re = /((?:TEST-)?(?:WRN|SRN|DRN|NV)-\d{6}-\d+)/;
+  const ids = [o.order, o.remark, o.claim_id].map(v => (re.exec(String(v || '')) || [])[1]).filter(Boolean);
+  for (const id of new Set(ids)) if (await srHoldBlocksId(DB, id, user)) return true;
+  return false;
+}
 async function srCaseMark(env, user, b) {
   await ensureServiceRequestCols(env.DB);
   const claimId = String(b.claim_id || '').trim(), mark = String(b.mark || '');
@@ -12340,6 +12382,7 @@ async function srCallTry(env, user, b) {
   const label = CALL_TRY_KINDS[String(b.kind || '')];
   if (!label) return { ok: false, error: 'Pick Call not received or Unable to reach' };
   const id = String(b.claim_id || '').trim();
+  if (await srHoldBlocksId(env.DB, id, user)) return { ok: false, error: 'On hold by Shikhar' };   // the 3rd try closes the request
   // One guarded UPDATE, so two people clicking together can't count twice
   const row = await env.DB.prepare(
     `UPDATE warranty_claims SET call_tries = COALESCE(call_tries, 0) + 1, call_try_at = datetime('now')
@@ -12495,6 +12538,9 @@ async function exoStartCall(env, user, b, origin) {
   await ensureCcCalls(env.DB);
   const key = String(b.case_key || '').trim().slice(0, 60);
   if (!key) return { ok: false, error: 'No request given' };
+  for (const k of [key].concat(Array.isArray(b.keys) ? b.keys.slice(0, 5) : [])) {
+    if (await srHoldBlocksId(env.DB, String(k).slice(0, 60), user)) return { ok: false, error: 'On hold by Shikhar' };
+  }
   let phone = '';
   for (const k of [key].concat(Array.isArray(b.keys) ? b.keys.slice(0, 5) : [])) { phone = await exoCustomerPhone(env.DB, String(k).slice(0, 60)); if (phone) break; }
   if (!phone) return { ok: false, error: 'No valid mobile number on this request' };
@@ -12564,6 +12610,7 @@ async function srCloseRequest(env, user, b) {
   const row = await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ?').bind(String(b.claim_id || '').trim()).first();
   if (!row) return { ok: false, error: 'No such request' };
   if (srHoldBlocks(row, user)) return { ok: false, error: 'On hold by Shikhar' };
+  if (row.foc_state === 'sent_mcf' && !row.case_id && !canApproveRefund(user)) return { ok: false, error: 'Free part already sent. Only Shikhar can close.' };   // admin / shikhar
   if (['closed', 'not_covered'].includes(row.status)) return { ok: false, error: 'This request is already closed' };
   const key = String(b.reason || '');
   const rs = SR_CLOSE_REASONS[key];
@@ -12783,6 +12830,7 @@ async function srVerify(env, user, b) {
   const id = s(b.claim_id, 40);
   const row = await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ?').bind(id).first();
   if (!row) return { ok: false, error: 'No such request' };
+  if (srHoldBlocks(row, user)) return { ok: false, error: 'On hold by Shikhar' };
   if (!/^(TEST-)?NV-/.test(row.claim_id)) return { ok: false, error: 'Only NV- requests need verifying' };
   if (['closed', 'not_covered'].includes(row.status)) return { ok: false, error: 'This request is closed' };
 
