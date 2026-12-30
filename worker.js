@@ -12161,6 +12161,10 @@ function srMarkWaitNow(row) {   // the open "waiting" mark, or null
   }
   return null;
 }
+function srHoldBlocks(row, user) {   // held, and this user is not admin / shikhar
+  const w = srMarkWaitNow(row);
+  return !!w && w.on === 'hold' && !(user && (user.role === 'admin' || String(user.username || '').toLowerCase() === 'shikhar'));
+}
 async function srCaseMark(env, user, b) {
   await ensureServiceRequestCols(env.DB);
   const claimId = String(b.claim_id || '').trim(), mark = String(b.mark || '');
@@ -12227,6 +12231,7 @@ async function srInvoiceRequest(env, user, b) {
   const id = String(b.claim_id || '').trim();
   const row = await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ?').bind(id).first();
   if (!row) return { ok: false, error: 'No such request' };
+  if (srHoldBlocks(row, user)) return { ok: false, error: 'On hold by Shikhar' };
   if (!/^(TEST-)?NV-/.test(row.claim_id)) return { ok: false, error: 'Only NV- requests (order not verified) use this' };
   if (['closed', 'not_covered'].includes(row.status)) return { ok: false, error: 'This request is closed' };
   const platform = String(b.platform || row.platform || '');
@@ -12558,6 +12563,7 @@ async function srCloseRequest(env, user, b) {
   await ensureServiceRequestCols(env.DB);
   const row = await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ?').bind(String(b.claim_id || '').trim()).first();
   if (!row) return { ok: false, error: 'No such request' };
+  if (srHoldBlocks(row, user)) return { ok: false, error: 'On hold by Shikhar' };
   if (['closed', 'not_covered'].includes(row.status)) return { ok: false, error: 'This request is already closed' };
   const key = String(b.reason || '');
   const rs = SR_CLOSE_REASONS[key];
@@ -12633,6 +12639,7 @@ async function srMediaRequest(env, user, b) {
   await ensureServiceRequestCols(env.DB);
   const row = await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ?').bind(String(b.claim_id || '').trim()).first();
   if (!row) return { ok: false, error: 'No such request' };
+  if (srHoldBlocks(row, user)) return { ok: false, error: 'On hold by Shikhar' };
   if (['closed', 'not_covered'].includes(row.status)) return { ok: false, error: 'This request is closed' };
   const note = String(b.message || '').replace(/\s+\n/g, '\n').trim().slice(0, 600);
   if (!note) return { ok: false, error: 'Write what was wrong with the photos / video first' };
@@ -13200,6 +13207,7 @@ async function rpCreate(env, user, b) {
   const consent = ['call', 'whatsapp', 'website'].includes(String(b.consent || '').toLowerCase()) ? String(b.consent).toLowerCase() : 'website';
   const row = await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ?').bind(claimId).first();
   if (!row) return { ok: false, error: 'No such request' };
+  if (srHoldBlocks(row, user)) return { ok: false, error: 'On hold by Shikhar' };
   if (srIsFree(row)) return { ok: false, error: 'This request is ' + (row.warranty_status === 'Delivery issue' ? 'a delivery issue' : 'under warranty') + ' — no payment needed.' };
   // Send spare part (10-Dec-2026): one 'repair' advance = spare part(s) + delivery, before any pickup.
   const spare = b.spare === true || (!!row.spare_only && kind === 'repair');
@@ -13317,6 +13325,7 @@ async function rpFinal(env, user, claimId) {
   await ensureRepairPaymentsTable(env.DB);
   const row = await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ?').bind(claimId).first();
   if (!row) return { ok: false, error: 'No such request' };
+  if (srHoldBlocks(row, user)) return { ok: false, error: 'On hold by Shikhar' };
   const by = (user && user.username) || 'unknown';
 
   // Bring advance statuses up to date first.
@@ -13392,8 +13401,9 @@ async function rpFinal(env, user, claimId) {
 // status 'skipped' (doc_type 'none'); Undo voids it while no final invoice exists.
 async function rpSkipRepair(env, user, claimId, reason, undo) {
   await ensureRepairPaymentsTable(env.DB);
-  const row = await env.DB.prepare('SELECT claim_id FROM warranty_claims WHERE claim_id = ?').bind(claimId).first();
+  const row = await env.DB.prepare('SELECT claim_id, events_json FROM warranty_claims WHERE claim_id = ?').bind(claimId).first();
   if (!row) return { ok: false, error: 'No such request' };
+  if (srHoldBlocks(row, user)) return { ok: false, error: 'On hold by Shikhar' };
   const by = (user && user.username) || 'unknown';
   const cur = await rpLatest(env.DB, claimId, 'repair');
   if (await rpLatest(env.DB, claimId, 'final')) return { ok: false, error: 'The final invoice is already made — change it in Zoho Books instead.' };
@@ -13431,8 +13441,9 @@ async function rpIsWaived(DB, claimId) {
 async function rpWaive(env, user, claimId, reason, undo) {
   if (!canApproveRefund(user)) return { ok: false, forbidden: true, error: 'Only Admin or Shikhar can mark a request as Free service.' };
   await ensureRepairPaymentsTable(env.DB);
-  const row = await env.DB.prepare('SELECT claim_id, warranty_status FROM warranty_claims WHERE claim_id = ?').bind(claimId).first();
+  const row = await env.DB.prepare('SELECT claim_id, warranty_status, events_json FROM warranty_claims WHERE claim_id = ?').bind(claimId).first();
   if (!row) return { ok: false, error: 'No such request' };
+  if (srHoldBlocks(row, user)) return { ok: false, error: 'On hold by Shikhar' };
   if (srIsFree(row)) return { ok: false, error: 'This request is ' + (row.warranty_status === 'Delivery issue' ? 'a delivery issue' : 'under warranty') + ' — it is already free.' };
   if (!undo && (await env.DB.prepare('SELECT spare_only FROM warranty_claims WHERE claim_id = ?').bind(claimId).first() || {}).spare_only)
     return { ok: false, error: 'Spare parts are always charged — Free service is not available for Send spare part.' };
@@ -13533,7 +13544,7 @@ async function cpnSendEmail(env, c, row) {
     "\n\n—\nThis is an automated email, please don't reply. Need help? WhatsApp us at " + SR_HELP_WHATSAPP + '.', html });
 }
 function cpnClaim(DB, claimId) {
-  return DB.prepare('SELECT claim_id, prev_claim_id, name, email, status FROM warranty_claims WHERE claim_id = ?').bind(claimId).first();
+  return DB.prepare('SELECT claim_id, prev_claim_id, name, email, status, events_json FROM warranty_claims WHERE claim_id = ?').bind(claimId).first();
 }
 // Newest real coupon of a request (also under its earlier ID, e.g. NV- → SRN-).
 function cpnLatest(DB, row) {
@@ -13583,6 +13594,7 @@ async function cpnSend(env, user, b) {
   await ensureCareCouponsTable(env.DB);
   const row = await cpnClaim(env.DB, String(b.claim_id || '').trim());
   if (!row) return { ok: false, error: 'No such request' };
+  if (srHoldBlocks(row, user)) return { ok: false, error: 'On hold by Shikhar' };
   if (SR_FINAL.includes(row.status)) return { ok: false, error: 'This request is closed — no coupon can be sent on it.' };
   const dtype = b.dtype === 'amount' ? 'amount' : 'percent';
   const dvalue = Math.round(Number(b.dvalue) * 100) / 100;
@@ -13781,6 +13793,8 @@ async function rpCheckOne(env, p) {
 async function rpVoid(env, user, claimId, kind) {
   if (!zbConfigured(env)) return { ok: false, error: 'Zoho Books is not connected on the Worker.' };
   await ensureRepairPaymentsTable(env.DB);
+  const row = await env.DB.prepare('SELECT events_json FROM warranty_claims WHERE claim_id = ?').bind(claimId).first();
+  if (row && srHoldBlocks(row, user)) return { ok: false, error: 'On hold by Shikhar' };
   const p = kind
     ? await env.DB.prepare("SELECT * FROM repair_payments WHERE claim_id = ? AND COALESCE(kind, 'repair') = ? AND status = 'pending' ORDER BY id DESC LIMIT 1").bind(claimId, rpKind(kind)).first()
     : await env.DB.prepare("SELECT * FROM repair_payments WHERE claim_id = ? AND COALESCE(kind, 'repair') <> 'final' AND status = 'pending' ORDER BY id DESC LIMIT 1").bind(claimId).first();
@@ -17433,6 +17447,7 @@ async function srDrnToWrn(env, user, b) {
   await ensureServiceRequestCols(env.DB);
   const row = await env.DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ?').bind(String(b.claim_id || '').trim()).first();
   if (!row) return { ok: false, error: 'No such request' };
+  if (srHoldBlocks(row, user)) return { ok: false, error: 'On hold by Shikhar' };
   if (!/^(TEST-)?DRN-/.test(row.claim_id)) return { ok: false, error: 'Only DRN- requests can be converted' };
   if (['closed', 'not_covered'].includes(row.status)) return { ok: false, error: 'This request is closed' };
   if (row.case_id) return { ok: false, error: 'A shipment is already booked on this request (' + row.case_id + ')' };
