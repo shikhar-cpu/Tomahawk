@@ -136,10 +136,22 @@ async function signIn() {
   if (a.ok && a.token) localStorage.setItem(KEY, JSON.stringify({ token: a.token, username: a.user.username, role: a.user.role, display_name: a.user.display_name, allowedApps: a.user.allowedApps || null, sso: true }));
 }
 
+// Practice boxes (Naimuddin, 31-Dec-2026): these three numbers only exist on this page. Nothing about them is sent to the server, so no
+// stock, PO or claim can come from them, and they can be scanned again and again. Barcode label: PRACTICE_BOX_LABEL.pdf in the project files.
+const TEST = { box: '99900000001', aside: '99900000002', done: '99900000003' };
+const im = x => 'https://m.media-amazon.com/images/I/' + x + '._SL160_.jpg';
+const TEST_BOX = { t: TEST.box, nums: [TEST.box], carrier: 'TEST', pcs: 5, test: 1, lines: [['TCD-20K-1B-SSS', 1], ['SCD-12K-1B', 1], ['TCS-12A_2B-3Ah', 3]].map(x => ({ sku: 'TEST ' + x[0], fnsku: '', disp: 'Unsellable', qty: x[1] })) };
+const TEST_IMG = ['51Ws5-gFpOL', '41S6lRG2MyL', '51uOEP1XQiL'];
+function practice(d) {
+  d.boxes.push(TEST_BOX); TEST_BOX.lines.forEach((l, i) => { d.products[l.sku] = { uc: l.sku.slice(5), img: im(TEST_IMG[i]) }; });
+  d.waiting.push(TEST.aside); d.done.push({ t: TEST.done, by: 'Practice', at: new Date().toISOString().slice(0, 19), closed: 0 });
+}
+const isTest = t => Object.values(TEST).includes(t), testBand = t => isTest(t) ? `<div class="info">${T('PRACTICE. Nothing is saved.', 'यह सिर्फ प्रैक्टिस है। कुछ सेव नहीं होगा।')}</div>` : '';
+
 let loadNo = 0;
 async function load() {
   const my = ++loadNo, r = await api('fbrField', {}); if (my !== loadNo) return !!D;
-  if (r.ok) { D = r; failed = ''; } else failed = r.error || NET();
+  if (r.ok) { D = r; practice(D); failed = ''; } else failed = r.error || NET();
   if (view === 'scan' && !busy) draw(true);
   return !!r.ok;
 }
@@ -204,6 +216,7 @@ function bar() {
 }
 async function save() {
   if (busy || C.some(c => !counted(c))) return;
+  if (box.test) { try { sessionStorage.removeItem(draft(box)); } catch (e) {} failed = ''; say1 = { t: box.t }; return go('saved'); }
   busy = true; hold(T('Saving. Please wait', 'सेव हो रहा है। रुकिए'));
   const t = box.t, lines = box.lines.map((l, i) => ({ sku: l.sku, fnsku: l.fnsku, disp: l.disp, ...nums(i) }));
   try {
@@ -233,7 +246,7 @@ const S = {
   box: () => {
     const b = box, sell = l => /^sellable$/i.test(l.disp), kinds = [[b.lines.some(sell), 'g', 'cart', T('Sellable', 'बेचने लायक')], [b.lines.some(l => l.disp && !sell(l)), '', 'no', T('Non sellable', 'बेचने लायक नहीं')]].filter(k => k[0]);
     return `<div class="top"><div><h1>${T('Box', 'बॉक्स')} ${esc(show(b.t))}</h1><small>${esc(b.carrier)}, ${b.lines.length} ${T(b.lines.length > 1 ? 'products' : 'product', 'प्रोडक्ट')}, ${b.pcs} ${T('pcs', 'पीस')}</small></div></div>
-    <div class="kinds">${kinds.map(k => `<span class="kind ${k[1]}">${ic(k[2])}${k[3]}</span>`).join('')}</div>${b.nums.length > 1 ? `<div class="info">${T(b.nums.length + ' boxes came together. Count all of them here.', b.nums.length + ' बॉक्स साथ आए हैं। सबका सामान यहीं गिनें।')}</div>` : ''}${failed ? `<div class="info err" role="alert" id="err">${esc(failed)}</div>` : ''}
+    ${testBand(b.t)}<div class="kinds">${kinds.map(k => `<span class="kind ${k[1]}">${ic(k[2])}${k[3]}</span>`).join('')}</div>${b.nums.length > 1 ? `<div class="info">${T(b.nums.length + ' boxes came together. Count all of them here.', b.nums.length + ' बॉक्स साथ आए हैं। सबका सामान यहीं गिनें।')}</div>` : ''}${failed ? `<div class="info err" role="alert" id="err">${esc(failed)}</div>` : ''}
     <div class="items">${b.lines.map((l, i) => { const p = D.products[l.sku] || {}, c = C[i], m = note(i), one = l.qty === 1; return `<div class="it ${c.m === 1 ? 'ok' : c.m === 2 ? 'bad' : ''}"><div class="hd">${p.img ? `<img alt="" loading="lazy" referrerpolicy="no-referrer" src="${esc(p.img)}">` : `<div class="noimg">${ic('box')}</div>`}<div class="nm">${esc(p.uc || l.sku)}${p.uc && p.uc !== l.sku ? `<small>${esc(l.sku)}</small>` : ''}${kinds.length > 1 ? `<small>${esc(l.disp)}</small>` : ''}</div><div class="q">${l.qty}<small>${T(one ? 'pc' : 'pcs', 'पीस')}</small></div></div>
       <div class="two"><button class="b g ${c.m === 1 ? 'on' : ''}" aria-pressed="${c.m === 1}" data-g="${i}">${ic('ok')}${one ? T('Good', 'ठीक') : T('All good', 'सब ठीक')}</button><button class="b r ${c.m === 2 ? 'on' : ''}" aria-pressed="${c.m === 2}" data-p="${i}">${ic('warn')}${T('Problem', 'दिक्कत')}</button></div>
       ${c.m === 2 ? `<div class="num">${[['g', 'ok', T('Good', 'ठीक')], ['d', 'crack', T('Damaged', 'टूटा')], ['w', 'x', T('Wrong item', 'गलत सामान')]].map(k => `<label>${ic(k[1])}${k[2]}<input inputmode="numeric" maxlength="4" autocomplete="off" data-n="${i}" data-k="${k[0]}" value="${esc(c[k[0]])}"></label>`).join('')}</div><div class="msg ${m[0]}" id="m${i}">${m[1]}</div>` : ''}</div>`; }).join('')}</div>
@@ -254,7 +267,7 @@ function head() {
 }
 function draw(quiet) {
   const q = $('q'), old = q ? q.value : '', foc = q && document.activeElement === q;
-  $('v').innerHTML = S[view](); if (view === 'box') bar();
+  $('v').innerHTML = (['saved', 'aside', 'again'].includes(view) ? testBand(say1.t) : '') + S[view](); if (view === 'box') bar();
   const n = $('q'); if (n) { n.value = quiet ? old : ''; if (foc || !touch) n.focus({ preventScroll: true }); }
   if (view === 'box' && failed && $('err')) $('err').scrollIntoView({ block: 'center' });
 }
