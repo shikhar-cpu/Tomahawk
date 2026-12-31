@@ -770,6 +770,16 @@ html:not([data-theme="light"]) .age-amber { color: var(--accent); }
 .case-table td.name-cell, .case-table td.prod-cell, .case-table td.ref-cell, .case-table td.need-cell .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: none; }
 .case-table td.ref-cell .sub { overflow: hidden; text-overflow: ellipsis; }
 .case-table td.need-cell { white-space: normal; }
+/* In process has no What's needed column (user 31-Dec-2026); the problem tag sits next to Status there */
+#case-table.no-need col:nth-child(7), #case-table.no-need th:nth-child(7), #case-table.no-need td.need-cell { display: none; }
+#case-table.no-need col:nth-child(6) { width: 21% !important; }
+#case-table.no-need col:nth-child(8) { width: 9% !important; }
+#case-table.no-need col:nth-child(9) { width: 13% !important; }
+#case-table.no-need .act-2 { align-items: flex-end; }
+#case-table.no-need .act-2 .row-btn { padding: 6px 13px; }
+#case-table:not(.no-need) .rb-verify { white-space: normal; padding: 4px 8px; line-height: 1.25; }   /* narrow Action column: two lines on small screens */
+.st-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.st-line .dsp-tag { margin-top: 0; }
 /* Latest internal note, one line above the issue (23-Nov-2026) */
 .case-table .nt-line { font-size: 11.5px; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 2px; }
 /* Column-header filter (▾ at the end of the header) */
@@ -3080,7 +3090,8 @@ window.TMSku = (function () {
     if (st.label === 'Arrived') sub = fmtMs(tsMs((scannedIn(c.reverse) ? c.reverse : c.forward).arrived_at));
     // Same badge as before: truck facing left = coming to us, right = going to the customer.
     // Payment chip (SRN cases) from the request behind the case — same as New requests
-    return badgeHtml(st) + payChip(caseRequest(c)) + (sub ? '<div class="sub st-sub">' + esc(sub) + '</div>' : '');
+    var tag = tileFilter === 'inprocess' ? cpTag(c) : '';   // no What's needed column there
+    return (tag ? '<div class="st-line">' + badgeHtml(st) + payChip(caseRequest(c)) + tag + '</div>' : badgeHtml(st) + payChip(caseRequest(c))) + (sub ? '<div class="sub st-sub">' + esc(sub) + '</div>' : '');
   }
 
   // What's needed: the one thing to do about this case right now —
@@ -3150,7 +3161,7 @@ window.TMSku = (function () {
     if (c.call && (window.TM_ROLE === 'admin' || window.TM_ROLE === 'manager'))
       return '<button class="row-btn rb-amber" data-act="called" title="Mark that the customer has been called">Called &#10003;</button>';
     if (e && !e.raised) return '<button class="row-btn rb-red" data-act="esc">' + (e.followup ? 'Re-escalate' : 'Raise ticket') + '</button>';
-    if (toVerify(c) && scannedIn(c.reverse || c.forward)) return '<button class="row-btn rb-amber" data-act="open">Verify</button>';   // not scanned in yet = Vijay's turn (31-Dec-2026)
+    if (toVerify(c) && scannedIn(c.reverse || c.forward)) return '<button class="row-btn rb-amber rb-verify" data-act="open">Verify Good/Bad</button>';   // not scanned in yet = Vijay's turn (31-Dec-2026)
     return '';
   }
 
@@ -3501,10 +3512,11 @@ window.TMSku = (function () {
       groupEnd = rows.filter(function (c, i) { return rows[i + 1] && inProcRank(rows[i + 1]) !== inProcRank(c); });
     }
     navCases = rows.slice();   // J/K (SK 23 Dec): the whole list in screen order, all pages
-    var table = document.getElementById('case-table');
+    var table = document.getElementById('case-table'), cols = inProc ? 8 : 9;
+    table.classList.toggle('no-need', inProc);
     table.classList.toggle('grouped', grouped || !rows.length);   // 'grouped' = natural row height
     var body = document.getElementById('case-body');
-    if (!rows.length) { body.innerHTML = '<tr><td colspan="9" class="muted">' + (grouped ? 'Nothing needs attention right now.' : 'No cases match.') + '</td></tr>'; renderPager(0, 1); return; }
+    if (!rows.length) { body.innerHTML = '<tr><td colspan="' + cols + '" class="muted">' + (grouped ? 'Nothing needs attention right now.' : 'No cases match.') + '</td></tr>'; renderPager(0, 1); return; }
     var total = rows.length, totalPages = 1;
     if (!grouped) {
       totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
@@ -3532,7 +3544,7 @@ window.TMSku = (function () {
       for (var i = rows.length; i < PAGE_SIZE; i++) {
         var pad = document.createElement('tr');
         pad.setAttribute('aria-hidden', 'true');
-        pad.innerHTML = '<td colspan="9">&nbsp;<div class="sub">&nbsp;</div></td>';
+        pad.innerHTML = '<td colspan="' + cols + '">&nbsp;<div class="sub">&nbsp;</div></td>';
         body.appendChild(pad);
       }
     }
