@@ -350,6 +350,8 @@ html, body { overflow-x: hidden; }
 .wait { display: flex; gap: 14px; align-items: center; background: var(--bg-raised); border-color: var(--border-default); } .wait h3 { margin-bottom: 2px !important; }
 .wait i { width: 34px; height: 34px; flex: none; border-radius: 50%; border: 4px solid var(--border-default); border-top-color: var(--hero, #F5A800); animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+.hold { position: fixed; inset: 0; z-index: 300; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; background: rgba(0,0,0,.72); color: #fff; font-size: 18px; font-weight: 700; text-align: center; touch-action: none; }
+.hold[hidden] { display: none; } .hold i { width: 56px; height: 56px; border-radius: 50%; border: 6px solid rgba(255,255,255,.25); border-top-color: #F5A800; animation: spin .8s linear infinite; } .hold span { font-size: 15px; font-weight: 500; }
 .res h3 { font-size: 18px; margin-bottom: 10px; }
 .ok { background: var(--c-green-dim); border-color: var(--c-green-border); } .ok h3 { color: var(--c-green); }
 .no { background: var(--c-red-dim); border-color: var(--c-red-border); } .no h3 { color: var(--c-red); }
@@ -746,12 +748,15 @@ html.fix-only .fix { background: none; border: 0; padding: 0; } html.fix-only #f
   }
   $('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { fixTab = +b.dataset.t; drawCards(); } });
   $('fix-l').addEventListener('click', async e => {
-    const b = e.target.closest('.rc > button'); if (!b || b.disabled || Date.now() - drawnAt < 600) return;   // a card just left: a quick second tap must not hit the next one
+    const b = e.target.closest('.rc > button'); if (!b || b.disabled || handing || Date.now() - drawnAt < 600) return;   // a card just left: a quick second tap must not hit the next one
     const box = b.closest('.rc'), id = +box.dataset.id, op = b.dataset.op, was = b.innerHTML, old = box.querySelector('.err');
     if (old) old.remove();
     const all = box.querySelectorAll('button'); all.forEach(x => { x.disabled = true; }); b.textContent = 'Saving…'; handing++;
-    const r = await api('ccRepairHand', { id, op });
-    handing--;
+    // The whole screen waits until the server has answered, so a second or wrong tap can't happen (Naimuddin, 31-Dec-2026)
+    $('hold').innerHTML = '<i></i>' + { give: 'Sending for repair…', done: 'Saving Repair Done…', back: 'Moving back…' }[op] + '<span>' + esc(box.querySelector('.rc-i b').textContent) + '</span>'; $('hold').hidden = false;
+    if (document.activeElement) document.activeElement.blur();
+    let r; try { r = await Promise.race([api('ccRepairHand', { id, op }), new Promise(ok => setTimeout(ok, 30000, { ok: false, error: 'No answer for 30 seconds. Check the internet and tap again.' }))]); }   // the server saves a repeated tap only once
+    finally { handing--; $('hold').hidden = true; }
     if (r.ok && !r.done) { fix.forEach(p => { if (p.id === id) { p.given_at = r.given_at; p.given_by = r.given_by; } }); }
     else if (r.ok || r.gone) fix = fix.filter(p => p.id !== id);
     else { all.forEach(x => { x.disabled = false; }); b.innerHTML = was; b.insertAdjacentHTML('beforebegin', '<p class="err" role="alert">Not saved. ' + esc(r.error || 'Try again.') + '</p>'); return; }
@@ -963,5 +968,6 @@ html.fix-only .fix { background: none; border: 0; padding: 0; } html.fix-only #f
   })();
 })();
 </script>
+<div class="hold" id="hold" role="alert" aria-live="assertive" hidden></div>
 </body>
 </html>
