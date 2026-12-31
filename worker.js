@@ -829,6 +829,60 @@ async function taskGroupSend(env, ts) {
   }
 }
 
+// Putaway pending alert (31-Dec-2026), same group, tags Naimuddin. A return whose PO is made but whose putaway is not
+// done for more than 2 hours: one alert per PO. What is still open next morning comes again in one 10 AM list.
+// 10 AM–8 PM, Monday to Saturday. Only uploaded return slips (Returns Upload and WhatsApp photos), not Create PO in FBA Returns.
+const TASK_RET_TEST_ID = '2026-12-31';   // change + push = one more TEST message on the next */15 tick
+const TASK_RET_HOURS = 2;
+const taskMs = t => Date.parse(String(t || '').replace(' ', 'T').replace(/Z?$/, 'Z'));
+// Pure: open slips -> PO made but putaway open, and PO not made yet
+function taskReturnsSplit(slips, drafts) {
+  const putaway = [], noPo = [];
+  for (const s of slips) {
+    let st = null; try { st = JSON.parse(s.uc_steps_json || 'null'); } catch (e) {}
+    const x = { no: s.return_no || 'RTN-' + String(s.id).padStart(5, '0'), qty: s.total_qty };
+    if (s.uc_status === 'partial' || (st && st.po === 'done')) putaway.push({ ...x, at: s.uc_pushed_at || s.created_at });
+    else if (s.uc_status !== 'pushed') noPo.push({ ...x, at: s.created_at });
+  }
+  for (const d of drafts) noPo.push({ no: d.return_no || 'Photo ' + d.id, at: d.created_at });
+  const old = (a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : a.no < b.no ? -1 : 1;
+  return { putaway: putaway.sort(old), noPo: noPo.sort(old) };
+}
+function taskReturnsPart(label, a, now) {
+  const age = t => { const m = Math.max(0, Math.floor((now - taskMs(t)) / 60000)); return m < 60 ? m + ' min' : m < 2880 ? Math.floor(m / 60) + ' h' : Math.floor(m / 1440) + ' days'; };
+  const l = a.map(x => x.no + ' - ' + (x.qty ? x.qty + ' pcs, ' : '') + age(x.at));
+  return ['*' + label + ' : ' + a.length + '*'].concat(l.length > 5 ? l.slice(0, 3).concat('+' + (l.length - 3) + ' more') : l).join('\n');
+}
+async function taskReturnsSend(env, ts) {
+  const DB = env.DB, now = ts || Date.now(), ist = new Date(now + 5.5 * 3600 * 1000), h = ist.getUTCHours();
+  if (!TASK_GROUP_ON || !env.TEAM_PASSWORD || !env.ALERT_KEY || h < TASK_SEND_H || h >= 20) return;
+  await ensureRotpTables(DB); await ensureReturnsSlipsTable(DB); await ensureReturnsDraftsTable(DB);
+  const q = s => DB.prepare(s).all().then(r => r.results || []);
+  const slips = await q("SELECT id, return_no, total_qty, created_at, uc_pushed_at, COALESCE(uc_status, 'pending') AS uc_status, uc_steps_json FROM returns_slips WHERE COALESCE(uc_status, 'pending') <> 'pushed' AND COALESCE(source, '') NOT LIKE 'fba:%'");
+  const post = async (text, note) => {
+    try { await rotpGroupPost(env, text, TASK_GROUP_NAME, ['Naimuddin']); await rotpLog(DB, '', '', 'group-sent', note); return true; }
+    catch (e) { await rotpLog(DB, '', '', 'group-failed', note + ': ' + e.message); return false; }
+  };
+  if ((await saGetSetting(DB, 'task_ret_test')) !== TASK_RET_TEST_ID) {
+    const L = taskReturnsSplit(slips, await q("SELECT id, return_no, created_at FROM returns_slip_drafts WHERE status IN ('unread', 'ready')"));
+    if (!L.putaway.length) L.putaway.push({ no: 'SAMPLE, not real: RTN/0000/000', qty: 50, at: new Date(now - 3 * 3600000).toISOString() });
+    if (await post('TEST MESSAGE\nReturns pending, ' + rotpDateLabel() + '\n\n' + taskReturnsPart('PO made, putaway not done', L.putaway, now) + '\n\n' +
+      taskReturnsPart('Slip uploaded, PO not made', L.noPo, now), 'TEST returns pending')) await saSetSetting(DB, 'task_ret_test', TASK_RET_TEST_ID);
+  }
+  if (ist.getUTCDay() === 0) return;
+  // { return number: { at: first time its PO was seen (a failed putaway check must not restart the clock), sent } }
+  let seen = {}; const was = await saGetSetting(DB, 'task_ret_seen');
+  try { seen = JSON.parse(was || '{}') || {}; } catch (e) {}
+  const open = taskReturnsSplit(slips, []).putaway, next = {};
+  for (const x of open) { next[x.no] = seen[x.no] || { at: x.at }; x.at = next[x.no].at; }
+  const late = open.filter(x => now - taskMs(x.at) > TASK_RET_HOURS * 3600000);
+  const morning = (await saGetSetting(DB, 'task_ret_morning')) !== rotpTodayIST();
+  const due = morning ? late : late.filter(x => !next[x.no].sent);
+  const ok = !due.length || await post('Returns, ' + rotpDateLabel() + '\n\n' + taskReturnsPart('Putaway pending more than ' + TASK_RET_HOURS + ' hours', due, now), 'putaway pending: ' + due.map(x => x.no).join(', ').slice(0, 300));
+  if (ok) { for (const x of due) next[x.no].sent = 1; if (morning) await saSetSetting(DB, 'task_ret_morning', rotpTodayIST()); }
+  if (JSON.stringify(next) !== (was || '{}')) await saSetSetting(DB, 'task_ret_seen', JSON.stringify(next));
+}
+
 // Cron: 8:00 PM–8:59 PM IST ticks clear the day's OTPs and lists (also from the log).
 function rotpIsClearWindow(ts) {
   return new Date(ts + 5.5 * 3600 * 1000).getUTCHours() === ROTP_DAY_END_H;
@@ -9753,6 +9807,7 @@ const portalWorker = {
       ctx.waitUntil(rotpGroupTest(env).catch(err => console.error('return otp test:', err.message)));
     }
     ctx.waitUntil(taskGroupSend(env, event.scheduledTime).catch(err => console.error('pending cases group:', err.message)));   // 30-Dec-2026
+    ctx.waitUntil(taskReturnsSend(env, event.scheduledTime).catch(err => console.error('returns pending group:', err.message)));   // 31-Dec-2026
     if (rotpIsClearWindow(event.scheduledTime || Date.now())) {
       ctx.waitUntil(rotpClearDay(env).catch(err => console.error('return otp clear:', err.message)));
     }
