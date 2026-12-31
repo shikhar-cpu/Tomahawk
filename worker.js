@@ -791,7 +791,8 @@ const TASK_PEOPLE = [
   { name: 'Faique', parts: [['WRN Cases', 'WRN'], ['NV Cases', 'NV'], ['Send back pending', 'sendback']] }
 ];
 function taskText(person, lists, when) {
-  return '@' + person.name + ' pending cases, ' + when + '\n\n' + person.parts.map(([label, k]) => {
+  // No "@" in the text: SK's sender refuses it in this group, the tag comes from "mentions"
+  return 'Pending cases for ' + person.name + ', ' + when + '\n\n' + person.parts.map(([label, k]) => {
     const a = lists[k], show = a.length > 5 ? a.slice(0, 3).concat('+' + (a.length - 3) + ' more') : a;
     return ['*' + label + ' : ' + a.length + '*'].concat(show).join('\n');
   }).join('\n\n');
