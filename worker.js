@@ -11435,6 +11435,7 @@ async function refreshDelhiveryStages(env, force) {
       const s = sd && sd.Shipment;
       if (!s || !s.AWB) return;
       const d = deriveDelhiveryStage(s, dirOf[String(s.AWB)]);
+      if (d.stage === 'Created' && dirOf[String(s.AWB)] !== 'reverse' && clientCancelled(s)) d.stage = 'Cancelled';
       stmts.push(env.DB.prepare(
         "UPDATE delhivery_orders SET track_stage = ?, track_status = ?, reattempts = ?, tracked_at = datetime('now'), delivered_at = COALESCE(delivered_at, ?), scan_info = ? WHERE waybill = ?"
       ).bind(d.stage, d.rawStatus, d.reattempts, delhiveryDeliveredAt(s, d.stage), delhiveryScanInfo(s), String(s.AWB)));
@@ -11516,6 +11517,15 @@ function deriveDelhiveryStage(s, direction) {
 // already shows it Cancelled. Treat that as Cancelled too.
 function preCancel(status, instr) {
   return /cancel/.test(instr) && /^(manifested|not picked|open|scheduled|pending pickup)?$/.test(status);
+}
+
+// 31-Dec-2026: a parcel we cancel on the Delhivery panel before pickup (FWRN-261230-11, FWRN-261026-02)
+// ends as "Not Picked" + "Shipment not received from client", never the word "cancel". Parcels still
+// waiting say "Manifested" + "Shipment not ready for pickup". Forward parcels only, scans from Dec 2026 on.
+function clientCancelled(s) {
+  const st = s.Status || {};
+  return /^not picked$/i.test(String(st.Status || '').trim()) && /not received from client/i.test(String(st.Instructions || '')) &&
+    String(st.StatusDateTime || '') >= '2026-12-01';
 }
 
 // Reverse-pickup stage from the same Delhivery fields (see note above
