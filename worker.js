@@ -26129,9 +26129,10 @@ const FBR_NEXT = {   // kind → decisions allowed from "todo"
   missing: ['claim', 'found'], wrong: ['putaway', 'claim', 'scrap']
 };
 
-// Short in one box, extra in another: same Amazon SKU in the same removal order cancels out. Worked out
-// from the counts every time, nothing is stored, so a recount or a late box always gives the right answer.
-// kind 'extra' rows = extra pieces somebody accepted. amz is needed only for the waiting part.
+// Short in one box, extra in another: same Amazon SKU cancels out. First inside the same removal order;
+// what is left also cancels out between different orders, once every box of both orders is checked (or the
+// wait is over). Worked out from the counts every time, nothing is stored, so a recount or a late box
+// always gives the right answer. kind 'extra' rows = extra pieces somebody accepted.
 async function fbrMatch(DB, amz) {
   const [bx, tk] = await Promise.all([
     DB.prepare("SELECT tracking, order_id, state, lines_json, done_at, ok_by FROM fbr_boxes WHERE state != 'arrived' ORDER BY done_at, tracking").all(),
@@ -26139,7 +26140,7 @@ async function fbrMatch(DB, amz) {
   ]);
   const boxes = bx.results || [], tasks = tk.results || [], now = Date.now(), my = new Map(boxes.map(b => [b.tracking, b]));
   const open = new Map(), dlv = new Map();   // order → boxes still to be checked · box → when Amazon said Delivered
-  if (amz) amz.boxes.forEach(x => {
+  amz.boxes.forEach(x => {
     const m = my.get(x.t) || x.nums.map(n => my.get(n)).find(Boolean);
     if (m) { if (x.dlv) dlv.set(m.tracking, x.dlv); } else if (fbrPlace(x, now) !== 'old') open.set(x.order, (open.get(x.order) || 0) + 1);
   });
@@ -26154,16 +26155,22 @@ async function fbrMatch(DB, amz) {
   extra.forEach(e => { e.rest = Math.max(0, e.qty - tasks.filter(k => k.kind === 'extra' && k.tracking === e.t && k.sku === e.sku).reduce((a, k) => a + k.qty, 0)); });
   const short = {}, claims = new Map();
   tasks.filter(k => k.kind === 'missing' && my.has(k.tracking)).forEach(k => {
-    const o = my.get(k.tracking).order_id;
-    if (k.status === 'claim') return claims.set(o + '|' + k.sku, (claims.get(o + '|' + k.sku) || 0) + k.qty);
-    const s = short[k.id] = { left: k.qty, found: [] };
+    if (k.status === 'claim') claims.set(k.sku, (claims.get(k.sku) || 0) + k.qty);
+    else short[k.id] = { left: k.qty, found: [] };
+  });
+  const pair = ok => tasks.filter(k => short[k.id]).forEach(k => {
+    const s = short[k.id], o = my.get(k.tracking).order_id;
     extra.forEach(e => {
-      const q = o && e.order === o && e.sku === k.sku ? Math.min(s.left, e.rest) : 0; if (!q) return;
+      const q = e.sku === k.sku && ok(k, e, o) ? Math.min(s.left, e.rest) : 0; if (!q) return;
       s.left -= q; e.rest -= q; s.found.push([e.t, q]); e.to.push([k.tracking, q]);
     });
-    if (s.left) s.wait = wait(k.tracking);
   });
-  extra.forEach(e => { if (e.rest) { e.wait = wait(e.t); e.claim = claims.get(e.order + '|' + e.sku) || 0; } });
+  pair((k, e, o) => o && e.order === o);
+  pair((k, e) => !wait(k.tracking) && !wait(e.t));
+  // Still open: wait for its own order, or for the other order that holds a possible match (else it would be claimed too early)
+  const left = tasks.filter(k => short[k.id] && short[k.id].left), some = (l, t) => l.map(t).find(Boolean) || null;
+  left.forEach(k => { short[k.id].wait = wait(k.tracking) || some(extra.filter(e => e.rest && e.sku === k.sku), e => wait(e.t)); });
+  extra.forEach(e => { if (e.rest) { e.wait = wait(e.t) || some(left.filter(k => k.sku === e.sku), k => wait(k.tracking)); e.claim = claims.get(e.sku) || 0; } });
   // On hold: something in the box is still open (short, extra, damaged or wrong) and nobody approved it
   const bad = new Set(tasks.filter(k => k.kind === 'damaged' || k.kind === 'wrong' || (k.kind === 'missing' && short[k.id] && short[k.id].left)).map(k => k.tracking));
   extra.forEach(e => { if (e.rest) bad.add(e.t); });
@@ -26334,7 +26341,7 @@ async function handleFbaReturns(act, body, url, env, user) {
   // Box on hold (admin only): let its good pieces go on a PO. The open short, extra, damaged and wrong pieces stay open. { t, undo? }
   if (act === 'fbrApprove') {
     const t = String(b.t || '');
-    if (!b.undo && !(await fbrMatch(DB)).hold.includes(t)) return bad('This box is not on hold any more. Please refresh.', 409);
+    if (!b.undo && !(await fbrMatch(DB, await fbrAmazon(env))).hold.includes(t)) return bad('This box is not on hold any more. Please refresh.', 409);
     const r = b.undo
       ? await DB.prepare("UPDATE fbr_boxes SET ok_by = NULL, ok_at = NULL WHERE tracking = ? AND ok_by IS NOT NULL").bind(t).run()
       : await DB.prepare("UPDATE fbr_boxes SET ok_by = ?2, ok_at = datetime('now') WHERE tracking = ?1 AND state = 'received' AND ok_by IS NULL").bind(t, who).run();
@@ -26345,7 +26352,7 @@ async function handleFbaReturns(act, body, url, env, user) {
   // Whole box: every piece waiting for the shelf is put away, or that is undone. { t, undo? }
   if (act === 'fbrPutaway') {
     const t = String(b.t || '');
-    if (!b.undo && (await fbrMatch(DB)).hold.includes(t)) return bad(FBR_HELD, 409);
+    if (!b.undo && (await fbrMatch(DB, await fbrAmazon(env))).hold.includes(t)) return bad(FBR_HELD, 409);
     const r = b.undo
       ? await DB.prepare(`UPDATE fbr_tasks SET status = CASE kind WHEN 'good' THEN 'todo' ELSE 'putaway' END,
           decided_by = CASE WHEN note = 'putaway done' AND kind = 'good' THEN NULL ELSE decided_by END,
@@ -26362,7 +26369,7 @@ async function handleFbaReturns(act, body, url, env, user) {
   // ── E3 PO for good pieces ── same queue as Returns Upload (returns_slips), so SK's script makes PO → GRN,
   // the team does QC + putaway in Uniware, and "Putaway done" (rsv_grnVerified) lets the script check it.
   if (act === 'fbrPoPlan') {
-    const [all, m] = await Promise.all([DB.prepare(`SELECT * FROM fbr_tasks WHERE ${FBR_READY} ORDER BY tracking, id LIMIT 2000`).all(), fbrMatch(DB)]);
+    const [all, m] = await Promise.all([DB.prepare(`SELECT * FROM fbr_tasks WHERE ${FBR_READY} ORDER BY tracking, id LIMIT 2000`).all(), fbrAmazon(env).then(a => fbrMatch(DB, a))]);
     const t = (all.results || []).filter(k => !m.hold.includes(k.tracking));
     return json({ ok: true, lines: t.length ? await fbrPoLines(env, t) : [] });
   }
@@ -26390,7 +26397,7 @@ async function handleFbaReturns(act, body, url, env, user) {
     const t = (await DB.prepare(`SELECT * FROM fbr_tasks WHERE ${pick}`).all()).results || [];
     const pcs = t.reduce((a, x) => a + x.qty, 0);
     if (t.length !== ids.length || pcs !== Number(b.pcs)) return bad('These boxes were changed by someone else. Please open Create PO again.', 409);
-    const held = (await fbrMatch(DB)).hold.find(h => t.some(x => x.tracking === h));
+    const held = (await fbrMatch(DB, await fbrAmazon(env))).hold.find(h => t.some(x => x.tracking === h));
     if (held) return bad('Box ' + held + ' is on hold. Please open Create PO again.', 409);
     const lines = await fbrPoLines(env, t), wrong = lines.find(l => l.err);
     if (wrong) return bad(wrong.sku + ': ' + wrong.err);
@@ -26437,9 +26444,9 @@ async function handleFbaReturns(act, body, url, env, user) {
     let kind = k.kind, status = to, uc = k.uc_sku || '', note = k.note || '';
     if (k.status === 'todo') {
       if (!(FBR_NEXT[k.kind] || []).includes(to)) return bad('Not allowed for these pieces');
-      if (k.kind === 'good' && (await fbrMatch(DB)).hold.includes(k.tracking)) return bad(FBR_HELD, 409);
+      if (k.kind === 'good' && (await fbrMatch(DB, await fbrAmazon(env))).hold.includes(k.tracking)) return bad(FBR_HELD, 409);
       if (k.kind === 'missing') {
-        const m = (await fbrMatch(DB)).short[k.id];
+        const m = (await fbrMatch(DB, await fbrAmazon(env))).short[k.id];
         if (m && qty > m.left) return bad('These pieces came extra in another box. Please refresh.', 409);
       }
       if (to === 'done') { status = 'closed'; note = (note ? note + ' · ' : '') + 'putaway done'; }
@@ -26473,7 +26480,7 @@ async function handleFbaReturns(act, body, url, env, user) {
   // Extra pieces nobody is short of: accepted, so they leave the list. { t, sku, qty }
   if (act === 'fbrExtraOk') {
     const t = String(b.t || ''), sku = String(b.sku || '');
-    const e = (await fbrMatch(DB)).extra.find(x => x.t === t && x.sku === sku);
+    const e = (await fbrMatch(DB, await fbrAmazon(env))).extra.find(x => x.t === t && x.sku === sku);
     if (!e || !e.rest || e.rest !== Number(b.qty)) return bad('Someone else just changed this. Please refresh.', 409);
     // decided_at stays empty: the box can still be counted again, which removes this row too
     const had = e.qty - e.rest - e.to.reduce((a, x) => a + x[1], 0);

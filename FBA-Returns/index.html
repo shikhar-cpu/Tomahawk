@@ -468,7 +468,7 @@ function pairUp() {
   D.extra = D.match.extra.filter(e => e.rest).map(e => ({ ...e, tracking: e.t, qty: e.rest, uc_sku: (D.products[e.sku] || {}).uc || e.uc, kind: 'extra' }));
 }
 const adj = t => `<span class="adj" title="Adjusted with box ${esc(t.replace(/-/g, ', '))}">${ic('swap')}<b>${esc(t.replace(/-/g, ', '))}</b></span>`;   // short here, extra there (or the other way)
-// Boxes of the same order still to check: clock and count, own small column in Inspection Done
+// Boxes still to check that can have the match: clock and count, own small column in Inspection Done
 const waitN = t => Math.max(0, ...D.wait.concat(D.extra).filter(k => k.tracking === t && k.wait).map(k => k.wait.boxes));
 const waitCell = t => { const w = waitN(t); return w ? `<div class="wa" title="Waiting: ${waits({ boxes: w })}">${ic('clock')}<b>${n(w)}</b><i class="l"> ${w > 1 ? 'boxes' : 'box'} left to check</i></div>` : '<div class="wa"></div>'; };
 // Short and extra pieces of a box (or of one SKU in it): how many, and in plain words what happened to them
@@ -591,7 +591,7 @@ function piece(t) {
 }
 // Scrap done: stays at the end of Damaged for the record, no buttons, not in the counts
 const scrapRow = t => `<div class="it n">${pic(t.img)}<div class="nm"><div class="sku">${esc(t.uc_sku || t.sku)}</div><div class="sub">Box ${esc(t.tracking.replace(/-/g, ', '))}${ord(t.tracking)}${amz(t.uc_sku, t.sku) ? '. ' + amz(t.uc_sku, t.sku) : ''}</div></div><div class="st"><span class="p">${ic('bin')}${n(t.qty)} scrapped</span> <span class="sub">${esc([t.note.replace(/( · )?scrap done$/, ''), t.decided_by + ', ' + when(t.decided_at)].filter(Boolean).join('. '))}</span></div></div>`;
-const waits = w => n(w.boxes) + (w.boxes > 1 ? ' boxes' : ' box') + ' of this order not checked yet';
+const waits = w => n(w.boxes) + (w.boxes > 1 ? ' boxes' : ' box') + ' not checked yet';
 // Extra pieces nobody is short of (yet)
 const extraRow = e => `<div class="it n">${pic(e.img)}<div class="nm"><div class="sku">${esc(e.uc_sku || e.sku)}</div><div class="sub">Box ${esc(e.t.replace(/-/g, ', '))}, order ${esc(e.order)}${amz(e.uc_sku, e.sku) ? '. ' + amz(e.uc_sku, e.sku) : ''}</div></div><div class="st w">${`<span class="p">${ic('plus')}${n(e.qty)} extra</span>`} <span class="sub">${e.wait ? waits(e.wait) : ''}${e.claim ? ' ' + n(e.claim) + ' of this product are in claim. Undo that claim first.' : ''}</span></div>${canEdit && !e.wait ? `<div class="act"><button class="btn y" data-x="keep" data-b="${esc(e.t)}" data-s="${esc(e.sku)}" data-q="${e.qty}">${ic('ok')}OK, keep</button></div>` : ''}</div>`;
 // UC SKUs to choose from, loaded once
