@@ -93,9 +93,11 @@ h2{font-size:16px;font-weight:700;margin:24px 0 12px}
 .photo{border:1px solid var(--line);border-radius:14px;overflow:auto;max-height:46vh;background:var(--card)}.photo img{display:block;width:100%}.photo.z img{width:220%}
 .f{display:grid;grid-template-columns:1fr 1fr;gap:10px}.f label,.ln label{font-size:12.5px;font-weight:600;color:var(--quiet)}.f input,.ln input{width:100%;height:48px;margin-top:4px;border:1px solid var(--line);border-radius:10px;background:var(--ground);color:var(--ink);font:700 16px Manrope;padding:0 12px}.ln .n input{text-align:center;padding:0 4px}
 .f input:focus-visible,.ln input:focus-visible{outline:2px solid var(--hero);outline-offset:1px}.f input:disabled,.ln input:disabled{opacity:1;-webkit-text-fill-color:var(--ink)}
-.ln .n{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px}.ln .hd2{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}.ln .hd2 small{color:var(--quiet);font-size:13px;overflow-wrap:anywhere}.x{min-width:44px;min-height:44px;border:0;background:none;color:var(--quiet);display:grid;place-items:center}
+.ln .n{display:flex;align-items:flex-end;gap:8px;margin-top:10px}.ln .n label,.tq{flex:1;min-width:0}.ln .n>b{height:48px;line-height:48px;font-size:17px;color:var(--quiet)}.tq{font-size:12.5px;font-weight:600;color:var(--quiet)}.tq output{display:block;height:48px;line-height:48px;margin-top:4px;border-radius:10px;background:var(--soft);color:var(--ink);text-align:center;font-weight:800;font-size:18px}.pr{display:flex;align-items:flex-end;gap:6px}.pr label{flex:1;min-width:0}.x{min-width:44px;min-height:44px;border:0;background:none;color:var(--quiet);display:grid;place-items:center}
 .wy{margin-top:10px;display:flex;flex-wrap:wrap;gap:6px}.wy .pill{margin:0}.su{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.su button{min-height:40px;padding:6px 12px;border:1px solid var(--hero);border-radius:10px;background:var(--card);font-size:13px;font-weight:600;text-align:left;overflow-wrap:anywhere}
 .ln.bad{border-color:var(--hero)}.po{font-weight:800;font-size:17px;overflow-wrap:anywhere}.act{display:grid;gap:10px;margin-top:4px}
+.pon{grid-column:1/-1;font-size:12.5px;font-weight:600;color:var(--quiet)}.pon .po{color:var(--ink,inherit)}
+@media(min-width:700px){.f3{grid-template-columns:1fr 1fr 1fr!important}.pon{grid-column:auto;display:flex;flex-direction:column}.pon .po{flex:1;display:flex;align-items:center}}
 @media(min-width:900px){.photo{max-height:calc(100vh - 210px);position:sticky;top:84px}.big1{padding-top:3vh}}
 #cam:after{display:none}#cam video{object-fit:contain}.toast{bottom:calc(110px + env(safe-area-inset-bottom))}
 </style>
@@ -291,10 +293,9 @@ const S = {
     return `<div class="top"><button class="hb" data-a="list" aria-label="Back">${ic('back')}</button><div><h1>${esc(title(it))}</h1><small>${esc(it.created_by)}, ${esc(when(it.created_at))}</small></div><i class="pill ${ST[it.status][1]}" style="font-style:normal">${ST[it.status][0]}</i></div>
     <div class="cols"><div class="photo" id="ph" title="Click to zoom"><img src="${it.photo}" alt="Photo of the order sheet"></div><div>
     ${it.uc_message ? `<div class="info ${it.status === 'failed' ? 'err' : ''}">${esc(it.uc_message)}</div>` : ''}${it.why.length && open ? `<div class="info">${it.why.map(esc).join('<br>')}</div>` : ''}
-    <div class="panel"><div class="f"><label>Order No.<input id="no" inputmode="numeric" maxlength="8" autocomplete="off" value="${esc(E.no)}" ${dis}></label><label>Sheet date<input id="dt" type="date" value="${esc(E.date)}" ${dis}></label></div><p style="color:var(--quiet);font-size:12.5px;font-weight:600;margin-top:12px">PO number</p><p class="po" id="po"></p><p style="color:var(--quiet);font-size:13px;margin-top:4px">Vendor ITC, facility E3, price 100 per piece</p></div>
-    ${E.lines.map((l, i) => `<div class="panel ln" id="ln${i}"><div class="hd2"><small>Line ${i + 1}${l.text ? '. On the sheet: ' + esc(l.text) : ''}</small>${open ? `<button class="x" data-del="${i}" aria-label="Remove line ${i + 1}">${ic('x')}</button>` : ''}</div>
-      <label>Product<input list="skus" data-l="${i}" data-k="sku" autocomplete="off" spellcheck="false" value="${esc(l.sku)}" ${dis}></label>${l.sugg.length && open ? `<div class="su">${l.sugg.map(s => `<button data-s="${i}" data-v="${esc(s)}">${esc(s)}</button>`).join('')}</div>` : ''}
-      <div class="n">${[['qty', 'Qty'], ['ctns', 'Cartons'], ['pcs', 'Pcs/ctn'], ['loose', 'Loose']].map(k => `<label>${k[1]}<input inputmode="numeric" maxlength="6" autocomplete="off" data-l="${i}" data-k="${k[0]}" value="${esc(l[k[0]])}" ${dis}></label>`).join('')}</div><div class="wy" id="wy${i}"></div></div>`).join('')}
+    <div class="panel"><div class="f f3"><label>Order No.<input id="no" inputmode="numeric" maxlength="8" autocomplete="off" value="${esc(E.no)}" ${dis}></label><label>Sheet date<input id="dt" type="date" value="${esc(E.date)}" ${dis}></label><div class="pon"><span>PO number</span><p class="po" id="po"></p></div></div><p style="color:var(--quiet);font-size:13px;margin-top:8px">Vendor ITC, facility E3, price 100 per piece</p></div>
+    ${E.lines.map((l, i) => `<div class="panel ln" id="ln${i}"><div class="pr"><label>Product${l.text ? ' (on the sheet: ' + esc(l.text) + ')' : ''}<input list="skus" data-l="${i}" data-k="sku" autocomplete="off" spellcheck="false" value="${esc(l.sku)}" ${dis}></label>${open ? `<button class="x" data-del="${i}" aria-label="Remove line ${i + 1}">${ic('x')}</button>` : ''}</div>${l.sugg.length && open ? `<div class="su">${l.sugg.map(s => `<button data-s="${i}" data-v="${esc(s)}">${esc(s)}</button>`).join('')}</div>` : ''}
+      <div class="n">${[['ctns', 'Box', ''], ['pcs', 'Box Qty', 'x'], ...(l.hasLoose ? [['loose', 'Loose', '+']] : [])].map(k => `${k[2] ? `<b>${k[2]}</b>` : ''}<label>${k[1]}<input inputmode="numeric" maxlength="6" autocomplete="off" data-l="${i}" data-k="${k[0]}" value="${esc(l[k[0]])}" ${dis}></label>`).join('')}<b>=</b><div class="tq">Total Qty<output id="tq${i}"></output></div></div><div class="wy" id="wy${i}"></div></div>`).join('')}
     ${open ? `<button class="b" data-a="add">${ic('plus')}Add a line</button>` : ''}
     <div class="panel" style="margin-top:12px"><div style="display:flex;justify-content:space-between;gap:12px;font-weight:700"><span>Total</span><span id="sum"></span></div><p id="lbl" style="color:var(--quiet);margin-top:6px"></p></div>
     ${failed ? `<div class="info err" id="err" role="alert">${esc(failed)}</div>` : ''}<div class="act">${!cur.can ? '<div class="info">Someone else must check a sheet you uploaded.</div>' : open ? `<button class="b y" id="okb" data-a="ok">OK, make PO and GRN</button><button class="b r" data-a="remove">Remove this sheet</button>`
@@ -305,25 +306,25 @@ const num = v => /^\d+$/.test(String(v).trim()) ? +v : null;
 function marks() {
   if (view !== 'check') return; const open = cur.status === 'draft' || cur.status === 'failed'; let bad = 0, n = 0, lab = 0; const by = new Map(prods.map(p => [p.sku, p]));
   E.lines.forEach((l, i) => {
-    const w = [], p = by.get(l.sku), q = num(l.qty), c = num(l.ctns), k = num(l.pcs), o = String(l.loose).trim() === '' ? 0 : num(l.loose); let stop = 0;
+    const w = [], p = by.get(l.sku), c = num(l.ctns), k = num(l.pcs), o = String(l.loose).trim() === '' ? 0 : num(l.loose), q = c === null || k === null || o === null ? null : c * k + o; let stop = 0;
+    l.total = q; l.differs = open && q && num(l.qty) !== null && num(l.qty) !== q; $('tq' + i).textContent = q === null ? '' : q;
     if (open && !p) { w.push(['Choose the product', 'r']); stop = 1; }
-    if (!q || c === null || k === null || o === null) { w.push(['Fill in the numbers', 'r']); stop = 1; }
-    else if (c * k + o !== q) { w.push([`${c} x ${k}${o ? ' + ' + o : ''} = ${c * k + o}, Qty says ${q}`, 'r']); stop = 1; } else w.push([`${c} x ${k}${o ? ' + ' + o : ''} = ${q}`, 'g']);
-    if (open && p && p.pcs && k !== null && p.pcs !== k) w.push([`Our list says ${p.pcs} pcs per carton`, '']);
+    if (!q) { w.push(['Fill in Box and Box Qty', 'r']); stop = 1; } else if (l.differs) w.push([`Check: the sheet says Qty ${l.qty}`, 'r']);
+    if (open && p && p.pcs && k !== null && p.pcs !== k) w.push([`Our list says ${p.pcs} in a box`, '']);
     if (open && !l.touched) (l.why || []).filter(x => /not clear|Loose/.test(x)).forEach(x => w.push([x, '']));
-    bad += stop; n += q || 0; lab += (c || 0) + (o ? 1 : 0); $('wy' + i).innerHTML = w.map(x => `<span class="pill ${x[1]}">${esc(x[0])}</span>`).join(''); $('ln' + i).classList.toggle('bad', w.some(x => x[1] !== 'g'));
+    bad += stop; n += q || 0; lab += (c || 0) + (o ? 1 : 0); $('wy' + i).innerHTML = w.map(x => `<span class="pill ${x[1]}">${esc(x[0])}</span>`).join(''); $('ln' + i).classList.toggle('bad', w.length > 0);
   });
   const okNo = /^\d{1,8}$/.test(E.no) && E.date; $('po').textContent = cur.po_no && !open ? cur.po_no : okNo ? 'ITC/' + upMonth(cur.created_at) + '/' + E.no : 'Fill in the Order No. and date';
   $('sum').textContent = E.lines.length + (E.lines.length === 1 ? ' product, ' : ' products, ') + n + ' pcs';
   const key = l => l.map(x => [x.sku, num(x.ctns), num(x.pcs), num(x.loose) || 0].join('|')).join('/'), same = key(E.lines) === key(cur.lines);
-  $('lbl').textContent = !cur.labels ? `${lab} labels go to ${cur.created_by} after your OK` : same || !open ? `${cur.labels} labels ${cur.labels_state === 'printed' ? 'printed' : 'ready'} for ${cur.created_by}` : `The cartons changed: ${lab} new labels go to ${cur.created_by}. The old ones must be thrown away.`;
+  $('lbl').textContent = !cur.labels ? `${lab} labels go to ${cur.created_by} after your OK` : same || !open ? `${cur.labels} labels ${cur.labels_state === 'printed' ? 'printed' : 'ready'} for ${cur.created_by}` : `The boxes changed: ${lab} new labels go to ${cur.created_by}. The old ones must be thrown away.`;
   if ($('okb')) $('okb').disabled = !!bad || !okNo || !E.lines.length;
 }
 async function openCheck(id) {
   if (busy) return; busy = true; hold('Opening the sheet'); const r = await api('itcGet', { id }); busy = false; hold('');
   if (!r.ok) { say(r.error || NET()); if (view !== 'list') go('list'); return load(); }
   const old = (D || []).find(x => x.id === id) || {}; cur = { ...r.item, can: r.can_confirm, stuck: old.stuck }; prods = r.products; failed = '';
-  E = { no: cur.order_no || '', date: cur.sheet_date || '', lines: cur.lines.map(l => ({ ...l, qty: l.qty == null ? '' : l.qty, ctns: l.ctns == null ? '' : l.ctns, pcs: l.pcs == null ? '' : l.pcs, loose: l.loose || '', sugg: l.sugg || [], why: l.why || [] })) };
+  E = { no: cur.order_no || '', date: cur.sheet_date || '', lines: cur.lines.map(l => ({ ...l, qty: l.qty == null ? '' : l.qty, ctns: l.ctns == null ? '' : l.ctns, pcs: l.pcs == null ? '' : l.pcs, loose: l.loose || '', hasLoose: !!l.loose || (l.qty || 0) > (l.ctns || 0) * (l.pcs || 0), sugg: l.sugg || [], why: l.why || [] })) };
   if (!E.lines.length) E.lines.push(blank());
   $('skus').innerHTML = prods.map(p => `<option value="${esc(p.sku)}">${esc(p.short)}</option>`).join(''); go('check');
 }
@@ -339,8 +340,11 @@ const ACT = {
   undo: () => step('undo', '', 'Taken back. You can change it now.'), retry: () => step('retry', '', 'Sent again'), putaway: () => step('putaway', 'Is QC complete and the putaway done in Uniware?', 'Unicommerce is checked now'),
   remove: () => step('remove', 'Remove this sheet? Nothing goes to Unicommerce, and the Order No. can be used again.' + (cur.labels ? ' Labels already made must be thrown away.' : ''), 'Removed'),
   ok: async () => {
-    if (busy) return; busy = true; hold('Saving');
-    const r = await api('itcConfirm', { id: cur.id, order_no: E.no, sheet_date: E.date, lines: E.lines.map(l => ({ text: l.text, sku: l.sku, qty: l.qty, ctns: l.ctns, pcs: l.pcs, loose: l.loose || 0 })) }); busy = false; hold('');
+    if (busy) return;
+    const d = E.lines.filter(l => l.differs);
+    if (d.length && !confirm(d.map(l => `${l.sku}: the sheet says Qty ${l.qty}, your Total Qty is ${l.total}.`).join('\n') + '\n\nUse your Total Qty?')) return;
+    busy = true; hold('Saving');
+    const r = await api('itcConfirm', { id: cur.id, order_no: E.no, sheet_date: E.date, lines: E.lines.map(l => ({ text: l.text, sku: l.sku, qty: l.total, ctns: l.ctns, pcs: l.pcs, loose: l.loose || 0 })) }); busy = false; hold('');
     if (!r.ok) { failed = r.error || NET(); draw(); $('err').scrollIntoView({ block: 'center' }); return; }
     say(r.po_no + ' is waiting for Unicommerce' + (r.new_labels ? '. ' + r.new_labels + ' labels sent to ' + cur.created_by : '')); back(); load();
   }
