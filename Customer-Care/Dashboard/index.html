@@ -3713,16 +3713,16 @@ window.TMSku = (function () {
     // Replace instead (14-Nov-2026): can't be repaired → a new unit goes out; "Back to repair" undoes it
     if (!r.repair_done_at) return btn('repairdone', '&#10003; ' + (/^Replace/.test(r.job_type || '') ? 'Replacement ready' : 'Repair done')) +
       (/^repair/i.test(r.job_type || '') ? '<button class="case-act" data-act="replace">Replace instead</button>'
-        : r.replace_reason ? '<button class="case-act" data-act="replaceundo">Back to repair</button>' : '') +
+        : r.replace_reason && window.TM_ROLE === 'admin' ? '<button class="case-act" data-act="replaceundo">Back to repair</button>' : '') +
       '<button class="case-act" data-act="startrefund">Refund instead</button>';
     // Self-ship (14-Nov-2026): after the repair the customer either collects it, or we deliver
     // (out of warranty: delivery is charged first — Payments).
     if (isSelfShip(r)) return btn('sendback', 'We deliver &#8594;') + btn('handover', 'Customer collects') +
-      '<button class="case-act" data-act="repairundo">Reopen repair</button>' +
+      (window.TM_ROLE === 'admin' ? '<button class="case-act" data-act="repairundo">Reopen repair</button>' : '') +   // going a step back: Admin only (31-Dec-2026)
       '<button class="case-act" data-act="startrefund">Refund instead</button>';
     // 02-Dec-2026: delivery is paid in Step 1, so no "Customer collects" here (self-ship only)
     return btn('sendback', 'Send back &#8594;') +
-      '<button class="case-act" data-act="repairundo">Reopen repair</button>' +
+      (window.TM_ROLE === 'admin' ? '<button class="case-act" data-act="repairundo">Reopen repair</button>' : '') +   // going a step back: Admin only (31-Dec-2026)
       '<button class="case-act" data-act="startrefund">Refund instead</button>';
   }
 

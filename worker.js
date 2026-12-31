@@ -9028,6 +9028,7 @@ const portalWorker = {
             if (fw && !fw.cancelled_at && fw.track_stage !== 'Cancelled') return json({ ok: false, error: 'A send-back is already booked — cancel it first.' }, 400);
           }
           if (body.undo) {
+            if (((await resolveSession(request, env.DB)) || {}).role !== 'admin') return json({ ok: false, error: 'Only an Admin can move this back.' }, 403);
             if (!rv.replace_reason) return json({ ok: false, error: 'This case was not switched to Replacement.' }, 400);
             await env.DB.prepare("UPDATE delhivery_orders SET job_type = 'Repair', replace_reason = NULL, repair_done_at = NULL, repair_done_by = NULL WHERE order_id = ?").bind(oid).run();
             if (rv.claim_id) await srAddEvent(env.DB, rv.claim_id, { by: who, kind: 'note', note: 'Back to repair (Replacement undone)' }, {});
@@ -9051,6 +9052,7 @@ const portalWorker = {
           if (await srHoldBlocksBooking(env.DB, { order: oid, claim_id: rv.claim_id }, await resolveSession(request, env.DB))) return json({ ok: false, error: 'On hold by Shikhar' }, 400);
           if (!rv.received_at) return json({ ok: false, error: 'Mark the parcel Received first' }, 400);
           if (body.undo) {
+            if (((await resolveSession(request, env.DB)) || {}).role !== 'admin') return json({ ok: false, error: 'Only an Admin can move this back.' }, 403);
             const fw = rv.linked_order_id ? await env.DB.prepare("SELECT track_stage, cancelled_at FROM delhivery_orders WHERE order_id = ? AND delhivery_ok = 1").bind(rv.linked_order_id).first() : null;
             if (fw && !fw.cancelled_at && fw.track_stage !== 'Cancelled') return json({ ok: false, error: 'A send-back is already booked — cancel it first.' }, 400);
             await env.DB.prepare('UPDATE delhivery_orders SET repair_done_at = NULL, repair_done_by = NULL WHERE order_id = ?').bind(oid).run();
@@ -11120,6 +11122,7 @@ async function repairPayBlock(env, rv) {
 async function repairHand(env, body, user) {
   const DB = env.DB, id = Number(body.id), op = String(body.op || ''), who = String(user.display_name || user.username || 'unknown');
   if (!Number.isInteger(id) || id < 1 || !['give', 'back', 'done', 'slip', 'printed'].includes(op)) return { ok: false, error: 'Parcel not given' };
+  if (op === 'back' && user.role !== 'admin') return { ok: false, error: 'Only an Admin can move this back.' };   // Naimuddin, 31-Dec-2026: undoing a finished step needs an Admin
   const r = await DB.prepare('SELECT r.* ' + SCAN_REPAIR_FROM + ' AND r.id = ?').bind(id).first();
   if (!r) return { ok: false, gone: true, error: 'This product is not in the repair list any more.' };
   if (op === 'slip' || op === 'printed') {   // the repair slip once more, or: it came out of the label printer
