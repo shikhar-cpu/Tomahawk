@@ -33,7 +33,7 @@ h1{font-size:26px;font-weight:800;line-height:1.25;overflow-wrap:anywhere}
 .mods{margin-top:22px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:12px}
 .op{background:var(--card);color:var(--ink);text-decoration:none;border:1px solid var(--line);border-radius:12px;box-shadow:0 1px 2px rgba(24,24,24,.05);min-height:84px;padding:14px 16px;display:flex;align-items:center;gap:14px}
-.op b{display:block;font-size:16px;font-weight:700}.op small{color:var(--quiet);font-size:13px}
+.op[hidden]{display:none}.op b{display:block;font-size:16px;font-weight:700}.op small{color:var(--quiet);font-size:13px}
 .op:active{background:var(--soft)}
 .op:focus-visible,.hb:focus-visible{outline:2px solid var(--hero);outline-offset:2px}
 @media(hover:hover){.op:hover{border-color:var(--hero)}}
@@ -61,6 +61,7 @@ h1{font-size:26px;font-weight:800;line-height:1.25;overflow-wrap:anywhere}
 <div class="mods grid">
 <a class="op" id="scan" href="../Scan-Returns/"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M7 12h10"/></svg></span><span><b data-en="Scan Returns" data-hi="रिटर्न स्कैन करें"></b><small data-en="Scan the barcode of a returned parcel" data-hi="वापस आए पार्सल का बारकोड स्कैन करें"></small></span><span class="pend" id="pend" hidden></span></a>
 <a class="op" id="fix" href="../Scan-Returns/?view=repair"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6.5a4 4 0 0 0-5.3 5.3L4 17l3 3 5.2-5.2a4 4 0 0 0 5.3-5.3l-2.6 2.6-2.4-.6-.6-2.4z"/></svg></span><span><b data-en="Repair Needed" data-hi="रिपेयर करना है"></b><small data-en="Send for repair, mark repaired" data-hi="रिपेयर के लिए भेजें, हो जाए तो बताएं"></small></span><span class="pend" id="fix-n" hidden></span></a>
+<a class="op" id="lp" href="#" hidden><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V4h10v5M7 17H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2M7 14h10v6H7z"/></svg></span><span><b data-en="Label printer" data-hi="लेबल प्रिंटर"></b><small data-en="Print a PDF label, printer setup" data-hi="PDF लेबल प्रिंट करें, प्रिंटर सेट करें"></small></span></a>
 </div>
 </main>
 <div class="toast" id="toast" role="status"></div>
@@ -92,6 +93,8 @@ async function check(){
     state=r.status===401||r.status===403||r.redirected?'login':r.ok?'ok':'off'}catch(e){state='off'}finally{clearTimeout(t)}
   paint();
 }
+// Only inside our Android app (Label-Printer/android), which can reach the TSC printer (31-Dec-2026).
+if(window.TomahawkPrinter){$('lp').hidden=false;$('lp').onclick=e=>{e.preventDefault();window.TomahawkPrinter.settings()}}
 $('scan').onclick=e=>{if(!navigator.onLine){e.preventDefault();toast(T('No internet. Scan Returns needs internet.','इंटरनेट नहीं है। स्कैन के लिए इंटरनेट चाहिए।'))}};
 $('fix').onclick=e=>{if(!navigator.onLine){e.preventDefault();toast(T('No internet. This list needs internet.','इंटरनेट नहीं है। लिस्ट के लिए इंटरनेट चाहिए।'))}};
 // "1 Pending" on the card: customer care parcels delivered to us, not scanned yet (Naimuddin, 30-Dec-2026).
