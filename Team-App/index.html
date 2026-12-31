@@ -131,7 +131,7 @@ h2{font-size:16px;font-weight:700;margin:24px 0 12px}
 <button class="ver" id="ver" type="button"></button>
 </main>
 <div id="pick" role="dialog" aria-modal="true" aria-labelledby="pk" hidden><h1 id="pk" data-en="Choose your role" data-hi="अपना काम चुनें"></h1><p data-en="You see only the work of this role. Finished? Change the role and help with the other work." data-hi="आपको सिर्फ इसी काम के कार्ड दिखेंगे। काम पूरा हो गया? दूसरा काम चुनकर मदद करें।"></p><div class="jobs">
-<button type="button" data-job="care"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="2.5" y="13" width="5" height="6" rx="1.5"/><rect x="16.5" y="13" width="5" height="6" rx="1.5"/></svg></span><b data-en="Customer Care Returns" data-hi="कस्टमर केयर रिटर्न"></b><small data-en="Scan Returns, Repair Needed" data-hi="रिटर्न स्कैन करें, रिपेयर करना है"></small><span class="pend" id="n-care" hidden></span></button>
+<button type="button" data-job="care"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6h12v10H2zM14 10h4l4 3v3h-8z"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg></span><b data-en="Delhivery Returns" data-hi="डेल्हीवरी रिटर्न"></b><small data-en="Scan Returns, Repair Needed" data-hi="रिटर्न स्कैन करें, रिपेयर करना है"></small><span class="pend" id="n-care" hidden></span></button>
 <button type="button" data-job="fba"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l9-5 9 5v9l-9 5-9-5zM3 8l9 5 9-5M12 13v9"/></svg></span><b data-en="FBA Returns" data-hi="FBA रिटर्न"></b><small data-en="Count the boxes Amazon sends back" data-hi="Amazon से वापस आए बॉक्स गिनें"></small><span class="pend" id="n-fba" hidden></span></button>
 <button type="button" data-job="trade" hidden><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM15 3v4h4M9 12h7M9 16h7"/></svg></span><b data-en="Sales &amp; Purchase" data-hi="सेल्स और परचेज"></b><small data-en="ITC Purchase" data-hi="ITC परचेज"></small><span class="pend" id="n-trade" hidden></span></button></div><button class="bk" id="pick-x" type="button" data-en="Back" data-hi="वापस"></button></div>
 <div class="toast" id="toast" role="status"></div>
@@ -141,7 +141,7 @@ let L='en';try{if(localStorage.getItem('tm_lang')==='hi')L='hi'}catch(e){}   // 
 // Roles of the staff app (Naimuddin, 31-Dec-2026): each role has its own work and shares nothing with the others. A person who is
 // finished changes the role and helps with the other work. It only decides which cards show; rights stay with the login.
 // Kept on the phone for each person. A new role = one line here and one button in #pick.
-const JOBS={care:{en:'Customer Care Returns',hi:'कस्टमर केयर रिटर्न',cards:['scan','fix']},fba:{en:'FBA Returns',hi:'FBA रिटर्न',cards:['fba']},
+const JOBS={care:{en:'Delhivery Returns',hi:'डेल्हीवरी रिटर्न',cards:['scan','fix']},fba:{en:'FBA Returns',hi:'FBA रिटर्न',cards:['fba']},
   // only = these logins see the role (the Worker checks the same list, ITC_UPLOADERS)
   trade:{en:'Sales & Purchase',hi:'सेल्स और परचेज',cards:['itc'],only:['raju']}};
 const mayJob=j=>!!JOBS[j]&&(!JOBS[j].only||JOBS[j].only.includes(String((sess()||{}).username||'').toLowerCase()));
