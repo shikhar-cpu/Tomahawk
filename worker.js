@@ -2650,9 +2650,38 @@ const ENSURED = new Map();
 // Run each table-setup once per worker instance. Store only a "done" flag
 // (never the promise) — Cloudflare doesn't allow a promise made in one
 // request to be awaited in another (handle_cross_request_promise_resolution).
+// The first call of a fresh Worker ran every "ALTER TABLE … ADD COLUMN" one by one (about 65 for delhivery_orders), each a trip to
+// the database, only to hear "column already exists". Now the column list is read once per table and an ALTER for a column that is
+// there fails at once, without a trip (31-Dec-2026, app was slow to open). A missing column is still added as before.
+function knownColumns(DB) {
+  if (!DB || typeof DB.prepare !== 'function' || DB.knownColumns) return DB;
+  const have = new Map();
+  return {
+    knownColumns: true,
+    batch: list => DB.batch(list.map(x => x.real ? x.real() : x)),
+    exec: sql => DB.exec(sql),
+    prepare(sql) {
+      const m = /^\s*ALTER\s+TABLE\s+(\w+)\s+ADD\s+COLUMN\s+(\w+)/i.exec(sql);
+      if (!m) return DB.prepare(sql);
+      const [, table, col] = m;
+      return {
+        real: () => DB.prepare(sql),
+        async run() {
+          if (!have.has(table)) {
+            const names = await DB.prepare(`PRAGMA table_info(${table})`).all().then(r => (r.results || []).map(c => String(c.name).toLowerCase()), () => []);
+            have.set(table, new Set(names));
+          }
+          if (have.get(table).has(col.toLowerCase())) throw new Error('duplicate column name: ' + col);
+          return DB.prepare(sql).run();
+        }
+      };
+    }
+  };
+}
 function onceEnsure(key, fn) {
   return async function (...args) {
     if (ENSURED.get(key) === true) return;
+    args[0] = knownColumns(args[0]);
     await fn.apply(this, args);   // safe to run twice: CREATE IF NOT EXISTS / ALTER in try-catch
     ENSURED.set(key, true);
   };
@@ -3984,7 +4013,7 @@ const portalWorker = {
   },
   async handle(request, env, ctx) {
     if (request.method === 'OPTIONS') {
-      return new Response(null, { headers: CORS });
+      return new Response(null, { headers: { ...CORS, 'Access-Control-Max-Age': '7200' } });   // the browser asks this once in 2 hours, not before every call (31-Dec-2026)
     }
     // WhatsApp retry queue — piggybacks on normal traffic, at most every 30 s per isolate.
     if (ctx && Date.now() - SR_WA_QUEUE_LAST > 30000) {
@@ -8775,38 +8804,38 @@ const portalWorker = {
           return json(out, out.ok ? 200 : out.status || 400);
         }
         if (act === 'ccScanParcel' || act === 'ccScanArrive' || act === 'ccScanToday' || act === 'ccScanRead') {
-          await ensureDelhiveryTable(env.DB);
-          await ensureShopShipTable(env.DB);
+          await Promise.all([ensureDelhiveryTable(env.DB), ensureShopShipTable(env.DB), ensureCourierComplaints(env.DB)]);
           // { count: true } = only how many customer care parcels are delivered to us but not scanned yet, for "1 Pending" on the
           // home cards (Naimuddin, 30-Dec-2026). Same parcels as "Delivered to us" and "Returned to us" in the Dashboard.
           if (act === 'ccScanToday' && body.count) {
-            const n = await env.DB.prepare(`SELECT COUNT(DISTINCT waybill) AS n FROM delhivery_orders WHERE delhivery_ok = 1 AND waybill <> ''
+            const [n, fix] = (await env.DB.batch([env.DB.prepare(`SELECT COUNT(DISTINCT waybill) AS n FROM delhivery_orders WHERE delhivery_ok = 1 AND waybill <> ''
               AND arrived_at IS NULL AND received_at IS NULL AND in_process_at IS NULL AND cancelled_at IS NULL AND refunded_at IS NULL
               AND handed_over_at IS NULL AND rto_closed_at IS NULL
-              AND ((direction = 'reverse' AND track_stage = 'Delivered') OR (COALESCE(direction, 'forward') <> 'reverse' AND track_stage = 'RTO Delivered'))`).first();
-            await ensureCourierComplaints(env.DB);
-            const fix = await env.DB.prepare('SELECT COUNT(*) AS n ' + SCAN_REPAIR_FROM + ' AND r.repairer_at IS NULL').first();   // "Repair Needed" card in the Team app: not given to the repairer yet
+              AND ((direction = 'reverse' AND track_stage = 'Delivered') OR (COALESCE(direction, 'forward') <> 'reverse' AND track_stage = 'RTO Delivered'))`),
+              env.DB.prepare('SELECT COUNT(*) AS n ' + SCAN_REPAIR_FROM + ' AND r.repairer_at IS NULL')])).map(x => (x.results || [])[0]);   // "Repair Needed" card in the Team app: not given to the repairer yet
             return json({ ok: true, pending: (n && n.n) || 0, repair: (fix && fix.n) || 0 });
           }
           if (act === 'ccScanToday') {
             // { day: 'YYYY-MM-DD' } = an older day, Admin / Manager only. Field Operations always gets today (Naimuddin, 28-Dec-2026).
-            const today = istDateParts(0).ymd, su = (await resolveSession(request, env.DB)) || {};
+            const today = istDateParts(0).ymd, su = authResult.user || {};
             const older = ['admin', 'manager'].includes(su.role) && /^\d{4}-\d{2}-\d{2}$/.test(body.day || '') && !isNaN(Date.parse(body.day)) && body.day < today;
             const day = older ? body.day : today, start = Date.parse(day + 'T00:00:00+05:30');
             const [from, to] = [start, start + 864e5].map(t => new Date(t).toISOString().slice(0, 19).replace('T', ' '));
-            const scanned = async table => (await env.DB.prepare(`SELECT * FROM ${table} WHERE arrived_at >= ? AND arrived_at < ? ORDER BY arrived_at DESC LIMIT 200`).bind(from, to).all()).results || [];
-            const bad = await complaintKinds(env.DB), kind = p => bad[p.awb] ? { ...p, problem: bad[p.awb] } : p;
-            const parcels = (await scanned('delhivery_orders')).map(scanParcelView).concat((await scanned('shopify_shipments')).map(scanShopView)).map(kind)
+            const scanned = table => env.DB.prepare(`SELECT * FROM ${table} WHERE arrived_at >= ? AND arrived_at < ? ORDER BY arrived_at DESC LIMIT 200`).bind(from, to);
+            // All lists in one trip to the database (31-Dec-2026: seven trips, one after the other, made the page slow)
+            const [bad, [dlv, shopArr, coming, shop, fix]] = await Promise.all([complaintKinds(env.DB), env.DB.batch([scanned('delhivery_orders'), scanned('shopify_shipments')].concat(older ? [] : [
+              // Coming parcels go along, so the page can show a scanned one at once (Naimuddin, 28-Dec-2026). ccScanArrive always checks again.
+              env.DB.prepare(`SELECT * FROM delhivery_orders WHERE delhivery_ok = 1 AND waybill <> '' AND received_at IS NULL AND cancelled_at IS NULL
+                AND (direction = 'reverse' OR track_stage IN ('RTO', 'RTO Delivered')) ORDER BY created_at DESC LIMIT 1000`),
+              env.DB.prepare(`SELECT * FROM shopify_shipments WHERE received_at IS NULL
+                AND (track_stage IN ('RTO', 'RTO Delivered') OR uc_status = 'RETURN_EXPECTED') ORDER BY shipped_at DESC LIMIT 1000`),
+              // "Repair Needed" card (Naimuddin, 30-Dec-2026): Repair parcels that Faique / Admin marked Received (Bad), longest waiting first. Off the list once
+              // Repair done, switched to Replacement / refund, sent back or handed over. An open courier dispute holds the parcel, so it is left out.
+              env.DB.prepare(`SELECT r.* ${SCAN_REPAIR_FROM} ORDER BY COALESCE(r.arrived_at, r.received_at, r.in_process_at) LIMIT 300`)])).then(l => l.map(x => x.results || []))]);
+            const kind = p => bad[p.awb] ? { ...p, problem: bad[p.awb] } : p;
+            const parcels = dlv.map(scanParcelView).concat(shopArr.map(scanShopView)).map(kind)
               .sort((a, b) => String(b.arrived_at).localeCompare(String(a.arrived_at)));
             if (older) return json({ ok: true, day, parcels });
-            // Coming parcels go along, so the page can show a scanned one at once (Naimuddin, 28-Dec-2026). ccScanArrive always checks again.
-            const coming = (await env.DB.prepare(`SELECT * FROM delhivery_orders WHERE delhivery_ok = 1 AND waybill <> '' AND received_at IS NULL AND cancelled_at IS NULL
-              AND (direction = 'reverse' OR track_stage IN ('RTO', 'RTO Delivered')) ORDER BY created_at DESC LIMIT 1000`).all()).results || [];
-            const shop = (await env.DB.prepare(`SELECT * FROM shopify_shipments WHERE received_at IS NULL
-              AND (track_stage IN ('RTO', 'RTO Delivered') OR uc_status = 'RETURN_EXPECTED') ORDER BY shipped_at DESC LIMIT 1000`).all()).results || [];
-            // "Repair Needed" card (Naimuddin, 30-Dec-2026): Repair parcels that Faique / Admin marked Received (Bad), longest waiting first. Off the list once
-            // Repair done, switched to Replacement / refund, sent back or handed over. An open courier dispute holds the parcel, so it is left out.
-            const fix = (await env.DB.prepare(`SELECT r.* ${SCAN_REPAIR_FROM} ORDER BY COALESCE(r.arrived_at, r.received_at, r.in_process_at) LIMIT 300`).all()).results || [];
             return json({ ok: true, day, parcels,
               repair: fix.map(r => ({ ...scanParcelView(r), id: r.id, given_at: r.repairer_at || null, given_by: r.repairer_by || '', since: r.arrived_at || r.received_at || r.in_process_at })),
               coming: coming.map(r => ({ state: scanParcelState(r), parcel: scanParcelView(r) })).filter(x => x.state === 'found' || x.state === 'arrived')
