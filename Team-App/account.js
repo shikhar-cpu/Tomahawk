@@ -1,8 +1,11 @@
+// When this file changes, raise ?v= in the pages that load it.
 // Shared by the staff pages (Team-App, Scan Returns): initials for the profile icon, where the logo goes, and Log out (31-Dec-2026).
 window.TomahawkAccount = (() => {
   const HOME = '/Tomahawk/Team-App/', KEY = 'tm_session_v1', TEAM = location.hostname === 'team.tomahawk.tools';
   // "Vijay Kumar" = VK, "Vijay" = VI
   const initials = n => { const w = String(n || '').trim().split(/\s+/).filter(Boolean); return (w.length > 1 ? [...w[0]][0] + [...w[w.length - 1]][0] : [...(w[0] || '')].slice(0, 2).join('')).toUpperCase(); };
+  // Every name starts with a capital letter, also a login name like "naimuddin"
+  const nice = n => String(n || '').trim().replace(/(^|\s)(\S)/g, (m, a, b) => a + b.toUpperCase());
   // Admin and Manager: the portal's main page. Everyone else: the staff home.
   const logo = role => role === 'admin' || role === 'manager' ? '/Tomahawk/' : HOME;
   const get = (u, o) => { const c = new AbortController(), t = setTimeout(() => c.abort(), 8000); return fetch(u, { ...o, signal: c.signal }).finally(() => clearTimeout(t)); };
@@ -24,5 +27,5 @@ window.TomahawkAccount = (() => {
     location.replace(out ? HOME : '/logout');   // HOME asks for the login and comes back to the staff home after it
     return true;
   }
-  return { initials, logo, logout };
+  return { initials, nice, logo, logout };
 })();

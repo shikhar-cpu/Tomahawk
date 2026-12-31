@@ -26,7 +26,7 @@ if ('serviceWorker' in navigator) (() => {
 </script>
 <link rel="manifest" href="/Tomahawk/Team-App/manifest.json" crossorigin="use-credentials">
 <script defer src="/Tomahawk/Team-App/install.js"></script>
-<script src="/Tomahawk/Team-App/account.js"></script>
+<script src="/Tomahawk/Team-App/account.js?v=2"></script>
 <link rel="preconnect" href="https://tomahawk-returns.naimuddin.workers.dev" crossorigin>
 <script defer src="/Tomahawk/Customer-Care/repair-slip.js?v=1"></script><script defer src="/Tomahawk/Label-Printer/print.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -998,7 +998,7 @@ html.fix-only .fix { background: none; border: 0; padding: 0; } html.fix-only #f
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('pm-menu').hidden) { menu(false); $('pm-btn').focus(); } });
 
   function header(u) {
-    const name = u.display_name || u.username || '';
+    const name = TomahawkAccount.nice(u.display_name || u.username);
     $('user-avatar').textContent = TomahawkAccount.initials(name); $('home').href = TomahawkAccount.logo(u.role); $('user-name-display').textContent = name;
     $('user-role-badge').textContent = ROLES[u.role] || u.role;
     $('pm').hidden = false;
