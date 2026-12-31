@@ -26607,7 +26607,7 @@ async function handleFbaReturns(act, body, url, env, user) {
 //   2. Carton labels, same as the Factory labels of the Inward Label Generator (same box counter). They print at once only when
 //      every line is sure; else they wait for step 3.
 //   3. Someone else in the office compares it with the photo and clicks OK (itcConfirm). Only then it is queued for SK's script.
-// PO number = ITC/<MMYY of the sheet date>/<Order No.> (Naimuddin, 31-Dec-2026), like RTN/1226/017. One Order No. can be used only once.
+// PO number = ITC/<MMYY of the upload day, Indian time>/<Order No.> (Naimuddin, 31-Dec-2026), like RTN/1226/017. One Order No. can be used only once.
 // ══════════════════════════════════════════════════════════════════
 const ITC_UPLOADERS = ['raju'];     // these logins may upload, and every Field Operations login (picker_packer; Naimuddin, 31-Dec-2026, for now)
 const ITC_PRICE = 100;              // unit price on the PO, like our other ITC purchases
@@ -26653,7 +26653,7 @@ function itcDateOk(iso) {
   const d = new Date(iso + 'T00:00:00Z'); if (!/^\d{4}-\d\d-\d\d$/.test(iso) || isNaN(d) || d.toISOString().slice(0, 10) !== iso) return false;
   const days = (Date.now() + 5.5 * 3600000 - d) / 86400000; return days > -2 && days < 120;
 }
-const itcPo = (date, no) => 'ITC/' + date.slice(5, 7) + date.slice(2, 4) + '/' + no;
+const itcPo = (uploadedUtc, no) => { const d = new Date(Date.parse(uploadedUtc.replace(' ', 'T') + 'Z') + 19800000).toISOString(); return 'ITC/' + d.slice(5, 7) + d.slice(2, 4) + '/' + no; };
 
 async function itcAsk(env, model, b64, waitMs) {
   const r = await aiPhotoJson(env, model, b64, waitMs, ITC_PROMPT);
@@ -26884,10 +26884,10 @@ async function handleItcPurchase(act, body, request, env, user) {
     try {
       u = await DB.prepare(`UPDATE itc_purchases SET status = 'queued', order_no = ?1, sheet_date = ?2, po_no = ?3, lines_json = ?4, why_json = '[]', uc_requested_by = ?5, uc_requested_at = datetime('now'), uc_message = NULL, uc_failed_json = NULL,
         labels_json = COALESCE(?6, labels_json), labels_state = CASE WHEN ?6 IS NULL THEN labels_state ELSE 'ready' END, labels_rev = labels_rev + (?6 IS NOT NULL) WHERE id = ?7 AND status = ?8 AND labels_rev = ?9`)
-        .bind(no, date, itcPo(date, no), JSON.stringify(lines), who, labels ? JSON.stringify(labels) : null, id, r.status, r.labels_rev).run();
+        .bind(no, date, itcPo(r.created_at, no), JSON.stringify(lines), who, labels ? JSON.stringify(labels) : null, id, r.status, r.labels_rev).run();
     } catch (e) { if (/UNIQUE/i.test(e.message)) return bad(used, 409); throw e; }
     if (!u.meta.changes) return bad(changed, 409);
-    return json({ ok: true, po_no: itcPo(date, no), new_labels: labels ? labels.length : 0, relabel: !!(labels && old) });
+    return json({ ok: true, po_no: itcPo(r.created_at, no), new_labels: labels ? labels.length : 0, relabel: !!(labels && old) });
   }
   return bad('Unknown action', 404);
 }
