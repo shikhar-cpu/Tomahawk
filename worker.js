@@ -11090,9 +11090,17 @@ async function repairPayBlock(env, rv) {
 // "Repair done" in the Dashboard (the case waits there for the next step). Each is written in the request's history; no message to the customer.
 async function repairHand(env, body, user) {
   const DB = env.DB, id = Number(body.id), op = String(body.op || ''), who = String(user.display_name || user.username || 'unknown');
-  if (!Number.isInteger(id) || id < 1 || !['give', 'back', 'done'].includes(op)) return { ok: false, error: 'Parcel not given' };
+  if (!Number.isInteger(id) || id < 1 || !['give', 'back', 'done', 'slip', 'printed'].includes(op)) return { ok: false, error: 'Parcel not given' };
   const r = await DB.prepare('SELECT r.* ' + SCAN_REPAIR_FROM + ' AND r.id = ?').bind(id).first();
   if (!r) return { ok: false, gone: true, error: 'This product is not in the repair list any more.' };
+  if (op === 'slip' || op === 'printed') {   // the repair slip once more, or: it came out of the label printer
+    if (!r.repairer_at) return { ok: false, error: 'Tap "Send for repair" first.' };
+    if (op === 'slip') return { ok: true, slip: await repairSlipData(DB, r) };
+    await DB.prepare("CREATE TABLE IF NOT EXISTS cc_slip_prints (case_key TEXT PRIMARY KEY, printed_at TEXT DEFAULT (datetime('now')), by_user TEXT)").run();
+    await DB.prepare("INSERT INTO cc_slip_prints (case_key, printed_at, by_user) VALUES (?, datetime('now'), ?) ON CONFLICT(case_key) DO UPDATE SET printed_at = excluded.printed_at, by_user = excluded.by_user")
+      .bind(r.claim_id || r.order_id, String(user.username || who)).run();
+    return { ok: true };
+  }
   if (op === 'done') {
     if (!r.repairer_at) return { ok: false, error: 'Tap "Send for repair" first.' };
     if (await srHoldBlocksBooking(DB, { order: r.order_id, claim_id: r.claim_id }, user)) return { ok: false, error: 'This case is on hold by Shikhar.' };
@@ -11106,7 +11114,24 @@ async function repairHand(env, body, user) {
     catch (e) { console.error('repairHand note:', e.message); }
   }
   const now = await DB.prepare('SELECT repairer_at, repairer_by FROM delhivery_orders WHERE id = ?').bind(id).first();
-  return { ok: true, done: op === 'done', given_at: now.repairer_at || null, given_by: now.repairer_by || '' };
+  const out = { ok: true, done: op === 'done', given_at: now.repairer_at || null, given_by: now.repairer_by || '' };
+  if (op === 'give') { try { out.slip = await repairSlipData(DB, { ...r, ...now }); } catch (e) { console.error('repair slip:', e.message); } }   // saved either way; the page asks for the slip again
+  return out;
+}
+// What the repair slip prints from the staff phone (31-Dec-2026): same as the Dashboard's slip, but never the mobile number or the address
+async function repairSlipData(DB, r) {
+  const c = (r.claim_id && await DB.prepare('SELECT * FROM warranty_claims WHERE claim_id = ?').bind(r.claim_id).first()) || {};
+  const day = t => { const d = new Date(String(t || '').replace(' ', 'T') + 'Z'); return isNaN(d) ? '' : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }); };
+  const safe = t => String(t || '').replace(/(?:\+?91[\s-]?)?\b[6-9]\d{4}[\s-]?\d{5}\b/g, '').replace(/\S+@\S+\.\S+/g, '');   // a number or mail address typed into the problem text
+  const desc = String(c.description || '');
+  const said = desc.replace(/\s*\[[^\]]*\]\s*/g, ' ').replace(/\s+/g, ' ').trim().replace(/^[^"\u201c]{0,100}?\bCustomer wrote\s*:\s*/i, '').replace(/^["\u201c](.*)["\u201d]$/, '$1');
+  const missing = (desc.match(/\[MISSING PART[^\]]*\]/gi) || []).map(t => 'Missing part: ' + t.slice(1, -1).replace(/^MISSING PART\s*[:-]?\s*/i, ''));
+  const v = scanParcelView(r);
+  return {
+    short: true, id: v.request, warranty: /^(Under|Out of) warranty$/.test(c.warranty_status || '') ? c.warranty_status : '', name: v.customer || c.name || '',
+    awb: v.awb, received: day(r.received_at || r.in_process_at), sent: day(r.repairer_at), given_at: r.repairer_at || '', product: v.product || c.product || '',
+    issue: safe(c.issue_type || r.remark || 'Not mentioned').slice(0, 300), says: safe([c.issue_detail, said, ...missing].filter(Boolean).join(' · ')).trim().slice(0, 700)
+  };
 }
 // { 'TCD-12K_1B': 'TCD-12K 12V Single-Speed Cordless Drill + 1x Battery', 'TCS-4B': 'Scissor' }: Unicommerce's name, or the kind of machine
 async function scanNames(env, products) {
