@@ -2538,6 +2538,7 @@ const ACTION_TIERS = {
   // script resumes on the SAME PO/GRN and does the putaway. —
   rsv_grnVerified: 'manager_up',
   // — ITC Purchase (31-Dec-2026): Raju uploads the ITC order sheet, the office confirms. Who may do what is checked in handleItcPurchase. —
+  rslipUpload: 'scanner_app', rslipMine: 'scanner_app',   // return slip photo from the staff app (31-Dec-2026)
   itcUpload: 'scanner_app', itcMine: 'scanner_app', itcLabels: 'scanner_app', itcPrinted: 'scanner_app',
   itcList: 'manager_up', itcGet: 'manager_up', itcConfirm: 'manager_up', itcStep: 'manager_up',
   itc_ucClaim: 'public', itc_ucReport: 'public',   // SK's script — X-Health-Token checked inside the handler
@@ -2552,7 +2553,7 @@ const ACTION_TIERS = {
 
 // Actions that need a valid session + role even when enforce_auth = '0'.
 // Only add actions whose frontend already sends X-Tomahawk-Session.
-const ALWAYS_GATED = new Set(['itcUpload', 'itcMine', 'itcLabels', 'itcPrinted', 'itcList', 'itcGet', 'itcConfirm', 'itcStep', 'pcDay', 'ccAddressRequest', 'fbrLoad', 'fbrGet', 'fbrField', 'fbrArrive', 'fbrReceive', 'fbrClose', 'fbrReopen', 'fbrTask', 'fbrPutaway', 'fbrPoPlan', 'fbrPoCreate', 'fbrPoCancel', 'fbrSkuSet', 'fbrExtraOk', 'fbrApprove', 'fbrPhotoAdd', 'fbrPhotoDel', 'ccDeliveredDate', 'mailBotList', 'mailBotZohoOpen', 'mailBotThread', 'mailBotRefine', 'mailBotRedraft', 'mailBotLearn', 'mailBotLessons', 'mailBotLessonDelete', 'mailBotRate', 'mailBotTest', 'mailBotSend', 'mailBotTemplates', 'ccNotesList', 'ccNoteAdd', 'ccCallTry', 'ccCallStart', 'ccCallList', 'ccApprovalPending', 'ccApprovalCreate', 'ccApprovalList', 'ccApprovalGet', 'ccApprovalDraftGet', 'ccApprovalDraftSave', 'ccApprovalDraftDelete', 'ccResolutionGet', 'ccResolutionSave', 'ccRemarkDraft', 'ccSlipPrints', 'ccSlipPrinted', 'otherCourierCreate', 'otherCourierUpdate', 'ccDrnToWrn', 'ccClaimsList', 'ccClaimGet', 'ccSentList', 'ccClaimFiles', 'ccCaseInterpret', 'ccCaseSummary', 'ccInvoiceRead', 'ccClaimAction', 'ccMcfInfo', 'ccMcfLookup', 'ccMcfRequest', 'ccMcfCancel', 'ccMcfStart', 'ccMcfResult', 'ccMcfStock', 'ccReopenInbound', 'ccReopenBeat', 'ccMcfDead', 'ccFixChoice', 'ccCaseMark', 'ccInvoiceRequest', 'ccMediaRequest', 'ccCloseRequest', 'ccAnalyticsData',
+const ALWAYS_GATED = new Set(['rslipUpload', 'rslipMine', 'itcUpload', 'itcMine', 'itcLabels', 'itcPrinted', 'itcList', 'itcGet', 'itcConfirm', 'itcStep', 'pcDay', 'ccAddressRequest', 'fbrLoad', 'fbrGet', 'fbrField', 'fbrArrive', 'fbrReceive', 'fbrClose', 'fbrReopen', 'fbrTask', 'fbrPutaway', 'fbrPoPlan', 'fbrPoCreate', 'fbrPoCancel', 'fbrSkuSet', 'fbrExtraOk', 'fbrApprove', 'fbrPhotoAdd', 'fbrPhotoDel', 'ccDeliveredDate', 'mailBotList', 'mailBotZohoOpen', 'mailBotThread', 'mailBotRefine', 'mailBotRedraft', 'mailBotLearn', 'mailBotLessons', 'mailBotLessonDelete', 'mailBotRate', 'mailBotTest', 'mailBotSend', 'mailBotTemplates', 'ccNotesList', 'ccNoteAdd', 'ccCallTry', 'ccCallStart', 'ccCallList', 'ccApprovalPending', 'ccApprovalCreate', 'ccApprovalList', 'ccApprovalGet', 'ccApprovalDraftGet', 'ccApprovalDraftSave', 'ccApprovalDraftDelete', 'ccResolutionGet', 'ccResolutionSave', 'ccRemarkDraft', 'ccSlipPrints', 'ccSlipPrinted', 'otherCourierCreate', 'otherCourierUpdate', 'ccDrnToWrn', 'ccClaimsList', 'ccClaimGet', 'ccSentList', 'ccClaimFiles', 'ccCaseInterpret', 'ccCaseSummary', 'ccInvoiceRead', 'ccClaimAction', 'ccMcfInfo', 'ccMcfLookup', 'ccMcfRequest', 'ccMcfCancel', 'ccMcfStart', 'ccMcfResult', 'ccMcfStock', 'ccReopenInbound', 'ccReopenBeat', 'ccMcfDead', 'ccFixChoice', 'ccCaseMark', 'ccInvoiceRequest', 'ccMediaRequest', 'ccCloseRequest', 'ccAnalyticsData',
   'ccPaymentInfo', 'ccPaymentCreate', 'ccPaymentGet', 'ccPaymentVoid', 'ccPaymentFinal', 'ccPaymentSkipRepair', 'ccPaymentWaive', 'ccCouponGet', 'ccCouponSend', 'ccCouponCancel', 'ccLogisticsQuote', 'ccVersion',
   'shopShipList', 'shopShipRefresh', 'shopShipReceived', 'amzClaimList', 'amzClaimSet',
   'dsProducts', 'dsList', 'dsCreate', 'dsCancel', 'dsHandover',
@@ -4641,6 +4642,8 @@ const portalWorker = {
       const fbrResp = await handleFbaReturns(act, body, url, env, authResult.user);
       if (fbrResp) return fbrResp;
 
+      if (act === 'rslipUpload' || act === 'rslipMine') return await rslipFromApp(act, body, env, authResult.user);   // Returns card in the staff app
+
       // ── ITC PURCHASE — order sheet of Industrial Tools Corporation -> PO + GRN in E3 (itc* actions) ──
       const itcResp = await handleItcPurchase(act, body, request, env, authResult.user);
       if (itcResp) return itcResp;
@@ -6418,7 +6421,7 @@ const portalWorker = {
           await ensureReturnsSlipsTable(env.DB); await ensureReturnsDraftsTable(env.DB);
           await rslipNumberDrafts(env.DB);
           const rows = await env.DB.prepare(
-            "SELECT id, return_no, sender, sent_at, caption, status, line_count, created_at FROM returns_slip_drafts WHERE status IN ('ready', 'unread') ORDER BY id DESC LIMIT 50"
+            "SELECT id, return_no, sender, sent_at, caption, status, line_count, created_at, message_id LIKE 'app:%' AS from_app FROM returns_slip_drafts WHERE status IN ('ready', 'unread') ORDER BY id DESC LIMIT 50"
           ).all();
           return json({ ok: true, drafts: rows.results || [] });
         }
@@ -6428,7 +6431,7 @@ const portalWorker = {
           if (!d) return json({ ok: false, error: 'Draft not found' }, 404);
           if (d.status !== 'ready' && d.status !== 'unread') return json({ ok: false, error: d.status === 'submitted' ? 'This slip is already submitted' : 'This draft was removed' }, 409);
           const read = JSON.parse(d.read_json || '{}');
-          return json({ ok: true, id: d.id, return_no: d.return_no, status: d.status, sender: d.sender, sent_at: d.sent_at, caption: d.caption,
+          return json({ ok: true, id: d.id, return_no: d.return_no, status: d.status, sender: d.sender, from_app: d.message_id.startsWith('app:'), sent_at: d.sent_at, caption: d.caption,
             date: read.date || '', lines: read.lines || [], skipped: read.skipped || [], lines2: read.lines2 || null, data_url: 'data:image/jpeg;base64,' + (d.data_b64 || '') });
         }
 
@@ -8099,7 +8102,7 @@ const portalWorker = {
             const claim = await env.DB.prepare(
               "UPDATE returns_slip_drafts SET status = 'submitted', closed_by = ?, closed_at = datetime('now') WHERE id = ? AND status IN ('ready', 'unread')"
             ).bind(who, draftId).run();
-            if (!claim.meta || !claim.meta.changes) return json({ ok: false, error: draftWas === 'submitted' ? 'This WhatsApp slip is already submitted' : 'This WhatsApp draft was removed' }, 409);
+            if (!claim.meta || !claim.meta.changes) return json({ ok: false, error: draftWas === 'submitted' ? 'This slip is already submitted' : 'This draft was removed' }, 409);
           }
           let res;
           try {
@@ -22394,7 +22397,7 @@ async function ensureReturnsDraftsTable(DB) {
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     message_id TEXT NOT NULL UNIQUE,          -- WhatsApp message: one photo can never make two drafts
     sender     TEXT, sent_at TEXT, caption TEXT,
-    status     TEXT NOT NULL DEFAULT 'unread', -- unread | ready | not_slip | submitted | dismissed
+    status     TEXT NOT NULL DEFAULT 'unread', -- unread | ready | not_slip | submitted | dismissed | same (closed_by = same:<id of the draft it repeats>)
     read_json  TEXT,                          -- { date, lines, skipped, lines2 } as read, before SKU matching
     line_count INTEGER DEFAULT 0,
     data_b64   TEXT,                          -- the photo (JPEG); empty for not_slip
@@ -22475,12 +22478,52 @@ async function rslipRead(env, b64) {
   return { is_slip: first.is_slip, date: first.date, lines: first.lines, skipped: first.skipped, lines2 };
 }
 
+// The same paper photographed twice reads almost the same, line by line; two different slips do not. Compared only when one of the
+// two photos came from the staff app: a slip sent to the group and in the app must not become two drafts (31-Dec-2026).
+// Slips with fewer than 3 lines can be equal by chance, so they are never held back. -> { id, return_no } or null
+async function rslipTwin(DB, id, fromApp, lines) {
+  if (lines.length < 3) return null;
+  const key = l => String(l.sku).toUpperCase().replace(/[^A-Z0-9]/g, '') + '|' + String(l.qty).replace(/\D/g, ''), mine = lines.map(key);
+  const rows = (await DB.prepare(`SELECT id, return_no, read_json FROM returns_slip_drafts WHERE id != ?1 AND status IN ('ready', 'submitted') AND created_at > datetime('now', '-7 days')
+    AND (?2 = 1 OR message_id LIKE 'app:%') ORDER BY id DESC LIMIT 60`).bind(id, fromApp ? 1 : 0).all()).results || [];
+  for (const d of rows) {
+    const left = (JSON.parse(d.read_json || '{}').lines || []).map(key), most = Math.max(left.length, mine.length);
+    let same = 0; for (const k of mine) { const i = left.indexOf(k); if (i > -1) { left.splice(i, 1); same++; } }
+    if (same / most >= 0.7) return { id: d.id, return_no: d.return_no };
+  }
+  return null;
+}
+
+// Staff app, card "Returns" (31-Dec-2026, Naimuddin): the slip photo comes from the app, not from the WhatsApp group. Same draft, same reader.
+// rslipUpload { upload_id, photo }: the same upload_id on every try, so one photo is one draft. { upload_id, different: 1 } = the
+// person says it is not the slip we already have. rslipMine = the slips this login sent.
+async function rslipFromApp(act, body, env, user) {
+  const DB = env.DB, b = body || {};
+  if (!user) return json({ ok: false, error: 'Login required' }, 401);
+  const login = String(user.username || '').toLowerCase(), pre = 'app:' + login + ':';
+  await ensureReturnsSlipsTable(DB); await ensureReturnsDraftsTable(DB);
+  if (act === 'rslipMine') {
+    const r = await DB.prepare(`SELECT id, return_no, status, line_count, created_at FROM returns_slip_drafts WHERE substr(message_id, 1, ?1) = ?2
+      AND (status IN ('ready', 'submitted') OR (status = 'unread' AND return_no IS NOT NULL)) AND created_at > datetime('now', '-7 days') ORDER BY id DESC LIMIT 40`).bind(pre.length, pre).all();
+    return json({ ok: true, list: r.results || [] });
+  }
+  const up = String(b.upload_id || '');
+  if (!/^[\w-]{16,60}$/.test(up)) return json({ ok: false, error: 'upload_id required' }, 400);
+  if (b.different) {
+    await DB.prepare(`UPDATE returns_slip_drafts SET status = 'ready', closed_by = NULL, closed_at = NULL, return_no = COALESCE(return_no, ${rtnNextSql('?1')}) WHERE message_id = ?2 AND status = 'same'`).bind(rtnPrefix(), pre + up).run();
+    const d = await DB.prepare('SELECT id, status, return_no, line_count FROM returns_slip_drafts WHERE message_id = ?').bind(pre + up).first();
+    return d ? json({ ok: true, draft_id: d.id, status: d.status, return_no: d.return_no, lines: d.line_count }) : json({ ok: false, error: 'This photo was not found. Please take it again.' }, 404);
+  }
+  return rslipFromGroup(env, { message_id: pre + up, sender: capName(user.display_name || user.username), sent_at: new Date().toISOString(), caption: '',
+    photo_b64: String(b.photo || '').replace(/^data:image\/jpeg;base64,/, '') }, true);
+}
+
 // ok:true = done, SK's job never sends this message again · 400 = bad data, no retry · 503 = try again.
-async function rslipFromGroup(env, body) {
+async function rslipFromGroup(env, body, fromApp = false) {
   const DB = env.DB;
   const msgId = String(body.message_id || '').trim().slice(0, 200);
   const b64 = String(body.photo_b64 || '');
-  if (!msgId) return json({ ok: false, error: 'message_id required' }, 400);
+  if (!msgId || (!fromApp && msgId.startsWith('app:'))) return json({ ok: false, error: 'message_id required' }, 400);
   if (!b64 || b64.length > 1500000 || !/^\/9j\/[A-Za-z0-9+/]+=*$/.test(b64)) return json({ ok: false, error: 'photo_b64 must be a JPEG up to 1 MB, base64 without a prefix' }, 400);
   await ensureReturnsSlipsTable(DB); await ensureReturnsDraftsTable(DB);
   const t = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
@@ -22491,10 +22534,11 @@ async function rslipFromGroup(env, body) {
     "UPDATE returns_slip_drafts SET tries = tries + 1, busy_until = datetime('now', '+3 minutes') " +
     "WHERE message_id = ? AND status = 'unread' AND tries < ? AND (busy_until IS NULL OR busy_until < datetime('now'))"
   ).bind(msgId, RSLIP_MAX_TRIES).run();
-  const row = await DB.prepare('SELECT id, status, tries, line_count, busy_until FROM returns_slip_drafts WHERE message_id = ?').bind(msgId).first();
+  const row = await DB.prepare('SELECT id, status, tries, line_count, busy_until, return_no, closed_by FROM returns_slip_drafts WHERE message_id = ?').bind(msgId).first();
   if (!take.meta || !take.meta.changes) {
-    if (row.status === 'unread' && row.busy_until) return json({ ok: false, error: 'Still reading, try again' }, 503);
-    return json({ ok: true, draft_id: row.id, status: row.status, repeat: true });
+    if (row.status === 'unread' && row.busy_until) return json({ ok: false, error: 'Still reading, try again', wait: 1 }, 503);
+    const was = row.status === 'same' ? await DB.prepare('SELECT return_no FROM returns_slip_drafts WHERE id = ?').bind(parseInt(String(row.closed_by).slice(5), 10) || 0).first() : null;
+    return json({ ok: true, draft_id: row.id, return_no: was ? was.return_no : row.return_no, status: row.status, lines: row.line_count, repeat: true });
   }
   let read = null;
   try { read = await rslipRead(env, b64); } catch (e) { console.error('slip read:', e.message); }
@@ -22505,14 +22549,21 @@ async function rslipFromGroup(env, body) {
   const good = !!(read && read.lines.length);
   if (!good && row.tries < RSLIP_MAX_TRIES) {
     await DB.prepare('UPDATE returns_slip_drafts SET busy_until = NULL WHERE id = ?').bind(row.id).run();
-    return json({ ok: false, error: 'Could not read the photo, try again' }, 503);
+    return json({ ok: false, error: 'Could not read the photo, try again', again: 1 }, 503);
+  }
+  const twin = good ? await rslipTwin(DB, row.id, fromApp, read.lines) : null;
+  if (twin) {   // kept with its photo, so "this is a different slip" in the app can still make it a draft
+    await DB.prepare("UPDATE returns_slip_drafts SET status = 'same', read_json = ?, line_count = ?, busy_until = NULL, closed_by = ?, closed_at = datetime('now') WHERE id = ? AND status = 'unread'")
+      .bind(JSON.stringify(read), read.lines.length, 'same:' + twin.id, row.id).run();
+    if (!fromApp) try { await rotpGroupPost(env, 'This return slip was already sent from the app. Purchase order number: ' + twin.return_no + '\nNo second draft was made. If it is a different slip, send it from the staff app: Returns.\n' + RSLIP_PAGE + twin.id); } catch (e) { console.error('slip reply:', e.message); }
+    return json({ ok: true, draft_id: row.id, return_no: twin.return_no, status: 'same', lines: read.lines.length });
   }
   // Someone may have finished or removed the draft while it was being read: then say nothing.
   const done = await DB.prepare(
     `UPDATE returns_slip_drafts SET status = ?2, read_json = ?3, line_count = ?4, busy_until = NULL, return_no = COALESCE(return_no, ${rtnNextSql('?1')}) WHERE id = ?5 AND status = 'unread'`
   ).bind(rtnPrefix(), good ? 'ready' : 'unread', good ? JSON.stringify(read) : null, good ? read.lines.length : 0, row.id).run();
   const no = ((await DB.prepare('SELECT return_no FROM returns_slip_drafts WHERE id = ?').bind(row.id).first()) || {}).return_no;
-  if (done.meta && done.meta.changes) {
+  if (!fromApp && done.meta && done.meta.changes) {   // from the app: the person sees the number on the phone
     const text = good
       ? 'Purchase order number: ' + no + '\nReturn slip read: ' + read.lines.length + ' lines. The draft is saved, please check it and push:\n' + RSLIP_PAGE + row.id
       : 'Purchase order number: ' + no + '\nI could not read this return slip photo. The photo is saved, please open it and fill in the lines:\n' + RSLIP_PAGE + row.id;

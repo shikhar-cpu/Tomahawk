@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('tm_theme')==='dark'?'dark':'light'}catch(e){document.documentElement.dataset.theme='light'}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Returns · Tomahawk</title>
+<meta name="theme-color" content="#181818">
+<script src="/Tomahawk/Team-App/install.js" defer></script>
+<script src="/Tomahawk/Team-App/account.js?v=3"></script>
+<link rel="preconnect" href="https://tomahawk-returns.naimuddin.workers.dev" crossorigin>
+<link rel="apple-touch-icon" href="/Tomahawk/Team-App/icon-192.png">
+<link rel="preload" href="/Tomahawk/assets/fonts/Manrope-var.woff2" as="font" type="font/woff2" crossorigin>
+<!-- Returns (31-Dec-2026, Naimuddin). Card "Returns" of the role "Sales & Purchase" in the staff app: photo of the handwritten Returns Slip.
+  It becomes the same draft on Returns Upload as a photo in the WhatsApp group "All Returns"; the office checks it there and pushes.
+  Worker: rslipFromApp (rslipUpload, rslipMine). Page pattern: ITC-Purchase. -->
+<style>
+@font-face{font-family:Manrope;src:url('/Tomahawk/assets/fonts/Manrope-var.woff2') format('woff2');font-weight:200 800;font-display:swap}
+:root{--ground:#FAFAF7;--card:#FFF;--ink:#181818;--quiet:#6E6E68;--line:#E4E4DE;--hero:#F7A600;--soft:#FCEFCF;--icon:#8A5F00}
+[data-theme=dark]{--ground:#141412;--card:#1C1C1A;--ink:#F0EFEA;--quiet:#9A9A90;--line:#2C2C28;--soft:#33290F;--icon:#F7A600}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{background:var(--ground);color:var(--ink);font:400 14.5px/1.4 Manrope,'Noto Sans Devanagari',-apple-system,'Segoe UI',sans-serif;min-height:100vh}
+button{font:inherit;color:inherit;cursor:pointer}
+header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;padding:8px var(--pad);padding-top:calc(8px + env(safe-area-inset-top))}
+:root{--pad:16px}
+.home{flex:1;min-width:0;color:var(--ink);display:flex}
+.lg{height:30px;width:auto;max-width:100%;display:block;fill:currentColor}
+.hb{width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-weight:700;display:grid;place-items:center;flex:none}
+.hb svg,.op svg,.pm svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+main{padding:22px var(--pad) calc(28px + env(safe-area-inset-bottom))}
+h1{font-size:26px;font-weight:800;line-height:1.25;overflow-wrap:anywhere}
+.pm{position:relative;flex:none}
+.me{width:44px;height:44px;border:0;border-radius:50%;background:var(--hero);color:#181818;font-size:15px;font-weight:700;line-height:1;letter-spacing:.02em;display:grid;place-items:center}
+.menu{position:absolute;right:0;top:52px;z-index:9;width:min(250px,calc(100vw - 32px));padding:8px;border:1px solid var(--line);border-radius:14px;background:var(--card);box-shadow:0 12px 32px rgba(0,0,0,.25)}
+.menu[hidden]{display:none}.who{padding:8px 12px 12px;margin-bottom:6px;border-bottom:1px solid var(--line)}.who b{display:block;font-size:16px;overflow-wrap:anywhere}.who small{color:var(--quiet);font-size:13px}
+.menu button{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:0 12px;border:0;border-radius:10px;background:none;font-size:15px;font-weight:600;text-align:left}
+.menu button:active{background:var(--soft)}.menu .out{color:#D93A1B}[data-theme=dark] .menu .out{color:#F0664A}
+.me:focus-visible,.menu button:focus-visible{outline:2px solid var(--hero);outline-offset:2px}
+.net{display:inline-flex;align-items:center;gap:8px;margin-top:12px;padding:6px 12px;border:1px solid var(--line);border-radius:999px;background:var(--card);font-size:13px;font-weight:600}
+.net i{width:9px;height:9px;border-radius:9px;background:var(--ok);flex:none}
+.net.off i{background:var(--warn)}
+:root{--ok:#188A54;--warn:#B26A00}[data-theme=dark]{--ok:#57C58C;--warn:#E0A64B}
+.toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--ground);padding:12px 16px;border-radius:10px;font-weight:600;width:max-content;max-width:90vw;text-align:center;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.on{opacity:1}
+@media(min-width:700px){:root{--pad:24px}.lg{height:38px}}
+@media(min-width:1100px){:root{--pad:32px}}
+svg.i{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.top{display:flex;align-items:center;gap:12px}.top h1{font-size:23px}.top small{color:var(--quiet);font-size:14px}
+.b{min-height:52px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-weight:700;font-size:16px;display:flex;align-items:center;justify-content:center;gap:10px;padding:0 16px;width:100%}
+.b:disabled{opacity:.45}.b.y{background:var(--hero);border-color:var(--hero);color:#181818}.b.g{color:var(--ok);border-color:var(--ok)}.b.g.on{background:var(--ok);color:#fff}[data-theme=dark] .b.g.on{color:#141412}.b.r{color:var(--bad)}.b.r.on{background:var(--bads);border-color:var(--bad)}
+.b:focus-visible,.num input:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.li{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:8px}.li b{display:block;font-size:16px}.li small{color:var(--quiet);font-size:13px}.li span{margin-left:auto;font-weight:700;white-space:nowrap}.li .i{color:var(--ok)}.li.bad .i,.li.bad span{color:var(--bad)}
+.full{text-align:center;padding-top:5vh}.full .big{width:128px;height:128px;stroke-width:1.6;color:var(--ok)}.full .w{color:var(--bad)}.full h1{margin:14px 0 6px}.full p{color:var(--quiet);font-size:16px;margin-bottom:24px}.full .b{max-width:420px;margin:10px auto 0}
+
+[hidden]{display:none!important}
+:root{--bad:#C8331A;--bads:#FCE6E1;--oks:#E2F3EA}[data-theme=dark]{--bad:#F0664A;--bads:#3A1E18;--oks:#1B3227}
+h2{font-size:16px;font-weight:700;margin:24px 0 12px}
+.lists{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:0 12px}
+.info{background:var(--soft);color:var(--icon);border-radius:12px;padding:12px 14px;font-weight:700;margin-bottom:12px}.err{background:var(--bads);color:var(--bad)}
+.all{min-height:44px;margin-top:4px}
+.sk{height:64px;border-radius:12px;background:var(--line);opacity:.6;margin-bottom:8px;animation:p 1s infinite alternate}@keyframes p{to{opacity:.25}}@media(prefers-reduced-motion:reduce){.sk{animation:none}}
+#cam{position:fixed;inset:0;z-index:50;background:#000;color:#fff;display:flex;flex-direction:column}
+#cam video{flex:1;min-height:0;width:100%;object-fit:cover}#cam:after{content:"";position:absolute;left:8%;right:8%;top:45%;height:3px;background:#F0664A}
+#cam p{padding:12px 16px;text-align:center;font-weight:700;font-size:16px}#cam div{display:flex;gap:10px;padding:0 var(--pad) calc(16px + env(safe-area-inset-bottom))}#cam .b{background:#2A2A28;border-color:#55554C;color:#fff}
+#wait{position:fixed;inset:0;z-index:60;background:var(--ground);display:grid;place-content:center;justify-items:center;gap:16px;font-size:22px;font-weight:800;text-align:center;padding:24px}#wait i{width:56px;height:56px;border-radius:50%;border:6px solid var(--line);border-top-color:var(--hero);animation:s .9s linear infinite}@keyframes s{to{transform:rotate(1turn)}}
+.toast{z-index:70;bottom:calc(124px + env(safe-area-inset-bottom))}.bar .b{padding:0 8px;line-height:1.2}
+.top a.hb{color:var(--ink);text-decoration:none}
+.dock{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:12px var(--pad) calc(12px + env(safe-area-inset-bottom));display:flex;gap:10px;z-index:4}.dock .b.y{min-height:72px;font-size:19px}.dock .k{width:72px;flex:none;padding:0}
+.pad{padding-bottom:130px}.li{width:100%;text-align:left;color:var(--ink)}.li>div{min-width:0}.li b,.li small{overflow-wrap:anywhere}.li small{display:block}
+.pill{margin-left:auto;flex:none;padding:4px 10px;border-radius:999px;font-weight:700;font-size:12.5px;background:var(--soft);color:var(--icon)}.pill.g{background:var(--oks);color:var(--ok)}.pill.r{background:var(--bads);color:var(--bad)}.li .pill{white-space:nowrap}
+.big1{text-align:center;padding:8px 0 16px}.big1 .i{width:72px;height:72px;color:var(--ok)}.big1 .i.w{color:var(--warn)}.big1 p{color:var(--quiet);font-size:15.5px;margin-top:4px}.big1 h1{margin-top:6px}
+#cam:after{display:none}#cam video{object-fit:contain}.toast{bottom:calc(110px + env(safe-area-inset-bottom))}
+
+.full{text-align:center;padding-top:5vh}.full .big{width:128px;height:128px;stroke-width:1.6;color:var(--ok)}.full .w{color:var(--bad)}.full h1{margin:14px 0 6px}
+.no{display:inline-block;margin-top:14px;padding:14px 20px;border-radius:14px;background:var(--soft);font-size:24px;font-weight:800;letter-spacing:.01em}.no small{display:block;font-size:13px;font-weight:600;color:var(--quiet);letter-spacing:0}.act{max-width:520px;margin:18px auto 0;display:grid;gap:10px}.li .i{color:var(--quiet)}.li.g .i{color:var(--ok)}@media(max-width:380px){.li{flex-wrap:wrap}.li>div{flex:1 0 calc(100% - 40px)}.li .pill{margin-left:36px}}
+</style>
+</head>
+<body>
+<header><a class="home" id="home" href="/Tomahawk/Team-App/" aria-label="Tomahawk"><svg xmlns="http://www.w3.org/2000/svg" viewBox="474 509 6803 1270" class="lg" role="img" aria-label="Tomahawk">
+        <path d="M796.6 803.57l625.42 0c4.17,0.55 6.71,2.65 7.48,6.14l-84.8 151.21 -181.47 0c-16.1,25.18 -100.16,178.13 -252.2,458.77l-203.52 0 -0.67 -3.08c109.72,-202.64 190.86,-354.55 243.59,-455.69l-240.46 0 -0.77 -3.7c47.6,-91.52 76.61,-142.78 87.4,-153.65zm-14.19 821.74l-287.36 153.05 187.35 -278.86 1362.49 0 -8.53 5.99 -1253.95 119.82zm6102.31 -1005.2l131.69 -113.42 0 215.51 -960.53 0 8.48 -6 820.36 -96.09zm-574.92 183.46l298.9 0 1.32 6.14c-45.66,84.33 -70.46,131.58 -74.1,141.4 160.29,-96.44 243.35,-144.55 249.31,-144.55l224.51 0 1.32 6.11c-3.09,0.39 -163.87,96.95 -482.4,289.8l215.31 314.14 -5.44 3.08 -212.81 0c-5.17,-3.62 -50.38,-70.48 -135.48,-200.49l-3.14 0c-57.01,115.32 -92.82,182.15 -107.4,200.49l-203.49 0 -0.68 -3.08 273.91 -514.68c2.57,-7.53 2.7,-15.77 0.77,-24.7l-1.96 -9.09c-2.91,-13.47 -17.46,-33.95 -43.92,-61.58l5.47 -2.99zm-900.24 0.38l295.21 0 0.67 3.13 -177.4 332.67 0.7 3.15 3.15 0 281.78 -191.3c5.47,6.84 8.72,12.09 9.42,15.42l50.56 191.26 2.97 0c-0.06,-5.07 62.84,-123.21 188.62,-354.33l199.85 0 7 3.13c-2.97,8.9 -110.79,213.14 -323.65,612.64l-212.28 0c-4.01,0 -6.55,-2.09 -7.43,-6.09l-8.67 -40.1c-6.4,-29.71 -17.38,-75.75 -32.99,-138.44l-289.68 184.63 -221.52 0 -0.69 -3.12 276.81 -529.56 -3.98 -18.37c-2.88,-13.46 -17.46,-33.93 -43.89,-61.59l5.44 -3.13zm-792.78 -0.38l758.24 0 0.66 2.99c-195.43,377.28 -303.39,581.65 -323.9,613.13l-197.37 0c-4.22,0 -6.58,-2.06 -7.45,-6.06 5.76,-4.89 46.12,-79.83 121.01,-225.06l-249.55 0c-5.54,7.52 -48.45,84.55 -128.62,231.12l-203.51 0 -0.67 -3.08c178.19,-329 269.43,-500.66 273.89,-514.68 2.75,-6.83 3.49,-17.15 2.64,-30.81 -2.41,-11.19 -17.16,-31.67 -44.05,-61.41l-1.32 -6.14zm185.18 228.04l249.02 0c5.96,-4.03 19.59,-27.63 40.74,-70.69l-249.73 0c-2.8,0 -16.07,23.62 -40.03,70.69zm-991.54 -228.04l298.86 0 1.32 6.14 -118.16 221.9 0.69 3.15 249.5 0c81.88,-151.73 124.55,-228.88 128.62,-231.19l191.28 0c4.13,0.55 6.7,2.65 7.45,6.14 -213.25,402.5 -322.44,606 -327.72,609.98l-196.86 0 -0.67 -3.08 112.7 -218.93 -252.85 0c-6.07,5.96 -41.47,70.68 -105.58,194.4 -11.11,18.37 -17.29,27.61 -18.72,27.61l-203.49 0 -0.68 -3.08 273.91 -514.68c2.57,-7.53 2.7,-15.77 0.79,-24.7l-1.98 -9.09c-2.9,-13.47 -17.45,-33.95 -43.92,-61.58l5.51 -2.99zm-792.75 0l758.27 0 0.64 2.99c-195.44,377.28 -303.38,581.65 -323.89,613.13l-197.37 0c-4.24,0 -6.6,-2.06 -7.45,-6.06 5.75,-4.89 46.12,-79.83 120.97,-225.06l-249.51 0c-5.56,7.52 -48.47,84.55 -128.62,231.12l-203.49 0 -0.69 -3.08c178.16,-329 269.38,-500.66 273.91,-514.68 2.71,-6.83 3.45,-17.15 2.6,-30.81 -2.39,-11.19 -17.15,-31.67 -44.05,-61.41l-1.32 -6.14zm185.2 228.04l249 0c5.96,-4.03 19.59,-27.63 40.74,-70.69l-249.72 0c-2.81,0 -16.06,23.62 -40.02,70.69zm-1103.91 -228.04l298.89 0c4.16,0.55 6.74,2.81 7.57,6.66l9.27 43.04c6.44,29.76 17.44,75.82 32.88,138.45 190.96,-123.03 291.13,-185.84 300.97,-188.15l206.5 0c4.3,0.55 6.73,2.81 7.55,6.66 -212.8,402.15 -321.84,605.48 -327.27,609.46l-203.52 0 -0.69 -3.08 175.45 -329.54 -0.68 -3.15 -2.97 0 -282.28 191.28c-5.52,-6.84 -8.76,-12.07 -9.47,-15.4l-50.55 -191.26 -2.98 0c-112.09,216.6 -175.21,333.7 -189.29,351.15l-202.99 0 -0.71 -3.08 274.04 -514.16c2.58,-7.52 2.71,-15.74 0.78,-24.65l-1.95 -9.11c-2.91,-13.47 -17.46,-33.95 -43.93,-61.59l5.38 -3.53zm-496.95 0l400.37 0c23.26,0 40.99,20.47 53.34,61.46 5.96,27.63 -9.61,69.81 -46.53,126.69 -44.77,80.33 -115.53,214.7 -211.82,403.33 -9.73,16.45 -24.43,24.64 -43.84,24.64l-517.82 0c-14.01,-8.19 -22.34,-17.45 -24.49,-27.61 -6.2,-28.7 27.81,-103.76 102.25,-225.02 91.52,-179.21 152.8,-290.15 184.01,-332.87 24.3,-20.48 59.21,-30.62 104.53,-30.62zm-137.63 461.82l203.51 0c1.89,-7.52 54.92,-107.99 159.41,-301.53l-0.63 -2.94 -196.86 0c-5.24,4 -60.32,105.51 -165.43,304.47z"/>
+        <path d="M7160.73 529.99c52.95,0 95.89,42.94 95.89,95.95 0,52.95 -42.94,95.89 -95.89,95.89 -53,0 -95.97,-42.94 -95.97,-95.89 0,-53.01 42.97,-95.95 95.97,-95.95zm-42.35 149.95l0 -110.28 46.91 0c11.77,0 20.35,1.01 25.65,3.01 5.34,1.97 9.65,5.52 12.86,10.57 3.22,5.05 4.8,10.81 4.8,17.39 0,8.2 -2.44,15.09 -7.3,20.45 -4.85,5.38 -12.16,8.8 -21.83,10.2 4.84,2.81 8.84,5.9 11.95,9.27 3.13,3.36 7.34,9.3 12.66,17.89l13.46 21.5 -26.6 0 -16.09 -23.99c-5.74,-8.56 -9.67,-13.99 -11.76,-16.2 -2.1,-2.26 -4.33,-3.73 -6.7,-4.58 -2.37,-0.83 -6.08,-1.25 -11.2,-1.25l-4.5 0 0 46.02 -22.31 0zm22.31 -63.65l16.45 0c10.69,0 17.35,-0.44 20.02,-1.32 2.65,-0.87 4.74,-2.48 6.23,-4.68 1.53,-2.18 2.3,-4.96 2.3,-8.25 0,-3.76 -1.01,-6.69 -3,-8.99 -1.97,-2.32 -4.75,-3.73 -8.39,-4.34 -1.8,-0.25 -7.21,-0.37 -16.25,-0.37l-17.36 0 0 27.95zm20.04 -72.89c45.53,0 82.45,36.94 82.45,82.54 0,45.52 -36.92,82.49 -82.45,82.49 -45.59,0 -82.53,-36.97 -82.53,-82.49 0,-45.6 36.94,-82.54 82.53,-82.54z"/>
+      </svg></a>
+<div class="pm" id="pm"><button class="me" id="me" type="button" aria-label="Profile menu" aria-haspopup="true" aria-expanded="false" aria-controls="menu"></button>
+<div class="menu" id="menu" hidden><div class="who"><b id="who"></b><small id="role"></small></div>
+<button id="lang" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg><span></span></button>
+<button id="theme" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg><span></span></button>
+<button id="out" class="out" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 20H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4M16 16.500l4-4.500-4-4.500M20 12H10"/></svg><span></span></button></div></div></header>
+<main id="v"></main>
+<input type="file" id="file" accept="image/*" hidden>
+<div id="cam" hidden><video id="video" playsinline muted autoplay></video><p id="tip"></p><div><button class="b" id="cam-x" type="button"></button><button class="b y" id="snap" type="button" style="background:var(--hero);color:#181818"></button></div></div>
+<div id="wait" role="alert" hidden><i></i><span id="wait-t"></span></div>
+<div class="toast" id="toast" role="status"></div>
+<script>
+(function () {
+'use strict';
+const API = 'https://tomahawk-returns.naimuddin.workers.dev', KEY = 'tm_session_v1', ROLES = { admin: 'Admin', manager: 'Manager', picker_packer: 'Field Operations' };
+const $ = i => document.getElementById(i), root = document.documentElement;
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+let L = 'en'; try { if (localStorage.getItem('tm_lang') === 'hi') L = 'hi'; } catch (e) {}
+const T = (e, h) => L === 'hi' ? h : e;
+const sess = () => { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } };
+const P = { ok: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.700 2.700L16 9.500"/>', warn: '<path d="M12 4l9 16H3zM12 10v4M12 17v.01"/>', cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.500"/>', pic: '<path d="M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4"/><circle cx="15" cy="9" r="1.200"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>' };
+const ic = (k, c) => `<svg class="i ${c || ''}" viewBox="0 0 24 24" aria-hidden="true">${P[k]}</svg>`;
+
+// view: home | item. D = my slips, cur = the slip just sent, lost = a photo that is not saved yet
+let view = '', D = null, cur = null, failed = '', busy = false, leaving = false, over = false, tm, lost = null;
+const say = m => { $('toast').textContent = m; $('toast').classList.add('on'); clearTimeout(tm); tm = setTimeout(() => $('toast').classList.remove('on'), 4000); };
+const hold = t => { $('wait').hidden = !t; $('wait-t').textContent = t || ''; };
+const NET = () => T('No connection. Try again.', 'कनेक्शन नहीं है। फिर कोशिश करें।');
+const nap = ms => new Promise(ok => setTimeout(ok, ms));
+async function api(action, body) {
+  const s = sess(), h = { 'Content-Type': 'application/json' }; if (s && s.token) h['X-Tomahawk-Session'] = s.token;
+  try {
+    const r = await fetch(API + '?action=' + action, body ? { method: 'POST', headers: h, body: JSON.stringify({ action, ...body }) } : { headers: h });
+    if (r.status === 401 && action !== 'validateSession') { localStorage.removeItem(KEY); location.reload(); }
+    return await r.json();
+  } catch (e) { return { ok: false, net: 1, error: NET() }; }
+}
+// Same single login as Scan Returns: the team login in use always wins on a shared phone
+async function signIn() {
+  if (location.hostname !== 'team.tomahawk.tools') return;
+  let n = null;
+  try { const r = await fetch('/Tomahawk/_sso', { credentials: 'same-origin', cache: 'no-store' }); if (r.ok) n = await r.json(); else if (r.status !== 401 && r.status !== 404) return; } catch (e) { return; }
+  const s = sess(), drop = async () => { await api('logout', {}); localStorage.removeItem(KEY); };
+  if (!n || !n.ok || !n.a) { if (s && s.sso) await drop(); return; }
+  if (s && s.token && s.username === n.u) return;
+  if (s && s.token) await drop();
+  const a = await api('ssoLogin', { note: n.a });
+  if (a.ok && a.token) localStorage.setItem(KEY, JSON.stringify({ token: a.token, username: a.user.username, role: a.user.role, display_name: a.user.display_name, allowedApps: a.user.allowedApps || null, sso: true }));
+}
+const when = s => { const d = new Date(String(s || '').replace(' ', 'T') + 'Z'); return isNaN(d) ? '' : d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }).replace(/ (am|pm)$/i, m => m.toUpperCase()); };
+const lineTxt = n => T(n + (n === 1 ? ' line' : ' lines'), n + ' लाइन');
+
+let loadNo = 0;
+async function load() {
+  const my = ++loadNo, r = await api('rslipMine', {}); if (my !== loadNo) return;
+  if (r.ok) { D = r.list; if (!lost) failed = ''; } else if (!lost) failed = r.error || NET();
+  if (view === 'home') draw();
+}
+const img1 = src => new Promise(ok => { if (!src) return ok(null); const i = new Image(), t = setTimeout(() => ok(null), 6000); if (!/^data:/.test(src)) i.crossOrigin = 'anonymous'; i.onload = () => { clearTimeout(t); ok(i); }; i.onerror = () => { clearTimeout(t); ok(null); }; i.src = src; });
+
+// ── Photo ──
+let stream = null, camNo = 0;
+const camOn = () => !$('cam').hidden;
+function camStop() { camNo++; if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; } $('video').srcObject = null; $('cam').hidden = true; }
+async function camStart() {
+  const my = ++camNo;
+  try {
+    const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1920 } } });
+    if (my !== camNo) return st.getTracks().forEach(t => t.stop());
+    enter(); stream = st; $('video').srcObject = st; $('cam').hidden = false;
+    $('tip').textContent = T('Keep the full page inside', 'पूरा पेज दिखना चाहिए'); $('cam-x').textContent = T('Close', 'बंद करें'); $('snap').textContent = T('Take photo', 'फोटो लें');
+  } catch (e) { say(T('The camera did not open. Choose a photo instead.', 'कैमरा नहीं खुला। गैलरी से फोटो चुनें।')); }
+}
+function shrink(src, w, h) {
+  let k = Math.min(1, 1800 / Math.max(w, h)), q = .85, out;
+  do { const c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); out = c.toDataURL('image/jpeg', q); if (q > .6) q -= .1; else k *= .85; } while (out.length > 1300000);
+  return out;
+}
+$('snap').onclick = () => { const v = $('video'); if (!v.videoWidth) return; const p = shrink(v, v.videoWidth, v.videoHeight); if (navigator.vibrate) navigator.vibrate(60); camStop(); send(p); };
+$('file').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  const u = URL.createObjectURL(f), i = await img1(u); URL.revokeObjectURL(u);
+  if (!i) return say(T('This file is not a photo', 'यह फाइल फोटो नहीं है')); send(shrink(i, i.naturalWidth, i.naturalHeight));
+};
+// The same upload_id on every try: one photo is never saved twice
+async function send(photo, id) {
+  if (busy) return; busy = true; lost = { photo, id: id || (crypto.randomUUID ? crypto.randomUUID() : 'u' + Date.now() + Math.random().toString(36).slice(2) + 'xxxx') };
+  hold(T('Reading the slip. Please wait', 'स्लिप पढ़ी जा रही है। रुकिए')); let r, tries = 0;
+  for (const end = Date.now() + 300000; Date.now() < end;) {
+    r = await api('rslipUpload', { upload_id: lost.id, photo });
+    if (r.wait) { await nap(5000); continue; }
+    if (!(r.again || r.net) || ++tries > 3) break;
+    await nap(2000);
+  }
+  busy = false; hold('');
+  if (r.status === 'not_slip') { lost = null; back(); return say(T('This is not the returns slip. Take the photo again.', 'यह रिटर्न स्लिप नहीं है। फिर से फोटो लें।')); }
+  if (!r.ok || !r.draft_id) { failed = T('Not saved. ', 'सेव नहीं हुआ। ') + (r.wait || r.again ? T('Please send it again.', 'कृपया फिर भेजें।') : r.net ? NET() : r.error || NET()); back(); view = 'home'; return draw(); }
+  cur = { ...r, up: lost.id }; lost = null; failed = ''; go('item'); load();
+}
+
+// ── Screens ──
+const ST = x => x.status === 'submitted' ? ['ok', 'g', T('Checked', 'चेक हो गया')] : ['clock', '', T('Office is checking', 'ऑफिस चेक कर रहा है')];
+const sk = '<div class="sk"></div><div class="sk"></div><div class="sk"></div>';
+const dock = t => `<div class="dock"><button class="b y" data-a="cam">${ic('cam')}${t}</button><button class="b k" data-a="file" aria-label="${T('Choose from gallery', 'गैलरी से चुनें')}">${ic('pic')}</button></div>`;
+const S = {
+  home: () => `<div class="pad"><div class="top"><div><h1>${T('Returns', 'रिटर्न')}</h1><small>${T('Take a photo of the returns slip', 'रिटर्न स्लिप की फोटो लें')}</small></div></div>
+    ${failed ? `<div class="info err" style="margin-top:16px" role="alert">${esc(failed)}</div><button class="b" data-a="${lost ? 'again' : 'reload'}">${lost ? T('Send the photo again', 'फोटो फिर भेजें') : T('Try again', 'फिर कोशिश करें')}</button>` : ''}
+    <h2>${T('Your slips', 'आपकी स्लिप')}</h2>${!D ? failed ? '' : sk : D.length ? '<div class="lists">' + D.map(x => { const s = ST(x); return `<div class="li ${s[1]}">${ic(s[0])}<div><b>${esc(x.return_no)}</b><small>${x.line_count ? lineTxt(x.line_count) + ', ' : ''}${esc(when(x.created_at))}</small></div><i class="pill ${s[1]}" style="font-style:normal">${s[2]}</i></div>`; }).join('') + '</div>' : `<p style="color:var(--quiet)">${T('No slip yet', 'अभी कोई स्लिप नहीं')}</p>`}</div>${dock(T('Take photo', 'फोटो लें'))}`,
+  item: () => { const it = cur, same = it.status === 'same', h = same ? T('This slip is already sent', 'यह स्लिप पहले भेजी जा चुकी है') : T('Slip saved', 'स्लिप सेव हो गई');
+    const p = same ? T('Nothing more to do. It was not saved a second time.', 'कुछ नहीं करना है। यह दोबारा सेव नहीं हुई।') : it.status === 'unread' ? T('The photo was not clear. The office will fill it in.', 'फोटो साफ नहीं थी। ऑफिस इसे भर देगा।') : T(lineTxt(it.lines) + ' read. The office checks it now.', lineTxt(it.lines) + ' पढ़ी गईं। अब ऑफिस चेक करेगा।');
+    return `<div class="pad"><div class="big1">${ic(same ? 'warn' : 'ok', same ? 'w' : '')}<h1>${h}</h1><p>${p}</p><div class="no"><small>${T('Purchase order number', 'परचेज ऑर्डर नंबर')}</small>${esc(it.return_no)}</div></div>
+    <div class="act">${same ? `<button class="b" data-a="diff">${T('No, this is a different slip', 'नहीं, यह दूसरी स्लिप है')}</button>` : ''}<button class="b" data-a="home">${T('See your slips', 'अपनी स्लिप देखें')}</button></div></div>${dock(T('Next slip', 'अगली स्लिप'))}`; }
+};
+const ACT = {
+  cam: () => camStart(), file: () => $('file').click(), home: () => back(), again: () => send(lost.photo, lost.id), reload: () => { failed = ''; draw(); load(); },
+  diff: async () => { if (busy) return; busy = true; hold(T('Saving', 'सेव हो रहा है')); const r = await api('rslipUpload', { upload_id: cur.up, different: 1 }); busy = false; hold(''); if (!r.ok) return say(r.error || NET()); cur = { ...r, up: cur.up }; draw(); load(); }
+};
+function head() {
+  const u = sess() || {}, name = TomahawkAccount.nice(u.display_name || u.username); root.lang = L;
+  $('me').textContent = TomahawkAccount.initials(name) || 'T'; $('who').textContent = name; $('role').textContent = ROLES[u.role] || u.role || '';
+  $('home').href = TomahawkAccount.logo(u.role);
+  $('theme').lastElementChild.textContent = root.dataset.theme === 'dark' ? T('Light mode', 'लाइट मोड') : T('Dark mode', 'डार्क मोड');
+  $('lang').lastElementChild.textContent = L === 'hi' ? 'English' : 'हिंदी';
+  $('out').lastElementChild.textContent = leaving ? T('Logging out…', 'लॉग आउट हो रहा है…') : T('Log out', 'लॉग आउट');
+}
+function draw() { $('v').innerHTML = S[view](); }
+// One step above the first page, so the phone's Back button returns there and does not close the app
+const enter = () => { if (!over) { history.pushState({ ret: 1 }, ''); over = true; } };
+function go(v) { if (v !== 'home') enter(); view = v; draw(); scrollTo(0, 0); }
+function back() { if (over) history.back(); else { if (!lost) failed = ''; view = 'home'; draw(); } }
+addEventListener('popstate', () => { over = false; camStop(); if (busy) return enter(); if (!lost) failed = ''; view = 'home'; draw(); scrollTo(0, 0); });
+$('cam-x').onclick = back;
+$('v').addEventListener('click', e => { const b = e.target.closest('button'); if (b && !busy && b.dataset.a) ACT[b.dataset.a](); });
+const menu = on => { $('menu').hidden = !on; $('me').setAttribute('aria-expanded', String(on)); };
+$('me').onclick = () => menu($('menu').hidden);
+document.addEventListener('click', e => { if (!$('pm').contains(e.target)) menu(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('menu').hidden) { menu(false); $('me').focus(); } });
+$('lang').onclick = () => { L = L === 'en' ? 'hi' : 'en'; try { localStorage.setItem('tm_lang', L); } catch (e) {} head(); if (view) draw(); };
+$('theme').onclick = () => { const d = root.dataset.theme === 'dark' ? 'light' : 'dark'; root.dataset.theme = d; try { localStorage.setItem('tm_theme', d); } catch (e) {} head(); };
+$('out').onclick = async () => { if (leaving) return; leaving = true; head(); if (!await TomahawkAccount.logout()) { leaving = false; head(); say(T('No connection. You are still logged in.', 'कनेक्शन नहीं है। आप अभी लॉगिन हैं।')); } };
+
+let used = Date.now(); for (const t of ['pointerdown', 'keydown']) addEventListener(t, () => { used = Date.now(); }, { capture: true, passive: true });
+const idle = () => view === 'home' && !busy && !camOn() && !leaving;
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (camOn()) back(); } else if (idle()) load(); });
+setInterval(() => { if (!document.hidden && idle()) load(); }, 30000);
+TomahawkAccount.watch(() => idle() && !lost && $('menu').hidden && Date.now() - used > 60000);
+
+(async () => {
+  head(); await signIn();
+  if (!(sess() || {}).token) return void (location.href = '/Tomahawk/');
+  const r = await api('validateSession');
+  if (!r.net && !(r.ok && r.user)) { localStorage.removeItem(KEY); return void (location.href = '/Tomahawk/'); }
+  if (r.ok) localStorage.setItem(KEY, JSON.stringify({ ...sess(), username: r.user.username, role: r.user.role, display_name: r.user.display_name }));
+  head();
+  if (!['admin', 'manager', 'picker_packer'].includes((sess() || {}).role)) { $('v').innerHTML = `<div class="full">${ic('warn', 'big w')}<h1>${T('You do not have access to this page', 'यह पेज आपके लिए नहीं है')}</h1></div>`; return; }
+  view = 'home'; draw(); load();
+})();
+})();
+</script>
+</body>
+</html>

@@ -897,7 +897,7 @@ html .site-header { background: var(--tmh-bg); }
   <div class="page-head">
     <div>
       <h1 class="page-title" id="page-title">Returns slip check</h1>
-      <div class="page-sub" id="page-sub">Upload the slip photo, or post it in the WhatsApp group All Returns. Check the lines against the photo, then submit.</div>
+      <div class="page-sub" id="page-sub">Upload the slip photo, or send it from the staff app or the WhatsApp group All Returns. Check the lines against the photo, then submit.</div>
     </div>
     <!-- ITC order sheets uploaded by Raju wait here for a check; the page is /ITC-Purchase/ (31-Dec-2026) -->
     <a class="btn btn-primary itc-wait" id="itc-wait" href="../ITC-Purchase/" hidden></a>
@@ -909,8 +909,8 @@ html .site-header { background: var(--tmh-bg); }
   </div>
 
   <!-- ── DRAFTS FROM WHATSAPP (group "All Returns") ──────────── -->
-  <section class="panel wa-drafts" id="wa-drafts" hidden aria-label="Drafts from WhatsApp">
-    <div class="wa-head">Drafts from WhatsApp<span class="count-badge" id="wa-count"></span></div>
+  <section class="panel wa-drafts" id="wa-drafts" hidden aria-label="Drafts to check">
+    <div class="wa-head">Drafts to check<span class="count-badge" id="wa-count"></span></div>
     <div class="wa-list" id="wa-list"></div>
   </section>
 
@@ -1844,7 +1844,7 @@ html .site-header { background: var(--tmh-bg); }
   window.addEventListener('resize', function () { if (zoom === 0) applyZoom(); });
 
   // ---- DRAFTS FROM WHATSAPP ----------------------------------------
-  // Photos posted in the group "All Returns" arrive here already read.
+  // Photos posted in the group "All Returns" or sent from the staff app (Upload-Returns) arrive here already read.
   var drafts = [];
   function setDraft(id) { draftId = id; renderDrafts(); }
   function renderDrafts() {
@@ -1885,7 +1885,7 @@ html .site-header { background: var(--tmh-bg); }
       clearPhoto();
       img.onload = function () { $('photo-empty').hidden = true; img.hidden = false; zoom = 0; applyZoom(); stage.scrollTo(0, 0); $('scan-btn').disabled = false; };
       img.src = res.data_url;
-      $('photo-name').textContent = (res.return_no ? res.return_no + ' · ' : '') + 'WhatsApp' + (res.sender ? ' · ' + res.sender : '');
+      $('photo-name').textContent = (res.return_no ? res.return_no + ' · ' : '') + (res.from_app ? 'Staff app' : 'WhatsApp') + (res.sender ? ' · ' + res.sender : '');
       lines = [newLine()]; $('slip-date').value = todayISO();
       setDraft(res.id);
       if (res.lines.length) showRead(res); else { renderLines(); toast('This photo was not read. Click Scan slip, or type the lines.', 'err'); }
@@ -2295,7 +2295,7 @@ html .site-header { background: var(--tmh-bg); }
 <script>
 (function () {
   var TABS = {
-    upload:  { view: 'view-verify',  title: 'Returns slip check', sub: 'Upload the slip photo, or post it in the WhatsApp group All Returns. Check the lines against the photo, then submit.' },
+    upload:  { view: 'view-verify',  title: 'Returns slip check', sub: 'Upload the slip photo, or send it from the staff app or the WhatsApp group All Returns. Check the lines against the photo, then submit.' },
     push:    { view: 'view-push',    title: 'Verified returns',   sub: 'Returns checked in the Upload tab. Click a row to see its lines, then push it to Unicommerce.' },
     history: { view: 'view-history', title: 'Submitted slips',    sub: 'Every submitted slip with its UC status. Click a row for its SKUs, or download its CSV.' }
   };
