@@ -2195,7 +2195,7 @@ const ACTION_TIERS = {
   g4gpSave: 'manager_up', g4gpDiscard: 'manager_up', g4gpPush: 'manager_up',
   g4gpLinkList: 'viewer_read', g4gpLinkSave: 'manager_up',
   // — FBA Returns (/FBA-Returns/, 24-Dec-2026): stock Amazon sends back to us —
-  fbrLoad: 'viewer_read', fbrGet: 'viewer_read', fbrArrive: 'manager_up', fbrReceive: 'manager_up', fbrClose: 'manager_up',
+  fbrLoad: 'viewer_read', fbrGet: 'viewer_read', fbrArrive: 'scanner_app', fbrReceive: 'scanner_app', fbrField: 'scanner_app', fbrClose: 'manager_up',
   fbrReopen: 'manager_up', fbrTask: 'manager_up', fbrPutaway: 'manager_up',
   fbrPoPlan: 'viewer_read', fbrPoCreate: 'manager_up', fbrPoCancel: 'manager_up', fbrSkuSet: 'manager_up', fbrExtraOk: 'manager_up', fbrApprove: 'admin_only', fbrPhotoAdd: 'manager_up', fbrPhotoDel: 'manager_up',
   sa_saveQtyOverride: 'manager_up', sa_deleteQtyOverride: 'manager_up',
@@ -2494,7 +2494,7 @@ const ACTION_TIERS = {
 
 // Actions that need a valid session + role even when enforce_auth = '0'.
 // Only add actions whose frontend already sends X-Tomahawk-Session.
-const ALWAYS_GATED = new Set(['pcDay', 'ccAddressRequest', 'fbrLoad', 'fbrGet', 'fbrArrive', 'fbrReceive', 'fbrClose', 'fbrReopen', 'fbrTask', 'fbrPutaway', 'fbrPoPlan', 'fbrPoCreate', 'fbrPoCancel', 'fbrSkuSet', 'fbrExtraOk', 'fbrApprove', 'fbrPhotoAdd', 'fbrPhotoDel', 'ccDeliveredDate', 'mailBotList', 'mailBotZohoOpen', 'mailBotThread', 'mailBotRefine', 'mailBotRedraft', 'mailBotLearn', 'mailBotLessons', 'mailBotLessonDelete', 'mailBotRate', 'mailBotTest', 'mailBotSend', 'mailBotTemplates', 'ccNotesList', 'ccNoteAdd', 'ccCallTry', 'ccCallStart', 'ccCallList', 'ccApprovalPending', 'ccApprovalCreate', 'ccApprovalList', 'ccApprovalGet', 'ccApprovalDraftGet', 'ccApprovalDraftSave', 'ccApprovalDraftDelete', 'ccResolutionGet', 'ccResolutionSave', 'ccRemarkDraft', 'ccSlipPrints', 'ccSlipPrinted', 'otherCourierCreate', 'otherCourierUpdate', 'ccDrnToWrn', 'ccClaimsList', 'ccClaimGet', 'ccSentList', 'ccClaimFiles', 'ccCaseInterpret', 'ccCaseSummary', 'ccInvoiceRead', 'ccClaimAction', 'ccMcfInfo', 'ccMcfLookup', 'ccMcfRequest', 'ccMcfCancel', 'ccMcfStart', 'ccMcfResult', 'ccMcfStock', 'ccReopenInbound', 'ccReopenBeat', 'ccMcfDead', 'ccFixChoice', 'ccCaseMark', 'ccInvoiceRequest', 'ccMediaRequest', 'ccCloseRequest', 'ccAnalyticsData',
+const ALWAYS_GATED = new Set(['pcDay', 'ccAddressRequest', 'fbrLoad', 'fbrGet', 'fbrField', 'fbrArrive', 'fbrReceive', 'fbrClose', 'fbrReopen', 'fbrTask', 'fbrPutaway', 'fbrPoPlan', 'fbrPoCreate', 'fbrPoCancel', 'fbrSkuSet', 'fbrExtraOk', 'fbrApprove', 'fbrPhotoAdd', 'fbrPhotoDel', 'ccDeliveredDate', 'mailBotList', 'mailBotZohoOpen', 'mailBotThread', 'mailBotRefine', 'mailBotRedraft', 'mailBotLearn', 'mailBotLessons', 'mailBotLessonDelete', 'mailBotRate', 'mailBotTest', 'mailBotSend', 'mailBotTemplates', 'ccNotesList', 'ccNoteAdd', 'ccCallTry', 'ccCallStart', 'ccCallList', 'ccApprovalPending', 'ccApprovalCreate', 'ccApprovalList', 'ccApprovalGet', 'ccApprovalDraftGet', 'ccApprovalDraftSave', 'ccApprovalDraftDelete', 'ccResolutionGet', 'ccResolutionSave', 'ccRemarkDraft', 'ccSlipPrints', 'ccSlipPrinted', 'otherCourierCreate', 'otherCourierUpdate', 'ccDrnToWrn', 'ccClaimsList', 'ccClaimGet', 'ccSentList', 'ccClaimFiles', 'ccCaseInterpret', 'ccCaseSummary', 'ccInvoiceRead', 'ccClaimAction', 'ccMcfInfo', 'ccMcfLookup', 'ccMcfRequest', 'ccMcfCancel', 'ccMcfStart', 'ccMcfResult', 'ccMcfStock', 'ccReopenInbound', 'ccReopenBeat', 'ccMcfDead', 'ccFixChoice', 'ccCaseMark', 'ccInvoiceRequest', 'ccMediaRequest', 'ccCloseRequest', 'ccAnalyticsData',
   'ccPaymentInfo', 'ccPaymentCreate', 'ccPaymentGet', 'ccPaymentVoid', 'ccPaymentFinal', 'ccPaymentSkipRepair', 'ccPaymentWaive', 'ccCouponGet', 'ccCouponSend', 'ccCouponCancel', 'ccLogisticsQuote', 'ccVersion',
   'shopShipList', 'shopShipRefresh', 'shopShipReceived', 'amzClaimList', 'amzClaimSet',
   'dsProducts', 'dsList', 'dsCreate', 'dsCancel', 'dsHandover',
@@ -26205,6 +26205,17 @@ async function fbrPoLines(env, tasks) {
   });
 }
 
+// Boxes nobody has counted yet. my = Map tracking → our own row
+function fbrOpen(amz, my) {
+  const now = Date.now(), boxes = [];
+  amz.boxes.forEach(x => {
+    const m = my.get(x.t) || x.nums.map(n => my.get(n)).find(Boolean);
+    if (m && m.state !== 'arrived') return;
+    boxes.push({ ...x, place: m ? 'count' : fbrPlace(x, now), arrived: m ? { by: m.arrived_by, at: m.arrived_at } : null });
+  });
+  return boxes;
+}
+
 async function handleFbaReturns(act, body, url, env, user) {
   if (!act || !/^fbr[A-Z]/.test(act)) return null;
   const DB = env.DB, b = body || {};
@@ -26232,12 +26243,7 @@ async function handleFbaReturns(act, body, url, env, user) {
       const l = r.state === 'received' ? JSON.parse(r.lines_json || '[]') : []; delete r.lines_json;
       r.lines = [...new Set(l.map(x => x.disp || ''))].map(disp => ({ disp }));
     });
-    const now = Date.now(), boxes = [];
-    amz.boxes.forEach(x => {
-      const m = my.get(x.t) || x.nums.map(n => my.get(n)).find(Boolean);
-      if (m && m.state !== 'arrived') return;
-      boxes.push({ ...x, place: m ? 'count' : fbrPlace(x, now), arrived: m ? { by: m.arrived_by, at: m.arrived_at } : null });
-    });
+    const boxes = fbrOpen(amz, my);
     boxes.sort((p, q) => String(q.date).localeCompare(String(p.date)));
     const known = new Set(); amz.boxes.forEach(x => { known.add(x.t); x.nums.forEach(n => known.add(n)); });
     return json({
@@ -26245,6 +26251,24 @@ async function handleFbaReturns(act, body, url, env, user) {
       waiting: (mine.results || []).filter(r => r.state === 'arrived' && !known.has(r.tracking)),
       done: (mine.results || []).filter(r => r.state !== 'arrived'), tasks: tasks.results || [], match, pos: pos.results || [], scrapped: scrapped.results || []
     });
+  }
+
+  // Staff app (/FBA-Returns/Staff/, 31-Dec-2026): only what is needed to scan and count a box. Field Operations has no other fbr
+  // action than this one, fbrArrive and fbrReceive. { count: true } = only the number for the card on the staff home page.
+  if (act === 'fbrField') {
+    const [amz, mine] = await Promise.all([fbrAmazon(env),
+      DB.prepare('SELECT tracking, state, expected, good, damaged, wrong, missing, extra, arrived_by, arrived_at, done_by, done_at FROM fbr_boxes ORDER BY COALESCE(done_at, arrived_at) DESC LIMIT 5000').all()]);
+    const rows = mine.results || [], boxes = fbrOpen(amz, new Map(rows.map(r => [r.tracking, r])));
+    const known = new Set(); amz.boxes.forEach(x => { known.add(x.t); x.nums.forEach(n => known.add(n)); });
+    const waiting = rows.filter(r => r.state === 'arrived' && !known.has(r.tracking)).map(r => r.tracking);
+    const pending = boxes.filter(x => x.place === 'count').length + waiting.length;   // same as the Delivered card
+    if (b.count) return json({ ok: true, pending });
+    const from = new Date(Date.parse(istDateParts(0).ymd + 'T00:00:00+05:30')).toISOString().slice(0, 19).replace('T', ' ');
+    const products = {}; boxes.forEach(x => x.lines.forEach(l => { products[l.sku] = amz.products[l.sku]; }));
+    return json({ ok: true, pending, products, waiting,
+      boxes: boxes.map(x => ({ t: x.t, nums: x.nums, carrier: x.carrier, pcs: x.pcs, lines: x.lines })),
+      done: rows.filter(r => r.state !== 'arrived').map(r => ({ t: r.tracking, closed: r.state === 'closed' ? 1 : 0, by: r.done_by, at: r.done_at })),
+      today: rows.filter(r => r.state === 'received' && r.done_at >= from).map(r => ({ t: r.tracking, expected: r.expected, got: r.good + r.damaged + r.wrong, bad: r.damaged || r.wrong || r.missing || r.extra ? 1 : 0, by: r.done_by, at: r.done_at })) });
   }
 
   if (act === 'fbrGet') {

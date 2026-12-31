@@ -90,9 +90,9 @@ h2{font-size:16px;font-weight:700;margin:24px 0 12px}
 .tiles .n{position:absolute;right:16px;top:16px;min-height:32px;padding:0 12px;display:flex;align-items:center;border-radius:999px;background:var(--soft);color:var(--icon);font-size:13px;font-weight:700;white-space:nowrap}
 .tiles .n[hidden]{display:none}.tiles .main .n{background:#181818;color:#fff}
 .tiles .go{position:absolute;right:16px;bottom:18px}
-.tiles #fix:has(~ #lp[hidden]){grid-column:1/-1;min-height:140px}
+.tiles #lp{grid-column:1/-1;min-height:130px}.tiles .op:not(.main) .n{right:10px;padding:0 9px;font-size:12px}
 @media(min-width:700px){.hero{padding:28px}.hero h1{font-size:30px}.tiles{gap:16px}.tiles .op{min-height:180px;padding:20px}}
-@media(min-width:1100px){.tiles{grid-template-columns:2fr 1fr 1fr}.tiles .main{grid-column:auto}.tiles #fix:has(~ #lp[hidden]){grid-column:2/-1}}
+@media(min-width:1100px){.tiles{grid-template-columns:2fr 1fr 1fr}.tiles .main{grid-column:auto}.tiles #lp{grid-column:auto}}
 .menu .net{display:flex;gap:16px;margin:0;padding:0 16px;min-height:44px;border:0;background:none;font-size:15px}
 .net[hidden]{display:none}
 @media(max-width:359px){.tiles .op{grid-column:1/-1;min-height:140px}}
@@ -117,6 +117,7 @@ h2{font-size:16px;font-weight:700;margin:24px 0 12px}
 <div class="tiles">
 <a class="op main" id="scan" href="/Tomahawk/Scan-Returns/"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M7 12h10"/></svg></span><span class="tx"><b data-en="Scan Returns" data-hi="रिटर्न स्कैन करें"></b><small data-en="Scan the barcode of a returned parcel" data-hi="वापस आए पार्सल का बारकोड स्कैन करें"></small></span><span class="n" id="pend" hidden></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
 <a class="op" id="fix" href="/Tomahawk/Scan-Returns/?view=repair"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6.5a4 4 0 0 0-5.3 5.3L4 17l3 3 5.2-5.2a4 4 0 0 0 5.3-5.3l-2.6 2.6-2.4-.6-.6-2.4z"/></svg></span><span class="tx"><b data-en="Repair Needed" data-hi="रिपेयर करना है"></b><small data-en="Send for repair, mark repaired" data-hi="रिपेयर के लिए भेजें, हो जाए तो बताएं"></small></span><span class="n" id="fix-n" hidden></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+<a class="op" id="fba" href="/Tomahawk/FBA-Returns/Staff/"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l9-5 9 5v9l-9 5-9-5zM3 8l9 5 9-5M12 13v9"/></svg></span><span class="tx"><b data-en="FBA Returns" data-hi="FBA रिटर्न"></b><small data-en="Count the boxes Amazon sends back" data-hi="Amazon से वापस आए बॉक्स गिनें"></small></span><span class="n" id="fba-n" hidden></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
 <a class="op" id="lp" href="#" hidden><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V4h10v5M7 17H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2M7 14h10v6H7z"/></svg></span><span class="tx"><b data-en="Label printer" data-hi="लेबल प्रिंटर"></b><small data-en="Print a PDF label, printer setup" data-hi="PDF लेबल प्रिंट करें, प्रिंटर सेट करें"></small></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
 </div>
 <button class="ver" id="ver" type="button"></button>
@@ -125,7 +126,7 @@ h2{font-size:16px;font-weight:700;margin:24px 0 12px}
 <script>
 const $=i=>document.getElementById(i),root=document.documentElement;
 let L='en';try{if(localStorage.getItem('tm_lang')==='hi')L='hi'}catch(e){}   // kept on the phone, the pages inside read it too
-let tm,ver='',touched=0,leaving=false,state='ok',pend=null,fix=null;
+let tm,ver='',touched=0,leaving=false,state='ok',pend=null,fix=null,fba=null;
 // Bottom line: the version on the screen. Tap = look again for a new one.
 function drawVer(){
   let app='';try{app=window.TomahawkPrinter&&TomahawkPrinter.appVersion?TomahawkPrinter.appVersion():''}catch(e){}
@@ -161,6 +162,7 @@ function toast(m){$('toast').textContent=m;$('toast').classList.add('on');clearT
 function paint(){
   $('pend').hidden=pend===null;$('pend').textContent=pend+T(' Pending',' बाकी');
   $('fix-n').hidden=fix===null;$('fix-n').textContent=fix+T(' Pending',' बाकी');
+  $('fba-n').hidden=fba===null;$('fba-n').textContent=fba+T(' Pending',' बाकी');
 const m=state==='ok'?T('Online','ऑनलाइन'):state==='login'?T('Please log in again','फिर से लॉगिन करें'):T('No connection','कनेक्शन नहीं है');
   for(const i of ['net','net2']){$(i).className='net'+(state==='ok'?'':' off');$(i).lastElementChild.textContent=m}
   $('net2').hidden=state==='ok';   // on the page only when something is wrong
@@ -174,6 +176,7 @@ async function check(){
 // Only inside our Android app (Label-Printer/android), which can reach the TSC printer (31-Dec-2026).
 if(window.TomahawkPrinter){$('lp').hidden=false;$('lp').onclick=e=>{e.preventDefault();window.TomahawkPrinter.settings()}}
 $('scan').onclick=e=>{if(!navigator.onLine){e.preventDefault();toast(T('No internet. Scan Returns needs internet.','इंटरनेट नहीं है। स्कैन के लिए इंटरनेट चाहिए।'))}};
+$('fba').onclick=e=>{if(!navigator.onLine){e.preventDefault();toast(T('No internet. FBA Returns needs internet.','इंटरनेट नहीं है। FBA रिटर्न के लिए इंटरनेट चाहिए।'))}};
 $('fix').onclick=e=>{if(!navigator.onLine){e.preventDefault();toast(T('No internet. This list needs internet.','इंटरनेट नहीं है। लिस्ट के लिए इंटरनेट चाहिए।'))}};
 // "1 Pending" on the card: customer care parcels delivered to us, not scanned yet (Naimuddin, 30-Dec-2026).
 // Same single login as Scan Returns (signIn there): the team login in use always wins on a shared phone.
@@ -200,6 +203,9 @@ async function count(){
     if(r.authError&&sess()&&sess().sso){localStorage.removeItem(KEY);await signIn();r=sess()?await api('ccScanToday',{count:true}):{}}
     pend=r.ok&&typeof r.pending==='number'?r.pending:null;fix=r.ok&&typeof r.repair==='number'?r.repair:null}catch(e){pend=fix=null}finally{counting=false}
   draw();
+  // Asked on its own: Amazon's list takes longer, the other two numbers must not wait for it (31-Dec-2026)
+  const s=sess(),f=s&&s.token?await api('fbrField',{count:true}).catch(()=>({})):{};
+  fba=f.ok&&typeof f.pending==='number'?f.pending:null;paint();
 }
 addEventListener('pageshow',e=>{if(e.persisted)count()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)count()});

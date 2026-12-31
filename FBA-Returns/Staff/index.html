@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('tm_theme')==='dark'?'dark':'light'}catch(e){document.documentElement.dataset.theme='light'}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>FBA Returns · Tomahawk Field</title>
+<meta name="theme-color" content="#181818">
+<script src="/Tomahawk/Team-App/install.js" defer></script>
+<script src="/Tomahawk/Team-App/account.js?v=3"></script>
+<link rel="preconnect" href="https://tomahawk-returns.naimuddin.workers.dev" crossorigin>
+<link rel="apple-touch-icon" href="/Tomahawk/Team-App/icon-192.png">
+<link rel="preload" href="/Tomahawk/assets/fonts/Manrope-var.woff2" as="font" type="font/woff2" crossorigin>
+<!-- FBA Returns for the staff app (31-Dec-2026, Naimuddin): Field Operations scans a box Amazon sent back and counts it. Nothing else:
+  PO, putaway, claim, scrap, approve and count again stay in /FBA-Returns/. Worker: fbrField (lists), fbrArrive (box without
+  Amazon details), fbrReceive (the count), ccScanParcel (is it a customer care parcel?), ccScanRead (AI reads a damaged label). -->
+<style>
+@font-face{font-family:Manrope;src:url('/Tomahawk/assets/fonts/Manrope-var.woff2') format('woff2');font-weight:200 800;font-display:swap}
+:root{--ground:#FAFAF7;--card:#FFF;--ink:#181818;--quiet:#6E6E68;--line:#E4E4DE;--hero:#F7A600;--soft:#FCEFCF;--icon:#8A5F00}
+[data-theme=dark]{--ground:#141412;--card:#1C1C1A;--ink:#F0EFEA;--quiet:#9A9A90;--line:#2C2C28;--soft:#33290F;--icon:#F7A600}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{background:var(--ground);color:var(--ink);font:400 14.5px/1.4 Manrope,'Noto Sans Devanagari',-apple-system,'Segoe UI',sans-serif;min-height:100vh}
+button{font:inherit;color:inherit;cursor:pointer}
+header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;padding:8px var(--pad);padding-top:calc(8px + env(safe-area-inset-top))}
+:root{--pad:16px}
+.home{flex:1;min-width:0;color:var(--ink);display:flex}
+.lg{height:30px;width:auto;max-width:100%;display:block;fill:currentColor}
+.hb{width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-weight:700;display:grid;place-items:center;flex:none}
+.hb svg,.op svg,.pm svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+main{padding:22px var(--pad) calc(28px + env(safe-area-inset-bottom))}
+h1{font-size:26px;font-weight:800;line-height:1.25;overflow-wrap:anywhere}
+.pm{position:relative;flex:none}
+.me{width:44px;height:44px;border:0;border-radius:50%;background:var(--hero);color:#181818;font-size:15px;font-weight:700;line-height:1;letter-spacing:.02em;display:grid;place-items:center}
+.menu{position:absolute;right:0;top:52px;z-index:9;width:min(250px,calc(100vw - 32px));padding:8px;border:1px solid var(--line);border-radius:14px;background:var(--card);box-shadow:0 12px 32px rgba(0,0,0,.25)}
+.menu[hidden]{display:none}.who{padding:8px 12px 12px;margin-bottom:6px;border-bottom:1px solid var(--line)}.who b{display:block;font-size:16px;overflow-wrap:anywhere}.who small{color:var(--quiet);font-size:13px}
+.menu button{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:0 12px;border:0;border-radius:10px;background:none;font-size:15px;font-weight:600;text-align:left}
+.menu button:active{background:var(--soft)}.menu .out{color:#D93A1B}[data-theme=dark] .menu .out{color:#F0664A}
+.me:focus-visible,.menu button:focus-visible{outline:2px solid var(--hero);outline-offset:2px}
+.net{display:inline-flex;align-items:center;gap:8px;margin-top:12px;padding:6px 12px;border:1px solid var(--line);border-radius:999px;background:var(--card);font-size:13px;font-weight:600}
+.net i{width:9px;height:9px;border-radius:9px;background:var(--ok);flex:none}
+.net.off i{background:var(--warn)}
+:root{--ok:#188A54;--warn:#B26A00}[data-theme=dark]{--ok:#57C58C;--warn:#E0A64B}
+.toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--ground);padding:12px 16px;border-radius:10px;font-weight:600;width:max-content;max-width:90vw;text-align:center;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.on{opacity:1}
+@media(min-width:700px){:root{--pad:24px}.lg{height:38px}}
+@media(min-width:1100px){:root{--pad:32px}}
+svg.i{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.top{display:flex;align-items:center;gap:12px}.top h1{font-size:23px}.top small{color:var(--quiet);font-size:14px}
+.b{min-height:52px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-weight:700;font-size:16px;display:flex;align-items:center;justify-content:center;gap:10px;padding:0 16px;width:100%}
+.b:disabled{opacity:.45}.b.y{background:var(--hero);border-color:var(--hero);color:#181818}.b.g{color:var(--ok);border-color:var(--ok)}.b.g.on{background:var(--ok);color:#fff}[data-theme=dark] .b.g.on{color:#141412}.b.r{color:var(--bad)}.b.r.on{background:var(--bads);border-color:var(--bad)}
+.b:focus-visible,.num input:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.scanrow{display:flex;gap:10px;margin-top:18px}.scanrow .b.y{min-height:84px;font-size:19px}.scanrow .k{width:64px;flex:none;padding:0}
+.typ{display:flex;gap:10px;margin-top:10px}.typ input{flex:1;min-width:0;height:52px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);font:600 16px Manrope;padding:0 14px}.typ .b{width:auto}
+.li{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:8px}.li b{display:block;font-size:16px}.li small{color:var(--quiet);font-size:13px}.li span{margin-left:auto;font-weight:700;white-space:nowrap}.li .i{color:var(--ok)}.li.bad .i,.li.bad span{color:var(--bad)}
+.kind{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:10px;background:var(--bads);color:var(--bad);font-weight:800;font-size:17px;margin:12px 0 14px}
+.items{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:12px;padding-bottom:150px;align-items:start}
+.it{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px}.it.ok{border-color:var(--ok)}.it.bad{border-color:var(--bad)}
+.hd{display:flex;gap:14px;align-items:center}.hd img{width:92px;height:92px;object-fit:contain;background:#fff;border-radius:10px;border:1px solid var(--line);flex:none}.hd .nm{flex:1;min-width:0;font-size:16px;font-weight:700;overflow-wrap:anywhere;line-height:1.3}.hd .q{text-align:center;font-size:32px;font-weight:800;line-height:1}.hd .q small{display:block;font-size:13px;font-weight:600;color:var(--quiet);margin-top:4px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.num{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}.num label{font-size:13px;font-weight:700;display:flex;flex-direction:column;align-items:center;gap:6px}.num input{width:100%;height:56px;text-align:center;font:800 22px Manrope;border:2px solid var(--line);border-radius:12px;background:var(--ground);color:var(--ink)}
+.msg{margin-top:12px;font-weight:700;display:flex;align-items:center;gap:8px}.msg.b1{color:var(--bad)}.msg.g1{color:var(--ok)}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:12px var(--pad) calc(12px + env(safe-area-inset-bottom));display:grid;grid-template-columns:1fr 1fr;gap:10px}.bar p{grid-column:1/-1;text-align:center;font-size:14px;font-weight:600}
+.full{text-align:center;padding-top:5vh}.full .big{width:128px;height:128px;stroke-width:1.6;color:var(--ok)}.full .w{color:var(--bad)}.full h1{margin:14px 0 6px}.full p{color:var(--quiet);font-size:16px;margin-bottom:24px}.full .b{max-width:420px;margin:10px auto 0}
+.steps{display:flex;justify-content:center;gap:10px;list-style:none;margin:0 0 20px}.steps li{flex:0 1 180px;background:var(--soft);border-radius:14px;padding:18px 8px;color:var(--icon);font-weight:800;font-size:16px}.steps .i{width:56px;height:56px;display:block;margin:0 auto 10px;stroke-width:1.6}
+
+[hidden]{display:none!important}
+:root{--bad:#C8331A;--bads:#FCE6E1;--oks:#E2F3EA}[data-theme=dark]{--bad:#F0664A;--bads:#3A1E18;--oks:#1B3227}
+h2{font-size:16px;font-weight:700;margin:24px 0 12px}
+.lists{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:0 12px}
+.kinds{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 14px}.kind{margin:0}.kind.g{background:var(--oks);color:var(--ok)}
+.hd .noimg{width:92px;height:92px;border-radius:10px;border:1px solid var(--line);display:grid;place-items:center;color:var(--quiet);flex:none}
+.hd .nm small{display:block;color:var(--quiet);font-size:12.5px;font-weight:500;margin-top:3px}
+.info{background:var(--soft);color:var(--icon);border-radius:12px;padding:12px 14px;font-weight:700;margin-bottom:12px}.err{background:var(--bads);color:var(--bad)}
+.all{min-height:44px;margin-top:4px}
+.sk{height:64px;border-radius:12px;background:var(--line);opacity:.6;margin-bottom:8px;animation:p 1s infinite alternate}@keyframes p{to{opacity:.25}}@media(prefers-reduced-motion:reduce){.sk{animation:none}}
+#cam{position:fixed;inset:0;z-index:50;background:#000;color:#fff;display:flex;flex-direction:column}
+#cam video{flex:1;min-height:0;width:100%;object-fit:cover}#cam:after{content:"";position:absolute;left:8%;right:8%;top:45%;height:3px;background:#F0664A}
+#cam p{padding:12px 16px;text-align:center;font-weight:700;font-size:16px}#cam div{display:flex;gap:10px;padding:0 var(--pad) calc(16px + env(safe-area-inset-bottom))}#cam .b{background:#2A2A28;border-color:#55554C;color:#fff}
+#wait{position:fixed;inset:0;z-index:60;background:var(--ground);display:grid;place-content:center;justify-items:center;gap:16px;font-size:22px;font-weight:800;text-align:center;padding:24px}#wait i{width:56px;height:56px;border-radius:50%;border:6px solid var(--line);border-top-color:var(--hero);animation:s .9s linear infinite}@keyframes s{to{transform:rotate(1turn)}}
+.toast{z-index:70;bottom:calc(124px + env(safe-area-inset-bottom))}.bar .b{padding:0 8px;line-height:1.2}
+</style>
+</head>
+<body>
+<header><a class="home" id="home" href="/Tomahawk/Team-App/" aria-label="Tomahawk"><svg xmlns="http://www.w3.org/2000/svg" viewBox="474 509 6803 1270" class="lg" role="img" aria-label="Tomahawk">
+        <path d="M796.6 803.57l625.42 0c4.17,0.55 6.71,2.65 7.48,6.14l-84.8 151.21 -181.47 0c-16.1,25.18 -100.16,178.13 -252.2,458.77l-203.52 0 -0.67 -3.08c109.72,-202.64 190.86,-354.55 243.59,-455.69l-240.46 0 -0.77 -3.7c47.6,-91.52 76.61,-142.78 87.4,-153.65zm-14.19 821.74l-287.36 153.05 187.35 -278.86 1362.49 0 -8.53 5.99 -1253.95 119.82zm6102.31 -1005.2l131.69 -113.42 0 215.51 -960.53 0 8.48 -6 820.36 -96.09zm-574.92 183.46l298.9 0 1.32 6.14c-45.66,84.33 -70.46,131.58 -74.1,141.4 160.29,-96.44 243.35,-144.55 249.31,-144.55l224.51 0 1.32 6.11c-3.09,0.39 -163.87,96.95 -482.4,289.8l215.31 314.14 -5.44 3.08 -212.81 0c-5.17,-3.62 -50.38,-70.48 -135.48,-200.49l-3.14 0c-57.01,115.32 -92.82,182.15 -107.4,200.49l-203.49 0 -0.68 -3.08 273.91 -514.68c2.57,-7.53 2.7,-15.77 0.77,-24.7l-1.96 -9.09c-2.91,-13.47 -17.46,-33.95 -43.92,-61.58l5.47 -2.99zm-900.24 0.38l295.21 0 0.67 3.13 -177.4 332.67 0.7 3.15 3.15 0 281.78 -191.3c5.47,6.84 8.72,12.09 9.42,15.42l50.56 191.26 2.97 0c-0.06,-5.07 62.84,-123.21 188.62,-354.33l199.85 0 7 3.13c-2.97,8.9 -110.79,213.14 -323.65,612.64l-212.28 0c-4.01,0 -6.55,-2.09 -7.43,-6.09l-8.67 -40.1c-6.4,-29.71 -17.38,-75.75 -32.99,-138.44l-289.68 184.63 -221.52 0 -0.69 -3.12 276.81 -529.56 -3.98 -18.37c-2.88,-13.46 -17.46,-33.93 -43.89,-61.59l5.44 -3.13zm-792.78 -0.38l758.24 0 0.66 2.99c-195.43,377.28 -303.39,581.65 -323.9,613.13l-197.37 0c-4.22,0 -6.58,-2.06 -7.45,-6.06 5.76,-4.89 46.12,-79.83 121.01,-225.06l-249.55 0c-5.54,7.52 -48.45,84.55 -128.62,231.12l-203.51 0 -0.67 -3.08c178.19,-329 269.43,-500.66 273.89,-514.68 2.75,-6.83 3.49,-17.15 2.64,-30.81 -2.41,-11.19 -17.16,-31.67 -44.05,-61.41l-1.32 -6.14zm185.18 228.04l249.02 0c5.96,-4.03 19.59,-27.63 40.74,-70.69l-249.73 0c-2.8,0 -16.07,23.62 -40.03,70.69zm-991.54 -228.04l298.86 0 1.32 6.14 -118.16 221.9 0.69 3.15 249.5 0c81.88,-151.73 124.55,-228.88 128.62,-231.19l191.28 0c4.13,0.55 6.7,2.65 7.45,6.14 -213.25,402.5 -322.44,606 -327.72,609.98l-196.86 0 -0.67 -3.08 112.7 -218.93 -252.85 0c-6.07,5.96 -41.47,70.68 -105.58,194.4 -11.11,18.37 -17.29,27.61 -18.72,27.61l-203.49 0 -0.68 -3.08 273.91 -514.68c2.57,-7.53 2.7,-15.77 0.79,-24.7l-1.98 -9.09c-2.9,-13.47 -17.45,-33.95 -43.92,-61.58l5.51 -2.99zm-792.75 0l758.27 0 0.64 2.99c-195.44,377.28 -303.38,581.65 -323.89,613.13l-197.37 0c-4.24,0 -6.6,-2.06 -7.45,-6.06 5.75,-4.89 46.12,-79.83 120.97,-225.06l-249.51 0c-5.56,7.52 -48.47,84.55 -128.62,231.12l-203.49 0 -0.69 -3.08c178.16,-329 269.38,-500.66 273.91,-514.68 2.71,-6.83 3.45,-17.15 2.6,-30.81 -2.39,-11.19 -17.15,-31.67 -44.05,-61.41l-1.32 -6.14zm185.2 228.04l249 0c5.96,-4.03 19.59,-27.63 40.74,-70.69l-249.72 0c-2.81,0 -16.06,23.62 -40.02,70.69zm-1103.91 -228.04l298.89 0c4.16,0.55 6.74,2.81 7.57,6.66l9.27 43.04c6.44,29.76 17.44,75.82 32.88,138.45 190.96,-123.03 291.13,-185.84 300.97,-188.15l206.5 0c4.3,0.55 6.73,2.81 7.55,6.66 -212.8,402.15 -321.84,605.48 -327.27,609.46l-203.52 0 -0.69 -3.08 175.45 -329.54 -0.68 -3.15 -2.97 0 -282.28 191.28c-5.52,-6.84 -8.76,-12.07 -9.47,-15.4l-50.55 -191.26 -2.98 0c-112.09,216.6 -175.21,333.7 -189.29,351.15l-202.99 0 -0.71 -3.08 274.04 -514.16c2.58,-7.52 2.71,-15.74 0.78,-24.65l-1.95 -9.11c-2.91,-13.47 -17.46,-33.95 -43.93,-61.59l5.38 -3.53zm-496.95 0l400.37 0c23.26,0 40.99,20.47 53.34,61.46 5.96,27.63 -9.61,69.81 -46.53,126.69 -44.77,80.33 -115.53,214.7 -211.82,403.33 -9.73,16.45 -24.43,24.64 -43.84,24.64l-517.82 0c-14.01,-8.19 -22.34,-17.45 -24.49,-27.61 -6.2,-28.7 27.81,-103.76 102.25,-225.02 91.52,-179.21 152.8,-290.15 184.01,-332.87 24.3,-20.48 59.21,-30.62 104.53,-30.62zm-137.63 461.82l203.51 0c1.89,-7.52 54.92,-107.99 159.41,-301.53l-0.63 -2.94 -196.86 0c-5.24,4 -60.32,105.51 -165.43,304.47z"/>
+        <path d="M7160.73 529.99c52.95,0 95.89,42.94 95.89,95.95 0,52.95 -42.94,95.89 -95.89,95.89 -53,0 -95.97,-42.94 -95.97,-95.89 0,-53.01 42.97,-95.95 95.97,-95.95zm-42.35 149.95l0 -110.28 46.91 0c11.77,0 20.35,1.01 25.65,3.01 5.34,1.97 9.65,5.52 12.86,10.57 3.22,5.05 4.8,10.81 4.8,17.39 0,8.2 -2.44,15.09 -7.3,20.45 -4.85,5.38 -12.16,8.8 -21.83,10.2 4.84,2.81 8.84,5.9 11.95,9.27 3.13,3.36 7.34,9.3 12.66,17.89l13.46 21.5 -26.6 0 -16.09 -23.99c-5.74,-8.56 -9.67,-13.99 -11.76,-16.2 -2.1,-2.26 -4.33,-3.73 -6.7,-4.58 -2.37,-0.83 -6.08,-1.25 -11.2,-1.25l-4.5 0 0 46.02 -22.31 0zm22.31 -63.65l16.45 0c10.69,0 17.35,-0.44 20.02,-1.32 2.65,-0.87 4.74,-2.48 6.23,-4.68 1.53,-2.18 2.3,-4.96 2.3,-8.25 0,-3.76 -1.01,-6.69 -3,-8.99 -1.97,-2.32 -4.75,-3.73 -8.39,-4.34 -1.8,-0.25 -7.21,-0.37 -16.25,-0.37l-17.36 0 0 27.95zm20.04 -72.89c45.53,0 82.45,36.94 82.45,82.54 0,45.52 -36.92,82.49 -82.45,82.49 -45.59,0 -82.53,-36.97 -82.53,-82.49 0,-45.6 36.94,-82.54 82.53,-82.54z"/>
+      </svg></a>
+<div class="pm" id="pm"><button class="me" id="me" type="button" aria-label="Profile menu" aria-haspopup="true" aria-expanded="false" aria-controls="menu"></button>
+<div class="menu" id="menu" hidden><div class="who"><b id="who"></b><small id="role"></small></div>
+<button id="lang" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg><span></span></button>
+<button id="theme" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg><span></span></button>
+<button id="out" class="out" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 20H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4M16 16.500l4-4.500-4-4.500M20 12H10"/></svg><span></span></button></div></div></header>
+<main id="v"></main>
+<div id="cam" hidden><video id="video" playsinline muted autoplay></video><p id="tip"></p><div><button class="b" id="cam-x" type="button"></button><button class="b" id="light" type="button" hidden></button></div></div>
+<div id="wait" role="alert" hidden><i></i><span id="wait-t"></span></div>
+<div class="toast" id="toast" role="status"></div>
+<script>
+(function () {
+'use strict';
+const API = 'https://tomahawk-returns.naimuddin.workers.dev', KEY = 'tm_session_v1', ROLES = { admin: 'Admin', manager: 'Manager', picker_packer: 'Field Operations' };
+const $ = i => document.getElementById(i), root = document.documentElement, touch = matchMedia('(pointer: coarse)').matches;
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+let L = 'en'; try { if (localStorage.getItem('tm_lang') === 'hi') L = 'hi'; } catch (e) {}
+const T = (e, h) => L === 'hi' ? h : e;
+const sess = () => { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } };
+const P={ok:'<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.700 2.700L16 9.500"/>',crack:'<path d="M4 5h16v15H4zM13.500 5L10 10.500l4 2.500-3 7"/>',x:'<circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/>',miss:'<circle cx="12" cy="12" r="9"/><path d="M9.500 9.500a2.500 2.500 0 1 1 3.500 2.300c-.7.3-1 .8-1 1.700M12 16.500v.01"/>',warn:'<path d="M12 4l9 16H3zM12 10v4M12 17v.01"/>',bar:'<path d="M3 8V5a2 2 0 012-2h3M16 3h3a2 2 0 012 2v3M21 16v3a2 2 0 01-2 2h-3M8 21H5a2 2 0 01-2-2v-3M7 8.500v7M10.500 8.500v7M13.500 8.500v7M17 8.500v7"/>',key:'<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/>',hold:'<circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',no:'<path d="M3 4h2l2.500 11h10l2-7H6M9 19v.01M16 19v.01M4 21L20 3"/>'};
+P.box = '<path d="M3 8l9-5 9 5v9l-9 5-9-5zM3 8l9 5 9-5M12 13v9"/>'; P.cart = '<path d="M3 4h2l2.500 11h10l2-7H6M9 19v.01M16 19v.01"/>';
+const ic = (k, c) => `<svg class="i ${c || ''}" viewBox="0 0 24 24" aria-hidden="true">${P[k]}</svg>`;
+
+// D = lists from the server. view: scan | box | saved | aside | other | again. box = the open one, C = its counts, line by line:
+// { m: 0 not counted, 1 all good, 2 problem; g, d, w = typed text }
+let D = null, failed = '', view = 'scan', box = null, C = [], say1 = null, typing = !touch, all = false, busy = false, over = false, leaving = false, tm;
+const say = m => { $('toast').textContent = m; $('toast').classList.add('on'); clearTimeout(tm); tm = setTimeout(() => $('toast').classList.remove('on'), 3500); };
+const hold = t => { $('wait').hidden = !t; $('wait-t').textContent = t || ''; };
+const NET = () => T('No connection. Try again.', 'कनेक्शन नहीं है। फिर कोशिश करें।');
+
+async function api(action, body) {
+  const s = sess(), h = { 'Content-Type': 'application/json' }; if (s && s.token) h['X-Tomahawk-Session'] = s.token;
+  try {
+    const r = await fetch(API + '?action=' + action, body ? { method: 'POST', headers: h, body: JSON.stringify({ action, ...body }) } : { headers: h });
+    if (r.status === 401 && action !== 'validateSession') { localStorage.removeItem(KEY); location.reload(); }
+    return await r.json();
+  } catch (e) { return { ok: false, net: 1, error: NET() }; }
+}
+// Same single login as Scan Returns: the team login in use always wins on a shared phone
+async function signIn() {
+  if (location.hostname !== 'team.tomahawk.tools') return;
+  let n = null;
+  try { const r = await fetch('/Tomahawk/_sso', { credentials: 'same-origin', cache: 'no-store' }); if (r.ok) n = await r.json(); else if (r.status !== 401 && r.status !== 404) return; } catch (e) { return; }
+  const s = sess(), drop = async () => { await api('logout', {}); localStorage.removeItem(KEY); };
+  if (!n || !n.ok || !n.a) { if (s && s.sso) await drop(); return; }
+  if (s && s.token && s.username === n.u) return;
+  if (s && s.token) await drop();
+  const a = await api('ssoLogin', { note: n.a });
+  if (a.ok && a.token) localStorage.setItem(KEY, JSON.stringify({ token: a.token, username: a.user.username, role: a.user.role, display_name: a.user.display_name, allowedApps: a.user.allowedApps || null, sso: true }));
+}
+
+let loadNo = 0;
+async function load() {
+  const my = ++loadNo, r = await api('fbrField', {}); if (my !== loadNo) return !!D;
+  if (r.ok) { D = r; failed = ''; } else failed = r.error || NET();
+  if (view === 'scan' && !busy) draw(true);
+  return !!r.ok;
+}
+
+const norm = t => String(t || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const show = t => String(t).replace(/-/g, ', ');
+const when = s => { const d = new Date(String(s || '').replace(' ', 'T') + 'Z'), z = { timeZone: 'Asia/Kolkata' }; return isNaN(d) ? '' : d.toLocaleString('en-IN', { ...z, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }).replace(/ (am|pm)$/i, m => m.toUpperCase()); };
+// The box with this number. A courier label can hold extra digits around it: then only ONE clear match counts (same rule as /FBA-Returns/)
+function findBox(k) {
+  const ex = D.boxes.find(b => b.nums.includes(k) || norm(b.t) === k); if (ex) return ex;
+  if (!/^\d{11,}$/.test(k.replace(/^[A-Z]+/, ''))) return null;
+  const near = D.boxes.filter(b => b.nums.some(x => x.length >= 10 && k.includes(x))); return near.length === 1 ? near[0] : null;
+}
+const findDone = k => D.done.find(x => norm(x.t) === k || x.t.split('-').includes(k));
+const isNo = k => /^[A-Z]{0,4}\d{9,}$/.test(k);
+
+// ── What a scanned number is ──
+async function scan(text) {
+  const k = norm(text); if (busy) return;
+  if (!D) return say(T('The list is still loading', 'लिस्ट अभी लोड हो रही है'));
+  const hit = () => { const b = findBox(k); if (b) { openBox(b); return true; } const d = findDone(k); if (d) { say1 = d; go('again'); return true; } return false; };
+  if (hit()) return;
+  if (!isNo(k)) return say(T('Check the number', 'नंबर चेक करें'));
+  busy = true; hold(T('Checking the box…', 'बॉक्स चेक हो रहा है…'));
+  try {
+    if (!D.waiting.includes(k)) {   // maybe it came into Amazon's list a moment ago
+      if (!await load()) return say(failed);
+      if (hit()) return;
+    }
+    if (!D.waiting.includes(k)) {
+      // A customer care, Shopify or Amazon customer parcel must never be saved as an FBA box
+      const p = await api('ccScanParcel', { awb: k });
+      if (!p.ok) return say(p.error || NET());
+      if (p.state !== 'unknown') { say1 = { t: k, source: p.source || (p.parcel && p.parcel.source) || '' }; return go('other'); }
+      const r = await api('fbrArrive', { t: k }); if (!r.ok) return say(r.error || NET());
+      D.waiting.push(k); D.pending++;
+    }
+    say1 = { t: k }; go('aside');
+  } finally { busy = false; hold(''); }
+}
+
+// ── Counting ──
+const draft = b => 'fba_count_' + b.t, sign = b => JSON.stringify(b.lines.map(l => [l.sku, l.fnsku, l.disp, l.qty]));
+function openBox(b) {
+  box = b; C = b.lines.map(() => ({ m: 0, g: '', d: '', w: '' })); failed = '';
+  // A half-counted box is not lost when the phone sleeps or Back is pressed
+  try { const k = JSON.parse(sessionStorage.getItem(draft(b)) || 'null'); if (k && k.s === sign(b)) C = k.C; } catch (e) {}
+  go('box');
+}
+const keep = () => { try { sessionStorage.setItem(draft(box), JSON.stringify({ s: sign(box), C })); } catch (e) {} };
+const counted = c => c.m === 1 || (c.m === 2 && (c.g + c.d + c.w) !== '');
+const nums = i => { const c = C[i], q = box.lines[i].qty; return c.m === 1 ? { good: q, damaged: 0, wrong: 0 } : { good: +c.g, damaged: +c.d, wrong: +c.w }; };
+function note(i) {
+  if (!counted(C[i])) return ['', T('Type the numbers. If nothing came, type 0.', 'नंबर लिखें। कुछ नहीं आया तो 0 लिखें।')];
+  const n = nums(i), left = box.lines[i].qty - n.good - n.damaged - n.wrong;
+  return left > 0 ? ['b1', ic('miss') + T(left + ' missing', left + ' कम है')] : left < 0 ? ['b1', ic('warn') + T(-left + ' extra', -left + ' ज़्यादा है')] : ['g1', ic('ok') + T('Total matches', 'गिनती सही है')];
+}
+function bar() {
+  const n = C.length, left = C.filter(c => !counted(c)).length;
+  $('left').textContent = left ? T(left + ' of ' + n + (n > 1 ? ' products' : ' product') + ' left to count', left + ' प्रोडक्ट गिनना बाकी') : T('All products counted', 'सब गिन लिया');
+  $('save').disabled = !!left; $('allg').hidden = left !== n; $('back').hidden = left === n;
+}
+async function save() {
+  if (busy || C.some(c => !counted(c))) return;
+  busy = true; hold(T('Saving. Please wait', 'सेव हो रहा है। रुकिए'));
+  const t = box.t, lines = box.lines.map((l, i) => ({ sku: l.sku, fnsku: l.fnsku, disp: l.disp, ...nums(i) }));
+  try {
+    const r = await api('fbrReceive', { t, lines, note: '' });
+    let ok = r.ok;
+    const fresh = await load();
+    // The answer got lost, but the box is saved by this person: not an error
+    if (!ok && fresh) { const d = D.done.find(x => x.t === t), u = sess() || {}; if (d && !d.closed && norm(d.by) === norm(u.display_name || u.username) && Date.now() - Date.parse(d.at.replace(' ', 'T') + 'Z') < 3e5) ok = true; else if (d) { say1 = d; return go('again'); } }
+    if (!ok) { failed = T('Not saved. ', 'सेव नहीं हुआ। ') + (r.error || NET()); return draw(true); }
+    if (!fresh && D) {   // saved, but the new list did not come: take the box off the old one
+      D.boxes = D.boxes.filter(x => x.t !== t); D.done.unshift({ t, by: (sess() || {}).display_name || '', at: new Date().toISOString().slice(0, 19) });
+    }
+    try { sessionStorage.removeItem(draft(box)); } catch (e) {}
+    failed = ''; say1 = { t }; if (navigator.vibrate) navigator.vibrate(80); go('saved');
+  } finally { busy = false; hold(''); }
+}
+
+// ── Screens ──
+const next = () => `<button class="b y" data-a="next">${ic('bar')}${T('Scan next box', 'अगला बॉक्स स्कैन करें')}</button>`;
+const full = (icon, cls, h, p) => `<div class="full">${ic(icon, 'big ' + cls)}<h1>${h}</h1><p>${p}</p>${next()}</div>`;
+const S = {
+  scan: () => `<div class="top"><div><h1>${T('FBA Returns', 'FBA रिटर्न')}</h1><small>${D ? T(D.pending + (D.pending === 1 ? ' box' : ' boxes') + ' to check', D.pending + ' बॉक्स चेक करने हैं') : '&nbsp;'}</small></div></div>
+    <div class="scanrow"><button class="b y" data-a="cam">${ic('bar')}${T('Scan box', 'बॉक्स स्कैन करें')}</button><button class="b k" data-a="type" aria-expanded="${typing}" aria-label="${T('Type the number', 'नंबर टाइप करें')}">${ic('key')}</button></div>
+    ${typing ? `<form class="typ" id="form"><input id="q" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="${touch ? 'numeric' : 'text'}" enterkeyhint="go" placeholder="${T('Tracking number', 'ट्रैकिंग नंबर')}" aria-label="${T('Tracking number', 'ट्रैकिंग नंबर')}"><button class="b y">${T('Open', 'खोलें')}</button></form>` : ''}
+    ${failed ? `<div class="info err" style="margin-top:16px" role="alert">${esc(failed)}</div><button class="b" data-a="reload">${T('Try again', 'फिर कोशिश करें')}</button>` : ''}
+    <h2>${T('Checked today', 'आज चेक किए')}${D ? ' (' + D.today.length + ')' : ''}</h2>${!D ? failed ? '' : '<div class="sk"></div><div class="sk"></div>' : D.today.length ? '<div class="lists">' + (all ? D.today : D.today.slice(0, 3)).map(x => `<div class="li ${x.bad ? 'bad' : ''}">${ic(x.bad ? 'warn' : 'ok')}<div><b>${esc(show(x.t))}</b><small>${x.bad ? T('Problem in box', 'बॉक्स में दिक्कत') : T('All good', 'सब ठीक')}, ${esc(TomahawkAccount.nice(x.by))}</small></div><span>${x.got}/${x.expected} ${T('pcs', 'पीस')}</span></div>`).join('') + '</div>' + (D.today.length > 3 ? `<button class="b all" data-a="all">${all ? T('Show less', 'कम दिखाएं') : T('Show all ', 'सब दिखाएं ') + D.today.length}</button>` : '') : `<p class="msg" style="color:var(--quiet)">${T('No box checked today.', 'आज कोई बॉक्स चेक नहीं हुआ।')}</p>`}`,
+  box: () => {
+    const b = box, sell = l => /^sellable$/i.test(l.disp), kinds = [[b.lines.some(sell), 'g', 'cart', T('Sellable', 'बेचने लायक')], [b.lines.some(l => l.disp && !sell(l)), '', 'no', T('Non sellable', 'बेचने लायक नहीं')]].filter(k => k[0]);
+    return `<div class="top"><div><h1>${T('Box', 'बॉक्स')} ${esc(show(b.t))}</h1><small>${esc(b.carrier)}, ${b.lines.length} ${T(b.lines.length > 1 ? 'products' : 'product', 'प्रोडक्ट')}, ${b.pcs} ${T('pcs', 'पीस')}</small></div></div>
+    <div class="kinds">${kinds.map(k => `<span class="kind ${k[1]}">${ic(k[2])}${k[3]}</span>`).join('')}</div>${b.nums.length > 1 ? `<div class="info">${T(b.nums.length + ' boxes came together. Count all of them here.', b.nums.length + ' बॉक्स साथ आए हैं। सबका सामान यहीं गिनें।')}</div>` : ''}${failed ? `<div class="info err" role="alert" id="err">${esc(failed)}</div>` : ''}
+    <div class="items">${b.lines.map((l, i) => { const p = D.products[l.sku] || {}, c = C[i], m = note(i), one = l.qty === 1; return `<div class="it ${c.m === 1 ? 'ok' : c.m === 2 ? 'bad' : ''}"><div class="hd">${p.img ? `<img alt="" loading="lazy" referrerpolicy="no-referrer" src="${esc(p.img)}">` : `<div class="noimg">${ic('box')}</div>`}<div class="nm">${esc(p.uc || l.sku)}${p.uc && p.uc !== l.sku ? `<small>${esc(l.sku)}</small>` : ''}${kinds.length > 1 ? `<small>${esc(l.disp)}</small>` : ''}</div><div class="q">${l.qty}<small>${T(one ? 'pc' : 'pcs', 'पीस')}</small></div></div>
+      <div class="two"><button class="b g ${c.m === 1 ? 'on' : ''}" aria-pressed="${c.m === 1}" data-g="${i}">${ic('ok')}${one ? T('Good', 'ठीक') : T('All good', 'सब ठीक')}</button><button class="b r ${c.m === 2 ? 'on' : ''}" aria-pressed="${c.m === 2}" data-p="${i}">${ic('warn')}${T('Problem', 'दिक्कत')}</button></div>
+      ${c.m === 2 ? `<div class="num">${[['g', 'ok', T('Good', 'ठीक')], ['d', 'crack', T('Damaged', 'टूटा')], ['w', 'x', T('Wrong item', 'गलत सामान')]].map(k => `<label>${ic(k[1])}${k[2]}<input inputmode="numeric" maxlength="4" autocomplete="off" data-n="${i}" data-k="${k[0]}" value="${esc(c[k[0]])}"></label>`).join('')}</div><div class="msg ${m[0]}" id="m${i}">${m[1]}</div>` : ''}</div>`; }).join('')}</div>
+    <div class="bar"><p id="left"></p><button class="b g" id="allg" data-a="allgood">${ic('ok')}${T('Entire box good', 'पूरा बॉक्स ठीक')}</button><button class="b" id="back" data-a="back">${T('Back', 'वापस')}</button><button class="b y" id="save" data-a="save">${T('Save box', 'सेव करें')}</button></div>`;
+  },
+  saved: () => full('ok', '', T('Box saved', 'बॉक्स सेव हो गया'), esc(show(say1.t))),
+  again: () => full('warn', 'w', T('Already checked', 'पहले ही चेक हो चुका'), `${esc(show(say1.t))}<br>${esc(TomahawkAccount.nice(say1.by))}, ${esc(when(say1.at))}<br>${T('Do not count it again. If it is wrong, tell your manager.', 'दोबारा न गिनें। कुछ गलत है तो मैनेजर को बताएं।')}`),
+  other: () => full('warn', 'w', T('Not an FBA box', 'यह FBA बॉक्स नहीं है'), `${esc(say1.t)}<br>${say1.source === 'Amazon' ? T('Keep it with the Amazon returns.', 'इसे Amazon रिटर्न के साथ रखें।') : T('Open Scan Returns and scan it there.', 'रिटर्न स्कैन करें खोलकर वहाँ स्कैन करें।')}`),
+  aside: () => `<div class="full"><ul class="steps"><li>${ic('hold')}${T('Keep aside', 'अलग रखें')}</li><li>${ic('clock')}${T('Tomorrow', 'कल')}</li><li>${ic('bar')}${T('Scan again', 'फिर स्कैन करें')}</li></ul><h1>${esc(say1.t)}</h1><p>${T('Amazon has not sent the details yet. Do not open this box.', 'Amazon ने अभी जानकारी नहीं भेजी है। यह बॉक्स न खोलें।')}</p>${next()}</div>`
+};
+function head() {
+  const u = sess() || {}, name = TomahawkAccount.nice(u.display_name || u.username); root.lang = L;
+  $('me').textContent = TomahawkAccount.initials(name) || 'T'; $('who').textContent = name; $('role').textContent = ROLES[u.role] || u.role || '';
+  $('home').href = TomahawkAccount.logo(u.role);
+  $('theme').lastElementChild.textContent = root.dataset.theme === 'dark' ? T('Light mode', 'लाइट मोड') : T('Dark mode', 'डार्क मोड');
+  $('lang').lastElementChild.textContent = L === 'hi' ? 'English' : 'हिंदी';
+  $('out').lastElementChild.textContent = leaving ? T('Logging out…', 'लॉग आउट हो रहा है…') : T('Log out', 'लॉग आउट');
+}
+function draw(quiet) {
+  const q = $('q'), old = q ? q.value : '', foc = q && document.activeElement === q;
+  $('v').innerHTML = S[view](); if (view === 'box') bar();
+  const n = $('q'); if (n) { n.value = quiet ? old : ''; if (foc || !touch) n.focus({ preventScroll: true }); }
+  if (view === 'box' && failed && $('err')) $('err').scrollIntoView({ block: 'center' });
+}
+// One step above the scan page, so the phone's Back button returns there and does not close the app
+const enter = () => { if (!over) { history.pushState({ fba: 1 }, ''); over = true; } };
+function go(v) { if (v !== 'scan') enter(); view = v; draw(); scrollTo(0, 0); }
+const back = () => { if (over) history.back(); else go('scan'); };
+addEventListener('popstate', () => { over = false; camStop(); if (busy) return enter(); failed = ''; view = 'scan'; draw(); scrollTo(0, 0); });
+
+// ── Camera: the phone's own reader first, our own (zxing) as backup, AI for a damaged label ──
+let stream = null, camNo = 0, native, wasm, aiOff = false;
+const pad = document.createElement('canvas'), ctx = pad.getContext('2d', { willReadFrequently: true }), LIB = '/Tomahawk/Scan-Returns/lib/';
+const camOn = () => !$('cam').hidden;
+function camStop() { camNo++; if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; } $('video').srcObject = null; $('cam').hidden = true; $('light').hidden = true; }
+async function nativeReader() {
+  if (native === undefined) { native = null; try { const want = ['code_128', 'code_39', 'qr_code'], have = await BarcodeDetector.getSupportedFormats(); if (have.includes('code_128')) native = new BarcodeDetector({ formats: want.filter(f => have.includes(f)) }); } catch (e) {} }
+  return native;
+}
+function wasmReader() {
+  if (!wasm) wasm = (async () => {
+    await new Promise((ok, no) => { const t = document.createElement('script'); t.src = LIB + 'zxing-reader.js'; t.onload = ok; t.onerror = () => { t.remove(); no(new Error('reader')); }; document.head.append(t); });
+    const r = await fetch(LIB + 'zxing_reader.wasm'); if (!r.ok) throw new Error('reader');
+    await ZXingWASM.prepareZXingModule({ overrides: { wasmBinary: await r.arrayBuffer() }, fireImmediately: true });
+  })().catch(e => { wasm = null; throw e; });
+  return wasm;
+}
+const known = k => findBox(k) || findDone(k) || D.waiting.includes(k);
+function found(t) { if (navigator.vibrate) navigator.vibrate(80); camStop(); scan(t); }
+async function camStart() {
+  if (!D) return say(T('The list is still loading', 'लिस्ट अभी लोड हो रही है'));
+  const my = ++camNo;
+  try {
+    const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+    if (my !== camNo) return st.getTracks().forEach(t => t.stop());
+    if (view !== 'scan') { view = 'scan'; draw(); }
+    enter(); stream = st; $('cam').hidden = false; $('tip').textContent = T('Hold the barcode on the red line', 'बारकोड को लाल लाइन पर रखें'); $('cam-x').textContent = T('Close', 'बंद करें');
+    const v = $('video'), track = st.getVideoTracks()[0]; v.srcObject = st; await v.play();
+    tune(track); aiLook(v, my); await look(v, my);
+  } catch (e) {
+    if (my !== camNo) return;
+    camStop(); typing = true; view = 'scan'; draw();
+    say(e.name === 'NotAllowedError' ? T('Allow the camera for this app, or type the number.', 'ऐप को कैमरा की अनुमति दें, या नंबर टाइप करें।') : T('Camera did not open. Type the number.', 'कैमरा नहीं खुला। नंबर टाइप करें।'));
+  }
+}
+async function tune(track) {
+  const can = track.getCapabilities ? track.getCapabilities() : {}, set = async c => { try { await track.applyConstraints({ advanced: [c] }); } catch (e) {} };
+  if ((can.focusMode || []).includes('continuous')) await set({ focusMode: 'continuous' });
+  if (can.zoom && can.zoom.max >= 1.5) await set({ zoom: Math.min(2, can.zoom.max) });
+  if (can.torch) { let on = false; const t = () => { $('light').textContent = on ? T('Light off', 'लाइट बंद') : T('Light on', 'लाइट चालू'); }; $('light').hidden = false; t(); $('light').onclick = async () => { on = !on; await set({ torch: on }); t(); }; }
+}
+async function look(v, my) {
+  const det = await nativeReader(), start = Date.now(), seen = new Map(); let backup = false, turn = 0;
+  const more = () => wasmReader().then(() => { backup = true; }, () => {}); if (!det) more();
+  while (my === camNo) {
+    let l = [];
+    if (v.videoWidth) {
+      if (det) try { l = (await det.detect(v)).map(x => x.rawValue); } catch (e) {}
+      if (!l.length && backup) {
+        const share = ++turn % 3 ? .5 : 1, w = v.videoWidth, h = v.videoHeight, ch = Math.round(h * share), k = Math.min(1, 1920 / Math.max(w, ch));
+        pad.width = Math.round(w * k); pad.height = Math.round(ch * k); ctx.drawImage(v, 0, (h - ch) / 2, w, ch, 0, 0, pad.width, pad.height);
+        try { l = (await ZXingWASM.readBarcodes(ctx.getImageData(0, 0, pad.width, pad.height), { formats: ['Code128', 'Code39', 'QRCode'], tryHarder: true, tryRotate: true, tryDownscale: true, maxNumberOfSymbols: 6 })).filter(x => x.isValid).map(x => x.text); } catch (e) {}
+      }
+    }
+    if (my !== camNo) return;
+    l = l.map(norm); const k = l.find(known); if (k) return found(k);
+    // A label has several barcodes. A number that is not in our list waits 2 seconds, so the right one can be read first.
+    for (const x of l.filter(isNo)) { if (!seen.has(x)) seen.set(x, Date.now()); else if (Date.now() - seen.get(x) > 2000) return found(x); }
+    if (det && !backup && Date.now() - start > 2000) more();
+    await new Promise(ok => setTimeout(ok, 60));
+  }
+}
+async function aiLook(v, my) {
+  for (let i = 0; i < 2; i++) {   // AI has a daily limit: 2 pictures at most
+    await new Promise(ok => setTimeout(ok, 4000)); if (my !== camNo || aiOff || !v.videoWidth) return;
+    const c = document.createElement('canvas'), k = Math.min(1, 1400 / Math.max(v.videoWidth, v.videoHeight)); c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k); c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+    const r = await api('ccScanRead', { image: c.toDataURL('image/jpeg', .85) }); if (r.limit) aiOff = true; if (my !== camNo) return;
+    // Only a number that is in our list is taken from AI
+    const hit = [r.awb, r.parcel && r.parcel.awb].concat(r.numbers || []).map(norm).find(x => x && known(x)); if (hit) return found(hit);
+  }
+  if (my === camNo) $('tip').textContent = T('Not reading? Move closer, or close and type the number', 'नहीं पढ़ रहा? पास लाएं, या बंद करके नंबर टाइप करें');
+}
+
+// ── Taps and typing ──
+const ACT = {
+  cam: camStart, next: () => { if (touch) camStart(); else back(); }, back, reload: () => { failed = ''; draw(); load(); }, all: () => { all = !all; draw(); },
+  type: () => { typing = !typing; draw(); if (typing) $('q').focus(); },
+  allgood: () => { C = C.map(() => ({ m: 1, g: '', d: '', w: '' })); keep(); draw(); }, save
+};
+$('v').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || busy) return; const { a, g, p } = b.dataset;
+  if (g) { C[g] = { m: 1, g: '', d: '', w: '' }; keep(); draw(); }
+  else if (p) { if (C[p].m !== 2) C[p] = { m: 2, g: '', d: '', w: '' }; keep(); draw(); $('v').querySelector(`[data-n="${p}"]`).focus(); }
+  else if (a) ACT[a]();
+});
+$('v').addEventListener('submit', e => { e.preventDefault(); const t = $('q').value; $('q').value = ''; if (t.trim()) scan(t); });
+$('v').addEventListener('input', e => {
+  const { n, k } = e.target.dataset; if (!n) return; const x = e.target.value.replace(/\D/g, ''); if (x !== e.target.value) e.target.value = x;
+  C[n][k] = x; const m = note(n); $('m' + n).className = 'msg ' + m[0]; $('m' + n).innerHTML = m[1]; bar(); keep();
+});
+// A hand scanner types very fast and ends with Enter: the next box's number must not stay in a count field
+let burst = 0, last = 0, before = '';
+$('v').addEventListener('keydown', e => {
+  const q = e.target; if (!q.dataset || !q.dataset.n) return;
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    if (burst >= 8) { q.value = before; q.dispatchEvent(new Event('input', { bubbles: true })); say(T('Save this box first', 'पहले यह बॉक्स सेव करें')); }
+    else { const l = [...$('v').querySelectorAll('[data-n]')], x = l[l.indexOf(q) + 1]; if (x) x.focus(); else q.blur(); }
+    burst = 0; return;
+  }
+  if (e.key.length !== 1) return; if (e.timeStamp - last > 60) { burst = 0; before = q.value; } burst++; last = e.timeStamp;
+});
+$('v').addEventListener('error', e => { if (e.target.tagName === 'IMG') e.target.outerHTML = `<div class="noimg">${ic('box')}</div>`; }, true);
+$('cam-x').onclick = back;
+const menu = on => { $('menu').hidden = !on; $('me').setAttribute('aria-expanded', String(on)); };
+$('me').onclick = () => menu($('menu').hidden);
+document.addEventListener('click', e => { if (!$('pm').contains(e.target)) menu(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('menu').hidden) { menu(false); $('me').focus(); } });
+$('lang').onclick = () => { L = L === 'en' ? 'hi' : 'en'; try { localStorage.setItem('tm_lang', L); } catch (e) {} head(); if (S[view]) draw(true); };
+$('theme').onclick = () => { const d = root.dataset.theme === 'dark' ? 'light' : 'dark'; root.dataset.theme = d; try { localStorage.setItem('tm_theme', d); } catch (e) {} head(); };
+$('out').onclick = async () => { if (leaving) return; leaving = true; head(); if (!await TomahawkAccount.logout()) { leaving = false; head(); say(T('No connection. You are still logged in.', 'कनेक्शन नहीं है। आप अभी लॉगिन हैं।')); } };
+
+let used = 0, ready = false;
+for (const t of ['pointerdown', 'keydown']) addEventListener(t, () => { used = Date.now(); }, { capture: true, passive: true });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (camOn()) back(); } else if (ready && view === 'scan' && !busy) load(); });
+setInterval(() => { if (ready && !document.hidden && view === 'scan' && !camOn() && !busy) load(); }, 120000);
+// A new version comes in by itself, never while a box is open
+TomahawkAccount.watch(() => view === 'scan' && !camOn() && !busy && !leaving && $('menu').hidden && Date.now() - used > 3e5);
+
+(async () => {
+  head(); draw();
+  await signIn();
+  if (!(sess() || {}).token) return void (location.href = '/Tomahawk/');
+  const r = await api('validateSession');
+  if (!r.net && !(r.ok && r.user)) { localStorage.removeItem(KEY); return void (location.href = '/Tomahawk/'); }   // the hub shows the login
+  if (r.ok) localStorage.setItem(KEY, JSON.stringify({ ...sess(), username: r.user.username, role: r.user.role, display_name: r.user.display_name }));
+  const u = r.user || sess(); head();
+  if (!ROLES[u.role] || (u.allowedApps && !u.allowedApps.includes('FBA-Returns'))) { $('v').innerHTML = `<div class="full">${ic('warn', 'big w')}<h1>${T('You do not have access to this page', 'आपको इस पेज की अनुमति नहीं है')}</h1></div>`; view = 'none'; return; }
+  ready = true; load();
+})();
+})();
+</script>
+</body>
+</html>
