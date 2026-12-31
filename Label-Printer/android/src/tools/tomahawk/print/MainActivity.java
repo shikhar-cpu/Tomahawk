@@ -41,7 +41,7 @@ import java.util.List;
 /** One screen: which printer, print a PDF (chosen here or shared from WhatsApp), test label. */
 public class MainActivity extends Activity {
     static final int INK = 0xFF181818, QUIET = 0xFF6E6E68, LINE = 0xFFE4E4DE, HERO = 0xFFF7A600, GOOD = 0xFF188A54, BAD = 0xFFC2331A, GROUND = 0xFFFAFAF7;
-    static final int PICK = 1;
+    static final int PICK = 1; static boolean away;      // away = choosing a file, coming back soon
     SharedPreferences set; LinearLayout body; boolean busy; String note = ""; int noteColor = QUIET;
     File pdf; String pdfName = ""; int pages, copies = 1; float wmm, hmm; Bitmap look;
 
@@ -118,14 +118,14 @@ public class MainActivity extends Activity {
     // ── work away from the screen thread ──
     interface Job { String run() throws Exception; }
     void work(String wait, final Job j, final Runnable after) {
-        if (busy) return; busy = true; say(wait, QUIET);
+        if (busy) return; busy = true; FieldActivity.WORK.incrementAndGet(); say(wait, QUIET);
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         new Thread(new Runnable() { public void run() {
             String ok = null, bad = null;
             try { ok = j.run(); } catch (Tsc.Trouble e) { bad = e.getMessage(); } catch (OutOfMemoryError e) { bad = "This PDF is too big for the phone"; } catch (Exception e) { bad = "It did not work: " + (e.getMessage() == null ? e.toString() : e.getMessage()); }
             final String o = ok, x = bad;
             runOnUiThread(new Runnable() { public void run() {
-                busy = false; if (isDestroyed()) return; getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                busy = false; FieldActivity.WORK.decrementAndGet(); if (isDestroyed()) return; getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                 if (x != null) say(x, BAD); else { say(o, GOOD); if (after != null) after.run(); }
             } });
         } }).start();
@@ -187,9 +187,9 @@ public class MainActivity extends Activity {
     // ── PDF ──
     void choose() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT); i.addCategory(Intent.CATEGORY_OPENABLE); i.setType("application/pdf");
-        try { startActivityForResult(i, PICK); } catch (Exception e) { say("This phone cannot open files", BAD); }
+        try { startActivityForResult(i, PICK); away = true; } catch (Exception e) { say("This phone cannot open files", BAD); }
     }
-    @Override protected void onActivityResult(int q, int r, Intent d) { if (q == PICK && r == RESULT_OK && d != null && d.getData() != null) load(d.getData()); }
+    @Override protected void onActivityResult(int q, int r, Intent d) { away = false; if (q == PICK && r == RESULT_OK && d != null && d.getData() != null) load(d.getData()); }
     void take(Intent i) {
         if (i == null || i.getAction() == null) return; Uri u = null;
         if (Intent.ACTION_SEND.equals(i.getAction())) u = i.getParcelableExtra(Intent.EXTRA_STREAM); else if (Intent.ACTION_VIEW.equals(i.getAction())) u = i.getData();

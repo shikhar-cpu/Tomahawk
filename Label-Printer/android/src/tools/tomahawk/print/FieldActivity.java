@@ -32,6 +32,7 @@ public class FieldActivity extends Activity {
     static final String HOST = "team.tomahawk.tools", HOME = "https://" + HOST + "/Tomahawk/Team-App/";
     static final int CAMERA = 2, FILES = 3;
     static final ExecutorService LINE = Executors.newSingleThreadExecutor();      // one label after the other
+    static final java.util.concurrent.atomic.AtomicInteger WORK = new java.util.concurrent.atomic.AtomicInteger();      // labels printing now: no update then
     WebView web; PermissionRequest wants; ValueCallback<Uri[]> files; volatile boolean ours;
 
     @Override protected void onCreate(Bundle b) {
@@ -74,7 +75,8 @@ public class FieldActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); web.saveState(b); }
     @Override public void onBackPressed() { if (web.canGoBack()) web.goBack(); else super.onBackPressed(); }
     @Override protected void onPause() { super.onPause(); web.onPause(); }
-    @Override protected void onResume() { super.onResume(); web.onResume(); }
+    @Override protected void onResume() { super.onResume(); web.onResume(); Update.offer(this); Update.look(this); }
+    @Override public void onTrimMemory(int level) { super.onTrimMemory(level); if (level == TRIM_MEMORY_UI_HIDDEN && files == null && wants == null && !MainActivity.away && WORK.get() == 0) Update.left(this); }
     @Override protected void onDestroy() { web.destroy(); super.onDestroy(); }
 
     void answer(final String id, boolean ok, boolean sure, boolean already, String message) {
@@ -100,7 +102,7 @@ public class FieldActivity extends Activity {
         @JavascriptInterface public String printer() { return ours ? getSharedPreferences("set", MODE_PRIVATE).getString("name", "") : ""; }
         @JavascriptInterface public void settings() { if (ours) startActivity(new Intent(FieldActivity.this, MainActivity.class)); }
         @JavascriptInterface public void print(final String id, final String base64, final int copies, final String job, final boolean reprint) {
-            if (!ours) return;
+            if (!ours) return; WORK.incrementAndGet();
             LINE.execute(new Runnable() { public void run() {
                 File f = new File(getCacheDir(), "page-label.pdf"); SharedPreferences set = getSharedPreferences("set", MODE_PRIVATE); String ip = set.getString("ip", ""); boolean began = false; Jobs jobs = new Jobs(getSharedPreferences("jobs", MODE_PRIVATE));
                 try {
@@ -115,6 +117,7 @@ public class FieldActivity extends Activity {
                     jobs.put(job, "done"); answer(id, true, sure, false, sure ? "Printed" : "Sent to the printer");
                 } catch (Tsc.Trouble e) { if (e.nothing && began) jobs.put(job, ""); answer(id, false, e.nothing, false, e.getMessage()); }
                 catch (Throwable e) { answer(id, false, false, false, "The label could not be printed: " + e.getMessage()); }
+                finally { WORK.decrementAndGet(); }
             } });
         }
     }

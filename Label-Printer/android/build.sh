@@ -9,3 +9,6 @@ aapt package -f -M AndroidManifest.xml -S res -I $J -0 arsc -F $O/a.apk
 (cd $O && aapt add a.apk classes.dex >/dev/null && zipalign -f -p 4 a.apk b.apk)
 apksigner sign --ks "${KEY:?}" --ks-pass env:KEYPASS --out /tmp/tomahawk-print.apk $O/b.apk
 apksigner verify -v /tmp/tomahawk-print.apk | head -4
+# Release: raise versionCode + versionName in the manifest, build, commit these two together. Phones then update themselves.
+cp /tmp/tomahawk-print.apk ../tomahawk-field.apk
+V=$(sed -n 's/.*versionCode="\([0-9]*\)".*/\1/p' AndroidManifest.xml); echo "{\"version\":$V,\"sha256\":\"$(sha256sum ../tomahawk-field.apk | cut -d" " -f1)\"}" > ../app.json; cat ../app.json
