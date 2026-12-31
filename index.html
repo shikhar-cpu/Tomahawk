@@ -1091,8 +1091,9 @@ html .site-header { background: var(--tmh-bg); }
         </div>
       </a>
 
-      <!-- Scan Returns (/Scan-Returns/, 28-Dec-2026): customer care parcels coming back. The only card Field Operations sees (FIELD_APPS). -->
-      <a href="./Scan-Returns/" data-app-slug="Scan-Returns" class="app-card"
+      <!-- Field Operations (/Team-App/, 31-Dec-2026, in place of the Scan Returns card): the staff app. Every role built there
+           (Customer Care Returns, FBA Returns ...) is behind this one card. The only card Field Operations sees (FIELD_APPS). -->
+      <a href="./Team-App/" data-app-slug="Team-App" class="app-card"
          style="--card-color:var(--accent);--card-color-dim:var(--accent-dim);--card-color-border:var(--accent-border);">
         <div class="card-corner-glow"></div>
         <div class="card-top">
@@ -1103,12 +1104,12 @@ html .site-header { background: var(--tmh-bg); }
           </div>
           <span class="card-badge">New</span>
         </div>
-        <div class="card-name">Scan Returns</div>
-        <div class="card-version">Customer care parcels</div>
-        <div class="card-desc">Scan a parcel that came back to the warehouse and mark it arrived</div>
+        <div class="card-name">Field Operations</div>
+        <div class="card-version">Staff app</div>
+        <div class="card-desc">Warehouse work by role · scan customer care returns, send for repair, count FBA boxes</div>
         <div class="card-chips">
-          <span class="chip chip-colored">Phone camera</span>
-          <span class="chip">Scanner</span>
+          <span class="chip chip-colored">Customer Care Returns</span>
+          <span class="chip chip-colored">FBA Returns</span>
         </div>
         <div class="card-footer">
           <span class="card-open-label">Open app</span>
@@ -1715,14 +1716,16 @@ html .site-header { background: var(--tmh-bg); }
     } catch (e) { /* badge stays as-is */ }
   }
 
-  // "1 Pending" on the Scan Returns card: customer care parcels delivered to us, not scanned yet (Naimuddin, 30-Dec-2026).
+  // "1 Pending" on the Field Operations card: open work of all its roles together (parcels to scan, repairs to send, FBA boxes to
+  // count). Shown only when both answers came, so the number is never too small.
   // Loads on opening and each time the person comes back to this page.
   async function updateScanPending() {
-    var card = document.querySelector('.app-card[data-app-slug="Scan-Returns"]');
+    var card = document.querySelector('.app-card[data-app-slug="Team-App"]');
     if (!card || card.hidden || !gate.hidden) return;
     try {
-      var res = await api('ccScanToday', { method: 'POST', body: { count: true } });
-      if (res.ok && typeof res.pending === 'number') card.querySelector('.card-badge').textContent = res.pending + ' Pending';
+      var ask = { method: 'POST', body: { count: true } };
+      var r = await Promise.all([api('ccScanToday', ask), api('fbrField', ask)]);
+      if (r[0].ok && r[1].ok) card.querySelector('.card-badge').textContent = (r[0].pending + r[0].repair + r[1].pending) + ' Pending';
     } catch (e) { /* badge stays as-is */ }
   }
   document.addEventListener('visibilitychange', function () { if (!document.hidden) updateScanPending(); });
@@ -1773,7 +1776,7 @@ html .site-header { background: var(--tmh-bg); }
   ];
 
   // Field Operations (stored as picker_packer) sees only these cards (Naimuddin, 28-Dec-2026).
-  var FIELD_APPS = ['Scan-Returns'];
+  var FIELD_APPS = ['Team-App'];
 
   // Hides every app card not in TEAM_VISIBLE_APPS for non-admin users.
   // Custom accounts skip this list and see exactly their ticked apps.
