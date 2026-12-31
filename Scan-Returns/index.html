@@ -425,7 +425,7 @@ html.fix-only .fix { background: none; border: 0; padding: 0; } html.fix-only #f
   <section class="box scan">
     <div class="ttl"><span class="logo-t"><svg viewBox="0 0 23 13" aria-hidden="true"><path fill-rule="evenodd" d="M1.2 0h11.6c.66 0 1.2.54 1.2 1.2V9.5H0V1.2C0 .54.54 0 1.2 0zM2 2.2v1.1h10V2.2zm0 2.4v1.1h10V4.6zm0 2.4v1.1h10V7z"/><path fill-rule="evenodd" d="M15 2.5h4.3c.35 0 .68.16.9.43l2.6 3.2c.13.17.2.37.2.58V9.5h-8zm1.3 1.2v2.6h4.9l-2-2.6z"/><path fill-rule="evenodd" d="M4.6 8.4a2.3 2.3 0 1 1 0 4.6 2.3 2.3 0 0 1 0-4.6zm0 1.4a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8zM18.6 8.4a2.3 2.3 0 1 1 0 4.6 2.3 2.3 0 0 1 0-4.6zm0 1.4a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8z"/></svg></span><div><h1>Scan a parcel Arrived</h1>
     <p class="m">Scan the courier barcode. If it is damaged, AI reads the number.</p></div></div>
-    <form class="row" id="form" hidden><input id="q" placeholder="Tracking number" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search" aria-label="Tracking number"><button>Find</button></form>
+    <form class="row" id="form" hidden><input id="q" placeholder="Tracking number or request ID" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search" aria-label="Tracking number"><button>Find</button></form>
     <div class="cams"><button class="p" id="cam-btn"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8V5a2 2 0 012-2h3M16 3h3a2 2 0 012 2v3M21 16v3a2 2 0 01-2 2h-3M8 21H5a2 2 0 01-2-2v-3M7 8.5v7M10.5 8.5v7M13.5 8.5v7M17 8.5v7"/></svg><span id="cam-t">Scan with phone camera</span></button><button id="type-btn" title="Type the number" aria-label="Type the number" aria-expanded="false" aria-controls="form"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12.5" rx="2.2"/><path d="M6.5 10h.01M10.2 10h.01M13.8 10h.01M17.5 10h.01M6.5 14.5h.01M17.5 14.5h.01M9.8 14.5h4.4"/></svg></button></div>
     <div id="fail"></div>
     <div class="cam" id="cam" hidden><video id="video" playsinline muted autoplay></video><button id="light" type="button" hidden>Light on</button><p id="cam-tip"></p></div>
@@ -517,8 +517,8 @@ html.fix-only .fix { background: none; border: 0; padding: 0; } html.fix-only #f
   // Red warning for a parcel that was scanned or received before
   function warn(title, line, p) {
     $('res').innerHTML = `<div class="res warn" role="alert"><div class="wh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5L2.5 20h19L12 3.5z"/><path d="M12 10v4.5M12 17.3v.1"/></svg><div><h3>${title}</h3><p>${line}</p></div></div>` +
-      `<div class="top">${logo(p.source)}<div><b>${NAME[p.source] || ''}</b></div></div>${info(p)}${tell('This parcel is already saved. Do not count it again.')}${p.problem ? tell('<b>Problem saved: ' + esc(p.problem) + '</b>') : '<div style="margin-top:12px">' + probBtn(p) + '</div>'}</div>`;
-    if (!p.problem) bindProb(p);
+      `<div class="top">${logo(p.source)}<div><b>${NAME[p.source] || ''}</b></div></div>${info(p)}${tell('This parcel is already saved. Do not count it again.')}${p.problem ? tell('<b>Problem saved: ' + esc(p.problem) + '</b>') : p.no_awb ? '' : '<div style="margin-top:12px">' + probBtn(p) + '</div>'}</div>`;
+    if (!p.problem && !p.no_awb) bindProb(p);
     $('res').firstChild.scrollIntoView({ block: 'nearest' });
     if (navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 200]);
   }
@@ -550,10 +550,10 @@ html.fix-only .fix { background: none; border: 0; padding: 0; } html.fix-only #f
     if (p) loadPics([p]);
     if (r.by_ai) $('q').value = p ? p.awb : r.awb;
     if (r.state === 'found') {
-      card('ok', 'Parcel found', (r.by_ai ? tell('<b>Read by AI.</b> Check that the number below is the same as on the parcel.') : '') + info(p) + probBtn(p) + '<button class="p" id="arrive">Parcel arrived</button><button id="drop" aria-label="Close without saving" title="Close without saving">&#10005;</button>', p.source);
+      card('ok', 'Parcel found', (r.by_ai ? tell('<b>Read by AI.</b> Check that the number below is the same as on the parcel.') : '') + info(p) + (field ? (p.no_awb ? '' : probBtn(p)) + '<button class="p" id="arrive">Parcel arrived</button>' : tell('<b>Only Field Operations can save it as arrived.</b>')) + '<button id="drop" aria-label="Close without saving" title="Close without saving">&#10005;</button>', p.source);
       const shown = Date.now();
-      $('arrive').onclick = () => { if (Date.now() - shown > 600) arrive(p); };   // it comes up where "Stop camera" was: a late tap there must not save
-      bindProb(p);
+      if (field) $('arrive').onclick = () => { if (Date.now() - shown > 600) arrive(p); };   // it comes up where "Stop camera" was: a late tap there must not save
+      if (field && !p.no_awb) bindProb(p);
       $('drop').onclick = () => { no++; $('res').innerHTML = ''; $('q').value = ''; ready(); };   // wrong parcel: back to Scan, nothing saved
       $('res').firstChild.scrollIntoView({ block: 'nearest' });
     } else if (r.state === 'saved') {
@@ -707,7 +707,7 @@ html.fix-only .fix { background: none; border: 0; padding: 0; } html.fix-only #f
   }
 
   // The last 3 scans; the button opens the full day. Admin / Manager can also go back to older days (the server checks the role too).
-  let today = [], todayYmd = '', day = '', open = false, older = false, dayNo = 0;
+  let today = [], todayYmd = '', day = '', open = false, older = false, field = false, dayNo = 0;   // field = may save a parcel as arrived (the server checks it too)
   function drawList(list) {
     $('list-t').textContent = day ? new Date(day + 'T12:00:00Z').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : 'Scanned today';
     $('count').textContent = ' (' + list.length + ')';
@@ -958,7 +958,7 @@ html.fix-only .fix { background: none; border: 0; padding: 0; } html.fix-only #f
     const u = (r.ok && r.user) || s;
     header(u);
     if (!ROLES[u.role]) { $('denied').hidden = false; return; }
-    older = u.role === 'admin' || u.role === 'manager';
+    older = u.role === 'admin' || u.role === 'manager'; field = u.role === 'picker_packer';
     $('app').hidden = false; ready(); loadToday();
   })();
 })();

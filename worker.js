@@ -8771,7 +8771,7 @@ const portalWorker = {
         // Problem with a parcel that came back → complaint to the courier (Naimuddin, 29-Dec-2026)
         if (/^ccProblem(Save|List|Files|Update|Text)$/.test(act || '')) {
           const su = (await resolveSession(request, env.DB)) || {};
-          const out = await courierComplaints(env, act, body, String(su.display_name || su.username || 'unknown'));
+          const out = await courierComplaints(env, act, body, String(su.display_name || su.username || 'unknown'), await scanInBlock(request, env));
           return json(out, out.ok ? 200 : out.status || 400);
         }
         if (act === 'ccScanParcel' || act === 'ccScanArrive' || act === 'ccScanToday' || act === 'ccScanRead') {
@@ -8831,8 +8831,12 @@ const portalWorker = {
           }
           const awb = String(body.awb || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
           if (awb.length < 8 || awb.length > 30) return json({ ok: true, state: 'unknown' });   // "NA" etc. are not tracking numbers
-          const rows = (await env.DB.prepare('SELECT * FROM delhivery_orders WHERE waybill = ? AND delhivery_ok = 1 ORDER BY created_at DESC').bind(awb).all()).results || [];
+          const rows = await scanParcelRows(env.DB, awb);
           const row = rows.find(r => scanParcelState(r) === 'found') || rows[0];
+          if (act === 'ccScanArrive') {
+            const no = await scanInBlock(request, env);
+            if (no) return json({ ok: false, error: no }, 403);
+          }
           if (!row) {
             const other = await scanOtherSource(env, awb);
             if (act === 'ccScanArrive' && other && other.state === 'found') {   // Shopify return: noted as Arrived, "Received" stays on the Shopify Orders page
@@ -8847,8 +8851,7 @@ const portalWorker = {
           const state = scanParcelState(row);
           if (act === 'ccScanParcel' || state !== 'found') return json({ ok: true, state, parcel: scanParcelView(row) });
           const su = (await resolveSession(request, env.DB)) || {};
-          await env.DB.prepare("UPDATE delhivery_orders SET arrived_at = datetime('now'), arrived_by = ? WHERE id = ? AND arrived_at IS NULL")
-            .bind(String(su.display_name || su.username || 'unknown'), row.id).run();
+          await scanSaveArrived(env.DB, row, String(su.display_name || su.username || 'unknown'));
           const saved = await env.DB.prepare('SELECT * FROM delhivery_orders WHERE id = ?').bind(row.id).first();
           return json({ ok: true, state: 'saved', parcel: scanParcelView(saved) });
         }
@@ -8864,8 +8867,11 @@ const portalWorker = {
           const rcvUser = (await resolveSession(request, env.DB)) || {};
           if (rcvUser.role !== 'admin' && !CC_RECEIVE_USERS.includes(String(rcvUser.username || '').toLowerCase()))
             return json({ ok: false, error: 'Only Admin or Faique can mark a parcel Received' }, 403);
-          const hold = await disputeHold(env.DB, ((await env.DB.prepare("SELECT waybill FROM delhivery_orders WHERE order_id = ? AND delhivery_ok = 1 AND COALESCE(direction, 'forward') = ?").bind(oid, body.rto ? 'forward' : 'reverse').first()) || {}).waybill);
+          const leg = (await env.DB.prepare("SELECT waybill, arrived_at, received_at FROM delhivery_orders WHERE order_id = ? AND delhivery_ok = 1 AND COALESCE(direction, 'forward') = ?").bind(oid, body.rto ? 'forward' : 'reverse').first()) || {};
+          const hold = await disputeHold(env.DB, leg.waybill);
           if (hold) return json({ ok: false, error: hold }, 409);
+          // No Received without the warehouse scan (Naimuddin, 31-Dec-2026)
+          if (leg.waybill !== undefined && !leg.arrived_at && !leg.received_at) return json({ ok: false, error: 'This parcel is not scanned in yet. Vijay (Field Operations) must scan it first.' }, 409);
           // Check the inward SKU first (16-Dec-2026), so a wrong SKU never leaves a parcel Received without its inward.
           if (!body.rto && body.inward) {
             const jr = await env.DB.prepare("SELECT job_type FROM delhivery_orders WHERE order_id = ? AND direction = 'reverse' AND delhivery_ok = 1").bind(oid).first();
@@ -9267,7 +9273,7 @@ const portalWorker = {
         //   courier = 'Self-ship', self_courier = what they used, waybill = their
         //   tracking no. (optional). Stages are set by hand:
         //     no tracking → 'Awaiting Dispatch' · tracking added → 'In Transit'
-        //     Mark arrived → 'Delivered' (then Received as usual).
+        //     Scanned in on Scan Returns → 'Delivered' (then Received as usual).
         //   Tracking refreshers skip it (they only pick Delhivery / Ekart rows).
         if (act === 'selfShipCreate') {
           await ensureDelhiveryTable(env.DB);
@@ -9317,12 +9323,9 @@ const portalWorker = {
           const oid = String(body.order_id || '').trim();
           if (!oid) return json({ ok: false, error: 'order_id required' }, 400);
           const where = " WHERE order_id = ? AND courier = 'Self-ship' AND direction = 'reverse' AND delhivery_ok = 1 AND received_at IS NULL AND cancelled_at IS NULL";
-          const sessionUser = (await resolveSession(request, env.DB)) || {};
           let r;
-          if (body.arrived === true) {
-            r = await env.DB.prepare(
-              "UPDATE delhivery_orders SET track_stage = 'Delivered', track_status = ?, delivered_at = COALESCE(delivered_at, ?), tracked_at = datetime('now')" + where
-            ).bind('Arrived at our warehouse (marked by ' + (sessionUser.username || 'unknown') + ')', new Date().toISOString(), oid).run();
+          if (body.arrived === true) {   // 31-Dec-2026: arrival comes only from the scan on Scan Returns
+            return json({ ok: false, error: 'Vijay (Field Operations) must scan this parcel in. No tracking number: type the request ID on Scan Returns.' }, 409);
           } else {
             const tracking = String(body.tracking || '').trim().slice(0, 40);
             if (!tracking) return json({ ok: false, error: 'tracking required' }, 400);
@@ -10882,7 +10885,7 @@ async function complaintKinds(DB) {   // { awb: kind } of the last 60 days, for 
   const rows = (await DB.prepare("SELECT awb, kind FROM courier_complaints WHERE status <> 'not_needed' AND reported_at >= datetime('now', '-60 days')").all()).results || [];
   return Object.fromEntries(rows.map(r => [r.awb, r.kind]));
 }
-async function courierComplaints(env, act, body, who) {
+async function courierComplaints(env, act, body, who, scanBlock) {
   const DB = env.DB;
   await ensureCourierComplaints(DB);
   const awb = String(body.awb || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -10921,18 +10924,19 @@ async function courierComplaints(env, act, body, who) {
   if (body.kind === 'Other' && !note) return { ok: false, error: 'Write in the note what is wrong' };
   await ensureDelhiveryTable(DB);
   await ensureShopShipTable(DB);
-  const rows = (await DB.prepare('SELECT * FROM delhivery_orders WHERE waybill = ? AND delhivery_ok = 1 ORDER BY created_at DESC').bind(awb).all()).results || [];
+  const rows = await scanParcelRows(DB, awb);
   const care = rows.find(r => scanParcelState(r) === 'found') || rows[0];
   const row = care || (awb.length >= 8 ? await DB.prepare('SELECT * FROM shopify_shipments WHERE awb = ?').bind(awb).first() : null);
   const state = !row ? '' : care ? scanParcelState(row) : scanShopState(row);
   if (!['found', 'arrived', 'received'].includes(state)) return { ok: false, error: 'This parcel is not a return. Tell the Customer Care team.' };
+  if (state === 'found' && scanBlock) return { ok: false, status: 403, error: scanBlock };   // saving the problem also saves the parcel as arrived
   const view = care ? scanParcelView(row) : scanShopView(row);
   if (old && old.status !== 'not_needed') return { ok: true, state: 'reported', parcel: { ...view, problem: old.kind } };
   const files = photos.map((p, i) => ({ path: 'problems/' + awb + '/' + (i + 1) + '.jpg', name: awb + '-' + (i + 1) + '.jpg', mime: 'image/jpeg', base64: p.slice(p.indexOf(',') + 1) }));
   const saved = await Promise.all(files.map(f => srPutFile(env, f.path, f).catch(e => { console.error('problem photo:', e.message); return false; })));
   if (saved.includes(false)) return { ok: false, status: 502, error: 'The photos were not saved. Try again.' };
   if (state === 'found') {
-    if (care) await DB.prepare("UPDATE delhivery_orders SET arrived_at = datetime('now'), arrived_by = ? WHERE id = ? AND arrived_at IS NULL").bind(who, row.id).run();
+    if (care) await scanSaveArrived(DB, row, who);
     else await DB.prepare("UPDATE shopify_shipments SET arrived_at = datetime('now'), arrived_by = ? WHERE awb = ? AND arrived_at IS NULL").bind(who, awb).run();
     view.arrived_at = new Date().toISOString().slice(0, 19).replace('T', ' ');
   }
@@ -10997,6 +11001,27 @@ function shipOf(row) {
   try { const p = JSON.parse(row.payload_json || '{}'); return (p.shipments && p.shipments[0]) || p || {}; } catch (e) { return {}; }
 }
 // Scan Returns page: what a scanned parcel is, and the few details its staff may see.
+// Every parcel that comes in is scanned in by Field Operations first (Vijay, or another Field Operations person): Naimuddin, 31-Dec-2026.
+// Nobody else can save a parcel as arrived, and Received needs the scan (delhiveryMarkReceived). → the message, or ''
+async function scanInBlock(request, env) {
+  const u = (await resolveSession(request, env.DB)) || {};
+  return u.role === 'picker_packer' ? '' : 'Only Field Operations can save a parcel as arrived.';
+}
+// Tracking number → its shipments. A parcel the customer sent (self-ship) may have no tracking number: its request ID works too.
+async function scanParcelRows(DB, awb) {
+  const rows = (await DB.prepare('SELECT * FROM delhivery_orders WHERE waybill = ? AND delhivery_ok = 1 ORDER BY created_at DESC').bind(awb).all()).results || [];
+  if (rows.length) return rows;
+  const plain = c => `UPPER(REPLACE(REPLACE(COALESCE(${c}, ''), '-', ''), ' ', ''))`;
+  return (await DB.prepare(`SELECT * FROM delhivery_orders WHERE courier = 'Self-ship' AND direction = 'reverse' AND delhivery_ok = 1
+    AND (${plain('waybill')} = ?1 OR ${plain('order_id')} = ?1 OR ${plain('claim_id')} = ?1) ORDER BY created_at DESC`).bind(awb).all()).results || [];
+}
+// Self-ship has no courier tracking, so the scan is also its "Delivered"
+async function scanSaveArrived(DB, row, who) {
+  await DB.prepare("UPDATE delhivery_orders SET arrived_at = datetime('now'), arrived_by = ? WHERE id = ? AND arrived_at IS NULL").bind(who, row.id).run();
+  if (row.courier === 'Self-ship' && row.direction === 'reverse')
+    await DB.prepare("UPDATE delhivery_orders SET track_stage = 'Delivered', track_status = ?, delivered_at = COALESCE(delivered_at, ?), tracked_at = datetime('now') WHERE id = ? AND cancelled_at IS NULL")
+      .bind('Arrived at our warehouse (scanned by ' + who + ')', new Date().toISOString(), row.id).run();
+}
 function scanParcelState(r) {
   if (r.received_at) return 'received';
   if (r.arrived_at) return 'arrived';
@@ -11100,8 +11125,9 @@ async function scanNames(env, products) {
   return out;
 }
 function scanParcelView(r) {
+  const noAwb = r.courier === 'Self-ship' && String(r.waybill || '').replace(/[^A-Za-z0-9]/g, '').length < 8;   // "NA" or empty: found by its own ID
   return {
-    source: 'Customer Care', request: r.claim_id || r.order_id, awb: r.waybill, customer: String(shipOf(r).name || '').trim().slice(0, 80),
+    source: 'Customer Care', request: r.claim_id || r.order_id, awb: noAwb ? r.order_id : r.waybill, no_awb: noAwb || undefined, customer: String(shipOf(r).name || '').trim().slice(0, 80),
     product: String(shipOf(r).products_desc || '').replace(/^(Repair|Repaired|Replacement|Refund|FOC)\s*-\s*/i, ''),
     type: r.direction === 'reverse' ? 'Customer return' : 'Came back undelivered',
     courier: r.courier === 'Self-ship' ? (r.self_courier || 'Sent by customer') : (r.courier || 'Delhivery'),

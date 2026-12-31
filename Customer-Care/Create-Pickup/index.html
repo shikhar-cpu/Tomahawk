@@ -2154,16 +2154,16 @@ function initDelhiveryApp() {
     if (o.direction !== 'reverse' || !o.delhivery_ok) return '';
     if (o.linked_order_id) return '<div class="link-note">Sent back as ' + escapeHtml(o.linked_order_id) + '</div>';
     if (!o.received_at && isSelfShipRow(o) && o.track_stage !== 'Delivered') {
-      // Self-ship: no courier tracking — the team marks it when it reaches us.
-      var canAct = window.TM_ROLE === 'admin' || window.TM_ROLE === 'manager';
-      return canAct ? '<div><button type="button" class="row-act" data-act="arrived">Mark arrived</button></div>' : '';
+      // Self-ship: no courier tracking — it arrives with the scan on Scan Returns (31-Dec-2026).
+      return '';
     }
     if (!o.received_at) {
       // Only once the courier says it's delivered to us: highlighted row +
       // button to verify it physically arrived. Before that, no action.
       // "Received" = Admin + Faique only (Worker enforces CC_RECEIVE_USERS).
       var canReceive = window.TM_ROLE === 'admin' || ['faique'].indexOf(window.TM_USER) !== -1;
-      return needsVerify(o) && canReceive
+      if (needsVerify(o) && !o.arrived_at) return '<div class="link-note">Waiting for Vijay\u2019s scan</div>';   // no Received without the scan (31-Dec-2026)
+      return o.arrived_at && canReceive
         ? '<div><button type="button" class="row-act verify" data-act="recv">Received</button></div>'
         : '';
     }
@@ -2230,10 +2230,6 @@ function initDelhiveryApp() {
     var t = prompt('Tracking no. for ' + o.order_id + ' (' + (o.self_courier || 'customer courier') + '):', o.waybill || '');
     if (t === null || !t.trim()) return;
     selfShipUpdate(o, btn, { tracking: t.trim() });
-  }
-  function markSelfArrived(o, btn) {
-    if (!confirm(o.order_id + ' — has the customer\'s parcel reached our warehouse?\n\nIt then shows for Received (Admin / Faique) as usual.')) return;
-    selfShipUpdate(o, btn, { arrived: true });
   }
 
   async function markInProcess(o, btn) {
@@ -2377,7 +2373,6 @@ function initDelhiveryApp() {
           if (b.dataset.act === 'sendback') startSendBack(o);
           if (b.dataset.act === 'refund') markRefunded(o, b);
           if (b.dataset.act === 'process') markInProcess(o, b);
-          if (b.dataset.act === 'arrived') markSelfArrived(o, b);
           if (b.dataset.act === 'addtrk') addSelfTracking(o, b);
         });
       });
@@ -2805,7 +2800,7 @@ function initDelhiveryApp() {
       resultTitle.textContent = 'Self-ship case saved';
       resultBody.innerHTML = 'Case <span class="result-waybill">' + escapeHtml(order.order) + '</span> — customer sends it via ' + escapeHtml(order.self_courier) + '.' +
         '<div style="margin-top:6px;color:var(--text2);">' + (order.tracking
-          ? 'Tracking no. saved. Click "Mark arrived" in the list when the parcel reaches us.'
+          ? 'Tracking no. saved. Vijay scans the parcel when it reaches us.'
           : 'Add the tracking no. from the list once the customer shares it.') + '</div>';
       if (claimFrom) {   // self-ship case for a website request → mark the request approved, like a booked pickup
         var cfs = claimFrom; claimFrom = null;
