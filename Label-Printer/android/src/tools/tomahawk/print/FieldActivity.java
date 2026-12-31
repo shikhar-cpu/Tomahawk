@@ -33,12 +33,12 @@ public class FieldActivity extends Activity {
     static final int CAMERA = 2, FILES = 3;
     static final ExecutorService LINE = Executors.newSingleThreadExecutor();      // one label after the other
     static final java.util.concurrent.atomic.AtomicInteger WORK = new java.util.concurrent.atomic.AtomicInteger();      // labels printing now: no update then
-    WebView web; PermissionRequest wants; ValueCallback<Uri[]> files; volatile boolean ours;
+    WebView web; PermissionRequest wants; ValueCallback<Uri[]> files; volatile boolean ours; long left;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         getWindow().setStatusBarColor(0xFF181818);
-        web = new WebView(this); setContentView(web);
+        web = new WebView(this); web.setBackgroundColor(0xFFF4F4F2); setContentView(web);
         WebSettings s = web.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setMediaPlaybackRequiresUserGesture(false); s.setAllowFileAccess(false); s.setAllowContentAccess(false);
         CookieManager.getInstance().setAcceptCookie(true);
         web.addJavascriptInterface(new Bridge(), "TomahawkPrinter");
@@ -73,9 +73,11 @@ public class FieldActivity extends Activity {
     @Override public void onRequestPermissionsResult(int q, String[] p, int[] g) { if (q == CAMERA && wants != null) { grant(wants, g.length > 0 && g[0] == PackageManager.PERMISSION_GRANTED); wants = null; } }
     @Override protected void onActivityResult(int q, int r, Intent d) { if (q == FILES && files != null) { files.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(r, d)); files = null; } }
     @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); web.saveState(b); }
-    @Override public void onBackPressed() { if (web.canGoBack()) web.goBack(); else super.onBackPressed(); }
-    @Override protected void onPause() { super.onPause(); web.onPause(); }
-    @Override protected void onResume() { super.onResume(); web.onResume(); Update.offer(this); Update.look(this); }
+    @Override public void onBackPressed() { if (web.canGoBack()) web.goBack(); else moveTaskToBack(true); }      // stays ready, so the next opening is instant
+    @Override protected void onPause() { super.onPause(); web.onPause(); left = android.os.SystemClock.elapsedRealtime(); }
+    @Override protected void onResume() { super.onResume(); web.onResume();
+        if (left > 0 && android.os.SystemClock.elapsedRealtime() - left > 30 * 60000L && WORK.get() == 0 && HOME.equals(web.getUrl())) web.reload();      // away for long: the newest home page
+        Update.offer(this); Update.look(this); }
     @Override public void onTrimMemory(int level) { super.onTrimMemory(level); if (level == TRIM_MEMORY_UI_HIDDEN && files == null && wants == null && !MainActivity.away && WORK.get() == 0) Update.left(this); }
     @Override protected void onDestroy() { web.destroy(); super.onDestroy(); }
 

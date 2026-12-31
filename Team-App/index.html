@@ -7,8 +7,24 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Tomahawk Field</title>
 <meta name="theme-color" content="#181818">
+<script>
+// sw.js showed the page kept on the phone and then found a newer one, or the login: load again. Not when someone is already
+// working on the page (the newer one is there at the next opening), and at most once in 5 minutes.
+if ('serviceWorker' in navigator) (() => {
+  let busy = false;
+  for (const t of ['pointerdown', 'keydown']) addEventListener(t, () => { busy = true; }, { capture: true, passive: true });
+  navigator.serviceWorker.addEventListener('message', e => {
+    const what = e.data && e.data.page, k = 'page_again:' + location.pathname;
+    if (!what || (busy && what !== 'login')) return;
+    try { if (Date.now() - (+sessionStorage.getItem(k) || 0) < 3e5) return; sessionStorage.setItem(k, Date.now()); } catch (x) { return; }
+    location.reload();
+  });
+  navigator.serviceWorker.startMessages();
+})();
+</script>
 <link rel="manifest" href="manifest.json" crossorigin="use-credentials">
-<script src="install.js"></script>
+<script src="install.js" defer></script>
+<link rel="preconnect" href="https://tomahawk-returns.naimuddin.workers.dev" crossorigin>
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta name="apple-mobile-web-app-title" content="Tomahawk Field">
 <link rel="preload" href="/Tomahawk/assets/fonts/Manrope-var.woff2" as="font" type="font/woff2" crossorigin>
@@ -116,7 +132,9 @@ async function signIn(){
 let counting=false;
 async function count(){
   if(counting)return;counting=true;
-  try{await signIn();let r=sess()?await api('ccScanToday',{count:true}):{};
+  // Login check and numbers are asked together; the numbers are used only when the login did not change (31-Dec-2026)
+  try{const s=sess(),early=s&&s.token?api('ccScanToday',{count:true}).catch(()=>null):null;await signIn();const n=sess();
+    let r=(early&&n&&n.token===s.token&&await early)||(n?await api('ccScanToday',{count:true}):{});
     if(r.authError&&sess()&&sess().sso){localStorage.removeItem(KEY);await signIn();r=sess()?await api('ccScanToday',{count:true}):{}}
     pend=r.ok&&typeof r.pending==='number'?r.pending:null;fix=r.ok&&typeof r.repair==='number'?r.repair:null}catch(e){pend=fix=null}finally{counting=false}
   paint();
@@ -126,7 +144,9 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)count()});
 addEventListener('online',check);addEventListener('offline',check);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()});
 setInterval(()=>{if(!document.hidden)check()},30000);
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(()=>{});
+  // Scan Returns gets ready too, so its first opening is quick
+  setTimeout(()=>navigator.serviceWorker.register('/Tomahawk/Scan-Returns/sw.js',{scope:'/Tomahawk/Scan-Returns/'}).catch(()=>{}),3000)}
 draw();check();count();
 </script>
 </body>

@@ -9,11 +9,27 @@
 try { if (localStorage.getItem('tm_theme') !== 'dark') document.documentElement.setAttribute('data-theme', 'light'); } catch (e) {}</script>
 <link rel="preload" href="/Tomahawk/assets/fonts/Manrope-var.woff2" as="font" type="font/woff2" crossorigin>
 <title>Scan Returns · Tomahawk Operations</title>
+<script>
+// sw.js showed the page kept on the phone and then found a newer one, or the login: load again. Not when someone is already
+// working on the page (the newer one is there at the next opening), and at most once in 5 minutes.
+if ('serviceWorker' in navigator) (() => {
+  let busy = false;
+  for (const t of ['pointerdown', 'keydown']) addEventListener(t, () => { busy = true; }, { capture: true, passive: true });
+  navigator.serviceWorker.addEventListener('message', e => {
+    const what = e.data && e.data.page, k = 'page_again:' + location.pathname;
+    if (!what || (busy && what !== 'login')) return;
+    try { if (Date.now() - (+sessionStorage.getItem(k) || 0) < 3e5) return; sessionStorage.setItem(k, Date.now()); } catch (x) { return; }
+    location.reload();
+  });
+  navigator.serviceWorker.startMessages();
+})();
+</script>
 <link rel="manifest" href="/Tomahawk/Team-App/manifest.json" crossorigin="use-credentials">
-<script src="/Tomahawk/Team-App/install.js"></script>
+<script defer src="/Tomahawk/Team-App/install.js"></script>
+<link rel="preconnect" href="https://tomahawk-returns.naimuddin.workers.dev" crossorigin>
 <script defer src="/Tomahawk/Customer-Care/repair-slip.js?v=1"></script><script defer src="/Tomahawk/Label-Printer/print.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <!--
   Scan Returns: Field Operations scans customer care and Shopify parcels that come back to the warehouse. 28-Dec-2026.
   It only saves "Arrived". Admin / Faique still checks the parcel and marks it Received in the Customer Care Dashboard.
@@ -691,8 +707,8 @@ html.fix-only .fix { background: none; border: 0; padding: 0; } html.fix-only #f
   }
 
   let loadNo = 0;
-  async function loadToday(quiet) {
-    const my = ++loadNo, r = await api('ccScanToday', {});
+  async function loadToday(quiet, first) {   // first = the list asked for while the login was checked
+    const my = ++loadNo, r = (first && await first) || await api('ccScanToday', {});
     if (my !== loadNo) return;                     // a newer list is on its way
     if (r.ok && r.coming) {
       coming = new Map();
@@ -984,9 +1000,16 @@ html.fix-only .fix { background: none; border: 0; padding: 0; } html.fix-only #f
     $('pm').hidden = false;
   }
   (async function init() {
-    let s = await signIn(getSession());
+    if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+    // Team login, session and list are asked together, not one after the other (31-Dec-2026). The answers count only if the
+    // login stays the same person's; otherwise they are dropped and asked again.
+    const had = getSession(), ask = (action, method) => fetch(WORKER_URL + '?action=' + action, { method,
+      headers: { 'Content-Type': 'application/json', 'X-Tomahawk-Session': had.token }, body: method === 'GET' ? undefined : JSON.stringify({ action }) }).then(r => r.ok ? r.json() : null).catch(() => null);
+    const early = had && had.token ? { user: ask('validateSession', 'GET'), list: ask('ccScanToday', 'POST') } : null;
+    let s = await signIn(had);
+    const same = early && s && s.token === had.token;
     if (!s || !s.token) { goToHub(); return; }   // the hub shows the login or "no rights yet"
-    let r = await api('validateSession', null, 'GET');
+    let r = (same && await early.user) || await api('validateSession', null, 'GET');
     if (!r.ok && !/connection/.test(r.error || '')) {   // old session: one new sign-in, then the hub
       localStorage.removeItem(SESSION_KEY);
       s = await signIn(null);
@@ -999,7 +1022,7 @@ html.fix-only .fix { background: none; border: 0; padding: 0; } html.fix-only #f
     header(u);
     if (!ROLES[u.role]) { $('denied').hidden = false; return; }
     older = u.role === 'admin' || u.role === 'manager'; field = u.role === 'picker_packer';
-    $('app').hidden = false; ready(); loadToday();
+    $('app').hidden = false; ready(); loadToday(false, same && getSession().token === had.token ? early.list : null);
   })();
 })();
 </script>
