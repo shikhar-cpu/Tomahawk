@@ -1064,32 +1064,8 @@ html .site-header { background: var(--tmh-bg); }
         </div>
       </a>
 
-      <!-- Card 3: Returns Manager -->
-      <a href="./Returns-Manager/" data-app-slug="Returns-Manager" class="app-card"
-         style="--card-color:var(--c-blue);--card-color-dim:var(--c-blue-dim);--card-color-border:var(--c-blue-border);">
-        <div class="card-corner-glow"></div>
-        <div class="card-top">
-          <div class="card-icon">
-            <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
-              <path d="M10 2L2 6.5v7L10 18l8-4.5v-7L10 2z" stroke="var(--c-blue)" stroke-width="1.5" stroke-linejoin="round"/>
-              <path d="M10 11.5V18M2 6.5l8 5 8-5" stroke="var(--c-blue)" stroke-width="1.5" stroke-linejoin="round"/>
-            </svg>
-          </div>
-          <span class="card-badge">Under development</span>
-        </div>
-        <div class="card-name">Returns Manager</div>
-        <div class="card-version">v8 · B2C + FBA</div>
-        <div class="card-desc">Full return lifecycle from scan-in to claims · putaway, inspection, repair, and claim filing</div>
-        <div class="card-chips">
-          <span class="chip chip-colored">Flipkart B2C</span>
-          <span class="chip chip-colored">Amazon FBA</span>
-          <span class="chip">D1 backed</span>
-        </div>
-        <div class="card-footer">
-          <span class="card-open-label">Open app</span>
-          <div class="card-open-arrow">→</div>
-        </div>
-      </a>
+      <!-- Returns Manager card removed 31-Dec-2026 (user: not needed). The page /Returns-Manager/, its Worker actions
+           and data are kept so the logic can be reused. -->
 
       <!-- Field Operations (/Team-App/, 31-Dec-2026, in place of the Scan Returns card): the staff app. Every role built there
            (Customer Care Returns, FBA Returns ...) is behind this one card. The only card Field Operations sees (FIELD_APPS). -->
@@ -1617,7 +1593,6 @@ html .site-header { background: var(--tmh-bg); }
   const APP_LIST = [
     { slug: 'Order-Processing', name: 'Order Processing' },
     { slug: 'Inward-Label-Generator', name: 'Inward Label Generator' },
-    { slug: 'Returns-Manager', name: 'Returns Manager' },
     { slug: 'Returns-Verifier', name: 'Returns Upload' },
     { slug: 'UC-Push-Panel', name: 'Returns Upload · Push tab' },
     { slug: 'FBA-Returns', name: 'FBA Returns' },
@@ -1760,7 +1735,6 @@ html .site-header { background: var(--tmh-bg); }
   var TEAM_VISIBLE_APPS = [
     'Order-Processing',
     'Marketplace-Shipments',
-    'Returns-Manager',
     'Returns-Verifier',
     'FBA-Returns',
     'Inward-Label-Generator',
