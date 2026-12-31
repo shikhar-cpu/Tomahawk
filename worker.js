@@ -2538,7 +2538,7 @@ const ACTION_TIERS = {
   // script resumes on the SAME PO/GRN and does the putaway. —
   rsv_grnVerified: 'manager_up',
   // — ITC Purchase (31-Dec-2026): Raju uploads the ITC order sheet, the office confirms. Who may do what is checked in handleItcPurchase. —
-  itcUpload: 'manager_up', itcMine: 'manager_up', itcLabels: 'manager_up', itcPrinted: 'manager_up',
+  itcUpload: 'scanner_app', itcMine: 'scanner_app', itcLabels: 'scanner_app', itcPrinted: 'scanner_app',
   itcList: 'manager_up', itcGet: 'manager_up', itcConfirm: 'manager_up', itcStep: 'manager_up',
   itc_ucClaim: 'public', itc_ucReport: 'public',   // SK's script — X-Health-Token checked inside the handler
 
@@ -26609,7 +26609,7 @@ async function handleFbaReturns(act, body, url, env, user) {
 //   3. Someone else in the office compares it with the photo and clicks OK (itcConfirm). Only then it is queued for SK's script.
 // PO number = PO-ITC-<sheet date>-SO<Order No.>. One Order No. can be used only once.
 // ══════════════════════════════════════════════════════════════════
-const ITC_UPLOADERS = ['raju'];     // logins that may upload; the same list is in Team-App/index.html (JOBS.trade.only)
+const ITC_UPLOADERS = ['raju'];     // these logins may upload, and every Field Operations login (picker_packer; Naimuddin, 31-Dec-2026, for now)
 const ITC_PRICE = 100;              // unit price on the PO, like our other ITC purchases
 const ITC_MAX_LABELS = 200;
 const ITC_PROMPT =
@@ -26769,7 +26769,7 @@ async function handleItcPurchase(act, body, request, env, user) {
   }
 
   if (!user) return bad('Login required', 401);
-  const login = String(user.username || '').toLowerCase(), who = capName(user.display_name || user.username), uploader = ITC_UPLOADERS.includes(login);
+  const login = String(user.username || '').toLowerCase(), who = capName(user.display_name || user.username), uploader = ITC_UPLOADERS.includes(login) || user.role === 'picker_packer';
   const head = 'id, status, order_no, sheet_date, po_no, lines_json, why_json, labels_state, labels_rev, json_array_length(COALESCE(labels_json, \'[]\')) AS labels, created_by, created_at, uc_requested_by, uc_requested_at, uc_message';
   const row = r => { const o = { ...r, lines: J(r.lines_json) || [], why: J(r.why_json) || [] }; delete o.lines_json; delete o.why_json; return o; };
 

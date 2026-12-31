@@ -142,9 +142,9 @@ let L='en';try{if(localStorage.getItem('tm_lang')==='hi')L='hi'}catch(e){}   // 
 // finished changes the role and helps with the other work. It only decides which cards show; rights stay with the login.
 // Kept on the phone for each person. A new role = one line here and one button in #pick.
 const JOBS={care:{en:'Delhivery Returns',hi:'डेल्हीवरी रिटर्न',cards:['scan','fix']},fba:{en:'FBA Returns',hi:'FBA रिटर्न',cards:['fba']},
-  // only = these logins see the role (the Worker checks the same list, ITC_UPLOADERS)
-  trade:{en:'Sales & Purchase',hi:'सेल्स और परचेज',cards:['itc'],only:['raju']}};
-const mayJob=j=>!!JOBS[j]&&(!JOBS[j].only||JOBS[j].only.includes(String((sess()||{}).username||'').toLowerCase()));
+  // Everyone sees it (Naimuddin, 31-Dec-2026, for now). Field Operations and Raju upload, other managers get the check list
+  trade:{en:'Sales & Purchase',hi:'सेल्स और परचेज',cards:['itc']}};
+const mayJob=j=>!!JOBS[j];
 let job=null,picked=false;
 const jobKey=()=>'tm_work_'+((sess()||{}).username||'');
 let tm,ver='',touched=0,leaving=false,state='ok',pend=null,fix=null,fba=null,itc=null;
