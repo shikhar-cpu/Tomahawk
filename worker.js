@@ -2483,6 +2483,10 @@ const ACTION_TIERS = {
   // "GRN Verified": QC was marked complete in Uniware -> re-queue so SK's
   // script resumes on the SAME PO/GRN and does the putaway. —
   rsv_grnVerified: 'manager_up',
+  // — ITC Purchase (31-Dec-2026): Raju uploads the ITC order sheet, the office confirms. Who may do what is checked in handleItcPurchase. —
+  itcUpload: 'manager_up', itcMine: 'manager_up', itcLabels: 'manager_up', itcPrinted: 'manager_up',
+  itcList: 'manager_up', itcGet: 'manager_up', itcConfirm: 'manager_up', itcStep: 'manager_up',
+  itc_ucClaim: 'public', itc_ucReport: 'public',   // SK's script — X-Health-Token checked inside the handler
 
   // — Order-Processing: Flipkart image registry (register-on-first-sight +
   //   read-cached-on-repeat). Same tier as getOrderPrices. —
@@ -2494,7 +2498,7 @@ const ACTION_TIERS = {
 
 // Actions that need a valid session + role even when enforce_auth = '0'.
 // Only add actions whose frontend already sends X-Tomahawk-Session.
-const ALWAYS_GATED = new Set(['pcDay', 'ccAddressRequest', 'fbrLoad', 'fbrGet', 'fbrField', 'fbrArrive', 'fbrReceive', 'fbrClose', 'fbrReopen', 'fbrTask', 'fbrPutaway', 'fbrPoPlan', 'fbrPoCreate', 'fbrPoCancel', 'fbrSkuSet', 'fbrExtraOk', 'fbrApprove', 'fbrPhotoAdd', 'fbrPhotoDel', 'ccDeliveredDate', 'mailBotList', 'mailBotZohoOpen', 'mailBotThread', 'mailBotRefine', 'mailBotRedraft', 'mailBotLearn', 'mailBotLessons', 'mailBotLessonDelete', 'mailBotRate', 'mailBotTest', 'mailBotSend', 'mailBotTemplates', 'ccNotesList', 'ccNoteAdd', 'ccCallTry', 'ccCallStart', 'ccCallList', 'ccApprovalPending', 'ccApprovalCreate', 'ccApprovalList', 'ccApprovalGet', 'ccApprovalDraftGet', 'ccApprovalDraftSave', 'ccApprovalDraftDelete', 'ccResolutionGet', 'ccResolutionSave', 'ccRemarkDraft', 'ccSlipPrints', 'ccSlipPrinted', 'otherCourierCreate', 'otherCourierUpdate', 'ccDrnToWrn', 'ccClaimsList', 'ccClaimGet', 'ccSentList', 'ccClaimFiles', 'ccCaseInterpret', 'ccCaseSummary', 'ccInvoiceRead', 'ccClaimAction', 'ccMcfInfo', 'ccMcfLookup', 'ccMcfRequest', 'ccMcfCancel', 'ccMcfStart', 'ccMcfResult', 'ccMcfStock', 'ccReopenInbound', 'ccReopenBeat', 'ccMcfDead', 'ccFixChoice', 'ccCaseMark', 'ccInvoiceRequest', 'ccMediaRequest', 'ccCloseRequest', 'ccAnalyticsData',
+const ALWAYS_GATED = new Set(['itcUpload', 'itcMine', 'itcLabels', 'itcPrinted', 'itcList', 'itcGet', 'itcConfirm', 'itcStep', 'pcDay', 'ccAddressRequest', 'fbrLoad', 'fbrGet', 'fbrField', 'fbrArrive', 'fbrReceive', 'fbrClose', 'fbrReopen', 'fbrTask', 'fbrPutaway', 'fbrPoPlan', 'fbrPoCreate', 'fbrPoCancel', 'fbrSkuSet', 'fbrExtraOk', 'fbrApprove', 'fbrPhotoAdd', 'fbrPhotoDel', 'ccDeliveredDate', 'mailBotList', 'mailBotZohoOpen', 'mailBotThread', 'mailBotRefine', 'mailBotRedraft', 'mailBotLearn', 'mailBotLessons', 'mailBotLessonDelete', 'mailBotRate', 'mailBotTest', 'mailBotSend', 'mailBotTemplates', 'ccNotesList', 'ccNoteAdd', 'ccCallTry', 'ccCallStart', 'ccCallList', 'ccApprovalPending', 'ccApprovalCreate', 'ccApprovalList', 'ccApprovalGet', 'ccApprovalDraftGet', 'ccApprovalDraftSave', 'ccApprovalDraftDelete', 'ccResolutionGet', 'ccResolutionSave', 'ccRemarkDraft', 'ccSlipPrints', 'ccSlipPrinted', 'otherCourierCreate', 'otherCourierUpdate', 'ccDrnToWrn', 'ccClaimsList', 'ccClaimGet', 'ccSentList', 'ccClaimFiles', 'ccCaseInterpret', 'ccCaseSummary', 'ccInvoiceRead', 'ccClaimAction', 'ccMcfInfo', 'ccMcfLookup', 'ccMcfRequest', 'ccMcfCancel', 'ccMcfStart', 'ccMcfResult', 'ccMcfStock', 'ccReopenInbound', 'ccReopenBeat', 'ccMcfDead', 'ccFixChoice', 'ccCaseMark', 'ccInvoiceRequest', 'ccMediaRequest', 'ccCloseRequest', 'ccAnalyticsData',
   'ccPaymentInfo', 'ccPaymentCreate', 'ccPaymentGet', 'ccPaymentVoid', 'ccPaymentFinal', 'ccPaymentSkipRepair', 'ccPaymentWaive', 'ccCouponGet', 'ccCouponSend', 'ccCouponCancel', 'ccLogisticsQuote', 'ccVersion',
   'shopShipList', 'shopShipRefresh', 'shopShipReceived', 'amzClaimList', 'amzClaimSet',
   'dsProducts', 'dsList', 'dsCreate', 'dsCancel', 'dsHandover',
@@ -4582,6 +4586,10 @@ const portalWorker = {
       // ── FBA RETURNS — boxes Amazon sends back to us (fbr* actions) ──
       const fbrResp = await handleFbaReturns(act, body, url, env, authResult.user);
       if (fbrResp) return fbrResp;
+
+      // ── ITC PURCHASE — order sheet of Industrial Tools Corporation -> PO + GRN in E3 (itc* actions) ──
+      const itcResp = await handleItcPurchase(act, body, request, env, authResult.user);
+      if (itcResp) return itcResp;
 
       // ── FBA TRACKER — auto gatepass (fbaGp* actions) ──
       const fbaGpResp = await handleFbaGatepass(act, body, url, env, authResult.user);
@@ -22361,12 +22369,13 @@ async function rslipNumberDrafts(DB, id) {
   for (const d of rows) await DB.prepare(`UPDATE returns_slip_drafts SET return_no = ${rtnNextSql('?1')} WHERE id = ?2 AND return_no IS NULL`).bind(rtnPrefix(), d.id).run();
 }
 
-async function rslipAsk(env, model, b64, waitMs) {
+// One photo + one prompt -> the JSON the model answered. Used by the return slip and the ITC order sheet.
+async function aiPhotoJson(env, model, b64, waitMs, prompt) {
   let timer;
   const out = await Promise.race([
     env.AI.run(model, {
       messages: [{ role: 'user', content: [
-        { type: 'text', text: RSLIP_PROMPT },
+        { type: 'text', text: prompt },
         { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + b64 } }
       ] }],
       max_tokens: 2048, temperature: 0, chat_template_kwargs: { enable_thinking: false }
@@ -22379,6 +22388,11 @@ async function rslipAsk(env, model, b64, waitMs) {
     if (a === -1 || b < a) throw new Error('no readable JSON');
     r = JSON.parse(r.slice(a, b + 1));
   }
+  return r;
+}
+
+async function rslipAsk(env, model, b64, waitMs) {
+  const r = await aiPhotoJson(env, model, b64, waitMs, RSLIP_PROMPT);
   if (!r || !Array.isArray(r.lines)) throw new Error('no readable JSON');
   const all = r.lines.slice(0, 60).map(l => ({ row: parseInt(l && l.row, 10) || 0, skip: String((l && l.skip) || '').trim().slice(0, 20),
     sku: String((l && l.sku) || '').trim().slice(0, 80), qty: String(l && l.qty != null ? l.qty : '').trim().slice(0, 20) }));
@@ -26527,6 +26541,298 @@ async function handleFbaReturns(act, body, url, env, user) {
   if (act === 'fbrPhotoDel') {
     await DB.prepare('DELETE FROM fbr_photos WHERE id = ?').bind(Number(b.id) || 0).run();
     return json({ ok: true });
+  }
+  return bad('Unknown action', 404);
+}
+
+// ══════════════════════════════════════════════════════════════════
+// ITC PURCHASE (31-Dec-2026, Naimuddin) — /ITC-Purchase/
+// The printed "Sale Order Form" of Industrial Tools Corporation becomes a purchase (PO + GRN) in E3.
+//   1. Raju only takes the photo (itcUpload). Two AI readers read it, it is saved as a draft.
+//   2. Carton labels, same as the Factory labels of the Inward Label Generator (same box counter). They print at once only when
+//      every line is sure; else they wait for step 3.
+//   3. Someone else in the office compares it with the photo and clicks OK (itcConfirm). Only then it is queued for SK's script.
+// PO number = PO-ITC-<sheet date>-SO<Order No.>. One Order No. can be used only once.
+// ══════════════════════════════════════════════════════════════════
+const ITC_UPLOADERS = ['raju'];     // logins that may upload; the same list is in Team-App/index.html (JOBS.trade.only)
+const ITC_PRICE = 100;              // unit price on the PO, like our other ITC purchases
+const ITC_MAX_LABELS = 200;
+const ITC_PROMPT =
+  'This is a photo from a warehouse. Usually it is a printed "SALE ORDER FORM" of "Industrial Tools Corporation", filled in by hand. ' +
+  'At the top: a pre-printed "Order No." (large printed digits), a handwritten Date (day/month/year) and "M/s." with the customer name. ' +
+  'Below is a table with the columns: Qty (left), DESCRIPTION, Qty (right of the description), Scheme, Ctns., Pcs./Ctn., Loose, Disc./Misc. ' +
+  'If it is any other kind of picture, reply {"is_sheet":false,"lines":[]}.\n' +
+  'Copy every filled table row exactly as written, from top to bottom. A note such as "ITC TO ITH" written across the table is not a row. ' +
+  '"text" is the DESCRIPTION, usually a product code. "qty" is the Qty column to the RIGHT of the description, never the left one. ' +
+  '"ctns", "pcs" and "loose" are the columns Ctns., Pcs./Ctn. and Loose. Write "" for an empty cell. Never calculate or guess a number. ' +
+  'If the writing of a row is crossed out completely, write {"skip":"crossed out"} for it.\n' +
+  'Reply with JSON only: {"is_sheet":true,"order_no":"1234","date":"05/11/26","party":"ABC","lines":[{"text":"MGK-3000","qty":"20","ctns":"2","pcs":"10","loose":""}]}';
+
+const ensureItcTables = onceEnsure('itc', async function (DB) {
+  await DB.batch([
+    DB.prepare(`CREATE TABLE IF NOT EXISTS itc_purchases (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      upload_id TEXT NOT NULL UNIQUE,            -- made on the phone: one photo can never be saved twice
+      status TEXT NOT NULL DEFAULT 'reading',    -- reading | draft | queued | pushing | partial | pushed | failed | removed | not_sheet
+      order_no TEXT, sheet_date TEXT, po_no TEXT,
+      read_json TEXT, lines_json TEXT, why_json TEXT,
+      labels_json TEXT, labels_state TEXT NOT NULL DEFAULT 'wait', labels_rev INTEGER NOT NULL DEFAULT 0,   -- wait | ready | printed
+      photo_b64 TEXT, busy_until TEXT,
+      created_user TEXT, created_by TEXT, created_at TEXT DEFAULT (datetime('now')),
+      uc_requested_by TEXT, uc_requested_at TEXT, uc_claimed_at TEXT, uc_pushed_at TEXT,
+      uc_message TEXT, uc_steps_json TEXT, uc_failed_json TEXT, uc_po_code TEXT
+    )`),
+    DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS itc_order_once ON itc_purchases(order_no) WHERE order_no IS NOT NULL AND status NOT IN ('removed', 'not_sheet')")
+  ]);
+});
+
+const itcNorm = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const itcInt = v => { const s = String(v == null ? '' : v).replace(/[\s,]/g, ''); return /^\d{1,6}$/.test(s) ? parseInt(s, 10) : null; };
+// "31/12/26" -> 2026-12-31, only a real date close to today (IST)
+function itcDate(s) {
+  const m = String(s || '').match(/(\d{1,2})\D+(\d{1,2})\D+(\d{4}|\d{2})(?!\d)/); if (!m) return '';
+  const iso = (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0');
+  return itcDateOk(iso) ? iso : '';
+}
+function itcDateOk(iso) {
+  const d = new Date(iso + 'T00:00:00Z'); if (!/^\d{4}-\d\d-\d\d$/.test(iso) || isNaN(d) || d.toISOString().slice(0, 10) !== iso) return false;
+  const days = (Date.now() + 5.5 * 3600000 - d) / 86400000; return days > -2 && days < 120;
+}
+const itcPo = (date, no) => 'PO-ITC-' + date.replace(/-/g, '') + '-SO' + no;
+
+async function itcAsk(env, model, b64, waitMs) {
+  const r = await aiPhotoJson(env, model, b64, waitMs, ITC_PROMPT);
+  if (!r || !Array.isArray(r.lines)) throw new Error('no readable JSON');
+  const t = (v, n) => String(v == null ? '' : v).trim().slice(0, n), rows = r.lines.slice(0, 40).filter(Boolean);
+  return { is_sheet: r.is_sheet !== false, order_no: t(r.order_no, 20).replace(/\D/g, '').slice(0, 8), date: t(r.date, 30), party: t(r.party, 60), skipped: rows.filter(l => l.skip).length,
+    lines: rows.filter(l => !l.skip && (t(l.text, 80) || t(l.qty, 9))).map(l => ({ text: t(l.text, 80), qty: t(l.qty, 12), ctns: t(l.ctns, 12), pcs: t(l.pcs, 12), loose: t(l.loose, 12) })) };
+}
+// Both readers at the same time. The third one only when the first did not answer.
+async function itcRead(env, b64) {
+  const [a, b] = await Promise.all([
+    itcAsk(env, RSLIP_MODELS[0], b64, 40000).catch(e => { console.error('itc reader 1:', e.message); return null; }),
+    itcAsk(env, RSLIP_MODELS[1], b64, 45000).catch(e => { console.error('itc reader 2:', e.message); return null; })]);
+  const first = a || b || await itcAsk(env, RSLIP_FALLBACK, b64, 40000);
+  return { first, second: a ? b : null };
+}
+
+// Products: our Mapped SKUs (short code, pcs per carton) + every enabled simple SKU of Unicommerce
+async function itcProducts(env) {
+  await ensureSkuMasterTable(env.DB);
+  const [m, live] = await Promise.all([env.DB.prepare('SELECT uc_sku, internal_sku, category, qty_per_box FROM sku_master').all(), rsvLiveSimpleSkus(env)]);
+  const by = new Map((m.results || []).map(x => [x.uc_sku, x]));
+  return live.skus.map(s => { const x = by.get(s) || {}; return { sku: s, short: x.internal_sku || '', cat: x.category || '', pcs: x.qty_per_box || 0 }; });
+}
+function itcMatch(text, products) {
+  const n = itcNorm(text); if (!n) return { sku: '', sugg: [] };
+  const hit = products.filter(p => itcNorm(p.short) === n || itcNorm(p.sku) === n);
+  if (hit.length === 1) return { sku: hit[0].sku, sugg: [] };
+  const near = hit.length ? hit : products.filter(p => itcNorm(p.sku).startsWith(n) || (p.short && itcNorm(p.short).startsWith(n)));
+  return { sku: '', sugg: near.slice(0, 6).map(p => p.sku) };
+}
+// Lines with the reasons why a line is not sure. No reason at all on the sheet = labels may print at once.
+function itcCheck(read, products) {
+  const { first, second } = read, why = [], by = new Map(products.map(p => [p.sku, p]));
+  const date = itcDate(first.date);
+  if (!first.order_no) why.push('The Order No. was not read');
+  else if (second && second.order_no !== first.order_no) why.push('The Order No. is not clear');
+  if (!date) why.push('The date was not read');
+  else if (second && itcDate(second.date) !== date) why.push('The date is not clear');
+  if (!/\bI\.?\s?T\.?\s?H\b|INDUSTRIAL\s+TOOLS\s*(&|AND)\s*HARDWARE/i.test(first.party)) why.push('M/s. is not ITH');
+  if (first.skipped) why.push('A line is crossed out');
+  if (!first.lines.length) why.push('No line was read');
+  if (second && second.lines.length !== first.lines.length) why.push('The number of lines is not clear');
+  const pair = second && second.lines.length === first.lines.length ? second.lines : null;
+  const lines = first.lines.map((l, i) => {
+    const m = itcMatch(l.text, products), w = [], n = { qty: itcInt(l.qty), ctns: itcInt(l.ctns), pcs: itcInt(l.pcs), loose: l.loose ? itcInt(l.loose) : 0 }, p = by.get(m.sku);
+    if (!m.sku) w.push(m.sugg.length ? 'Choose the right product' : 'Product not found');
+    else if (!p.pcs) w.push('Pcs per carton is not in our list');
+    else if (p.pcs !== n.pcs) w.push('Our list says ' + p.pcs + ' pcs per carton');
+    if (n.qty === null || n.ctns === null || n.pcs === null || n.loose === null) w.push('A number was not read');
+    else if (!n.qty || n.ctns * n.pcs + n.loose !== n.qty) w.push('Cartons x pcs is not equal to Qty');
+    if (n.loose) w.push('Loose pieces');
+    if (pair) { const o = pair[i]; if (itcMatch(o.text, products).sku !== m.sku || ['qty', 'ctns', 'pcs'].some(k => itcInt(o[k]) !== n[k]) || (o.loose ? itcInt(o.loose) : 0) !== n.loose) w.push('The writing is not clear'); }
+    return { text: l.text, sku: m.sku, sugg: m.sugg, ...n, why: w };
+  });
+  if (lines.reduce((a, l) => a + (l.ctns || 0), 0) > ITC_MAX_LABELS) why.push('More than ' + ITC_MAX_LABELS + ' cartons');
+  return { order_no: first.order_no || null, date, lines, why, sure: !why.length && lines.every(l => !l.why.length) };
+}
+
+// What the labels must say, without box numbers: [short code, SKU, category, full cartons, pcs, loose]
+const itcSpec = (lines, products) => { const by = new Map(products.map(p => [p.sku, p])); return lines.map(l => { const p = by.get(l.sku) || {}; return [p.short || String(l.text || l.sku).trim().toUpperCase().slice(0, 40), l.sku, p.cat || '', l.ctns, l.pcs, l.loose || 0]; }); };
+const itcSpecKey = s => JSON.stringify(s.map(x => [x[1], x[3], x[4], x[5]]));
+async function itcLabels(DB, spec) {
+  await ensureGpTables(DB);
+  const ist = new Date(Date.now() + 5.5 * 3600000).toISOString(), my = ist.slice(5, 7) + ist.slice(2, 4), out = [];
+  for (const [short, sku, cat, ctns, pcs, loose] of spec) {
+    const n = ctns + (loose ? 1 : 0); if (!n) continue;
+    // Same counter as the Inward Label Generator (getNextBoxSeq), all numbers of the line in one step
+    const r = await DB.prepare('INSERT INTO box_counters (key, seq) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET seq = seq + ?2 RETURNING seq').bind(`${short}|${my}|factory`, n).first();
+    for (let i = 0; i < n; i++) out.push({ s: short, u: sku, c: cat, q: i < ctns ? pcs : loose, b: `${short}-${my}-${String(r.seq - n + 1 + i).padStart(4, '0')}` });
+  }
+  return out;
+}
+// Is this Order No. already a purchase in Unicommerce (also one made by hand)?
+async function itcInUc(env, no) {
+  const rows = await g4gpSupabasePaged(env, 'uc_purchase_orders?select=po_code&order=po_code&vendor_code=eq.ITC&po_code=like.*SO' + encodeURIComponent(no));
+  return (rows.find(r => new RegExp('(^|[^0-9A-Z])SO' + no + '$', 'i').test(r.po_code)) || {}).po_code || '';
+}
+
+async function handleItcPurchase(act, body, request, env, user) {
+  if (!act || !/^itc(_uc)?[A-Z]/.test(act)) return null;
+  const DB = env.DB, b = body || {}, bad = (error, code = 400, more) => json({ ok: false, error, ...more }, code);
+  await ensureItcTables(DB);
+  const J = s => JSON.parse(s || 'null'), id = parseInt(b.id, 10) || 0;
+
+  // ── SK's script: take the confirmed purchases / report the result (same shape as rsv_ucClaim and rsv_ucReport) ──
+  if (act === 'itc_ucClaim' || act === 'itc_ucReport') {
+    if (!healthTokenOk(request, env)) return bad('Invalid or missing health token', 401);
+    if (act === 'itc_ucClaim') {
+      const rows = (await DB.prepare("SELECT * FROM itc_purchases WHERE status = 'queued' ORDER BY id LIMIT 10").all()).results || [], out = [];
+      for (const r of rows) {
+        const u = await DB.prepare("UPDATE itc_purchases SET status = 'pushing', uc_claimed_at = datetime('now') WHERE id = ? AND status = 'queued'").bind(r.id).run();
+        if (!u.meta.changes) continue;
+        const sum = new Map(); J(r.lines_json).forEach(l => sum.set(l.sku, (sum.get(l.sku) || 0) + l.qty));
+        const items = [...sum].map(([sku, qty]) => ({ sku, qty }));
+        out.push({ id: r.id, po_number: r.po_no, order_no: r.order_no, sheet_date: r.sheet_date, mode: 'purchase_order', steps: ['vendor_mapping', 'po', 'grn', 'qc', 'putaway'],
+          vendor_code: 'ITC', vendor_name: 'Industrial Tools Corporation', vendor_unit_price: ITC_PRICE, vendor_sku_rule: 'same_as_item_sku',
+          facility_code: 'industrialtoolsandhardware', inventory_type: 'GOOD_INVENTORY', putaway_shelf: 'DEFAULT', remark: 'ITC Purchase - Order No. ' + r.order_no,
+          created_by: r.created_by, uc_requested_by: r.uc_requested_by, total_qty: items.reduce((a, x) => a + x.qty, 0), items,
+          resume: !!r.uc_steps_json, previous_steps: J(r.uc_steps_json), po_code: r.uc_po_code || null });
+      }
+      return json({ ok: true, purchases: out });
+    }
+    if (!id || typeof b.ok !== 'boolean') return bad('id and ok (true/false) required');
+    const si = b.steps && typeof b.steps === 'object' ? b.steps : {}, clean = v => ['done', 'failed', 'manual'].includes(v) ? v : null;
+    const steps = { po: clean(si.po), grn: clean(si.grn), qc: clean(si.qc), putaway: clean(si.putaway) };
+    const failed = (Array.isArray(b.failed_items) ? b.failed_items : []).map(f => ({ sku: String((f && f.sku) || ''), qty: parseInt(f && f.qty, 10) || 0, error: String((f && f.error) || '').slice(0, 1000) })).filter(f => f.sku);
+    const status = steps.po === 'done' ? (steps.grn === 'done' && steps.putaway === 'done' && (!('qc' in si) || steps.qc === 'done') && !failed.length ? 'pushed' : 'partial') : 'failed';
+    const u = await DB.prepare(`UPDATE itc_purchases SET status = ?1, uc_message = ?2, uc_failed_json = ?3, uc_steps_json = COALESCE(?4, uc_steps_json), uc_po_code = COALESCE(?5, uc_po_code),
+      uc_pushed_at = CASE WHEN ?1 = 'failed' THEN uc_pushed_at ELSE datetime('now') END WHERE id = ?6 AND status = 'pushing'`)
+      .bind(status, String(b.message || '').slice(0, 2000), failed.length ? JSON.stringify(failed) : null, steps.po === 'done' ? JSON.stringify(steps) : null, b.po_code ? String(b.po_code).slice(0, 100) : null, id).run();
+    return u.meta.changes ? json({ ok: true, status }) : bad('This purchase is not pushing', 409);
+  }
+
+  if (!user) return bad('Login required', 401);
+  const login = String(user.username || '').toLowerCase(), who = capName(user.display_name || user.username), uploader = ITC_UPLOADERS.includes(login);
+  const head = 'id, status, order_no, sheet_date, po_no, lines_json, why_json, labels_state, labels_rev, json_array_length(COALESCE(labels_json, \'[]\')) AS labels, created_by, created_at, uc_requested_by, uc_requested_at, uc_message';
+  const row = r => { const o = { ...r, lines: J(r.lines_json) || [], why: J(r.why_json) || [] }; delete o.lines_json; delete o.why_json; return o; };
+
+  // ── Raju's side ──
+  if (['itcUpload', 'itcMine', 'itcLabels', 'itcPrinted'].includes(act) && !uploader) return bad('ITC Purchase is not open for this login', 403);
+
+  if (act === 'itcMine') {
+    if (b.count) { const n = await DB.prepare("SELECT COUNT(*) AS n FROM itc_purchases WHERE created_user = ? AND labels_state = 'ready' AND status NOT IN ('removed', 'not_sheet')").bind(login).first(); return json({ ok: true, pending: n.n }); }
+    const r = await DB.prepare(`SELECT ${head} FROM itc_purchases WHERE created_user = ? AND status NOT IN ('removed', 'not_sheet') AND (labels_state != 'printed' OR created_at > datetime('now', '-3 days')) ORDER BY id DESC LIMIT 30`).bind(login).all();
+    return json({ ok: true, list: (r.results || []).map(row) });
+  }
+
+  if (act === 'itcUpload') {
+    if (!env.AI) return bad('The reader is not set up', 500);
+    const up = String(b.upload_id || ''), b64 = String(b.photo || '').replace(/^data:image\/jpeg;base64,/, '');
+    if (!/^[\w-]{16,60}$/.test(up)) return bad('upload_id required');
+    if (b64.length > 1500000 || !/^\/9j\/[A-Za-z0-9+/]+=*$/.test(b64)) return bad('The photo could not be used. Please take it again.');
+    await DB.prepare('INSERT OR IGNORE INTO itc_purchases (upload_id, photo_b64, created_user, created_by) VALUES (?, ?, ?, ?)').bind(up, b64, login, who).run();
+    const take = await DB.prepare("UPDATE itc_purchases SET busy_until = datetime('now', '+3 minutes') WHERE upload_id = ? AND created_user = ? AND status = 'reading' AND (busy_until IS NULL OR busy_until < datetime('now'))").bind(up, login).run();
+    const me = await DB.prepare(`SELECT ${head} FROM itc_purchases WHERE upload_id = ? AND created_user = ?`).bind(up, login).first();
+    if (!me) return bad('This photo belongs to another login', 403);
+    if (!take.meta.changes) return me.status === 'reading' ? bad('Still reading', 503, { wait: 1 }) : me.status === 'not_sheet' ? json({ ok: true, not_sheet: 1 }) : json({ ok: true, item: row(me) });
+    let read, products;
+    try { [read, products] = await Promise.all([itcRead(env, b64), itcProducts(env)]); }
+    catch (e) {
+      console.error('itc read:', e.message);
+      if (!b.last) { await DB.prepare("UPDATE itc_purchases SET busy_until = NULL WHERE id = ? AND status = 'reading'").bind(me.id).run(); return bad('The sheet could not be read', 502, { again: 1 }); }
+      read = null;   // tried enough: saved with the photo only, the office types it
+    }
+    if (read && !read.first.is_sheet) {
+      await DB.prepare("UPDATE itc_purchases SET status = 'not_sheet', photo_b64 = NULL WHERE id = ? AND status = 'reading'").bind(me.id).run();
+      return json({ ok: true, not_sheet: 1 });
+    }
+    const c = read ? itcCheck(read, products) : { order_no: null, date: '', lines: [], why: ['The sheet was not read'], sure: false };
+    if (c.order_no) {
+      const dup = await DB.prepare("SELECT order_no FROM itc_purchases WHERE order_no = ? AND id != ? AND status NOT IN ('removed', 'not_sheet')").bind(c.order_no, me.id).first();
+      let uc = ''; if (!dup) try { uc = await itcInUc(env, c.order_no); } catch (e) { c.why.push('Unicommerce could not be asked about this Order No.'); c.sure = false; }
+      if (dup || uc) { c.why.push('Order No. ' + c.order_no + ' was already used' + (uc ? ' in Unicommerce (' + uc + ')' : '')); c.order_no = null; c.sure = false; }
+    }
+    const save = async sure => {
+      const labels = sure ? await itcLabels(DB, itcSpec(c.lines, products)) : null;
+      return DB.prepare(`UPDATE itc_purchases SET status = 'draft', busy_until = NULL, order_no = ?1, sheet_date = ?2, read_json = ?3, lines_json = ?4, why_json = ?5, labels_json = ?6, labels_state = ?7, labels_rev = ?8 WHERE id = ?9 AND status = 'reading'`)
+        .bind(c.order_no, c.date || null, read ? JSON.stringify(read) : null, JSON.stringify(c.lines), JSON.stringify(c.why), labels ? JSON.stringify(labels) : null, labels ? 'ready' : 'wait', labels ? 1 : 0, me.id).run();
+    };
+    try { await save(c.sure); }
+    catch (e) {   // two photos of the same sheet at the same moment
+      if (!/UNIQUE/i.test(e.message)) throw e;
+      c.why.push('Order No. ' + c.order_no + ' was already used'); c.order_no = null; await save(false);
+    }
+    return json({ ok: true, item: row(await DB.prepare(`SELECT ${head} FROM itc_purchases WHERE id = ?`).bind(me.id).first()) });
+  }
+
+  // Everything the page needs to draw the labels, with the product pictures
+  if (act === 'itcLabels') {
+    const r = await DB.prepare("SELECT labels_json, labels_rev, order_no FROM itc_purchases WHERE id = ? AND created_user = ? AND labels_json IS NOT NULL AND status NOT IN ('removed', 'not_sheet')").bind(id, login).first();
+    if (!r) return bad('No labels for this sheet', 404);
+    const labels = J(r.labels_json), img = {};
+    for (const sku of [...new Set(labels.map(l => l.u))]) { const m = await DB.prepare('SELECT image_url, bw_image_url FROM sku_master WHERE uc_sku = ?').bind(sku).first(); if (m) img[sku] = m.bw_image_url || m.image_url || ''; }
+    return json({ ok: true, labels, rev: r.labels_rev, order_no: r.order_no, img });
+  }
+  if (act === 'itcPrinted') {
+    const u = await DB.prepare("UPDATE itc_purchases SET labels_state = 'printed' WHERE id = ? AND created_user = ? AND labels_rev = ? AND labels_json IS NOT NULL").bind(id, login, parseInt(b.rev, 10) || 0).run();
+    return u.meta.changes ? json({ ok: true }) : bad('There are newer labels for this sheet', 409);
+  }
+
+  // ── Office side ──
+  if (act === 'itcList') {
+    const r = await DB.prepare(`SELECT ${head}, (status = 'pushing' AND uc_claimed_at < datetime('now', '-15 minutes')) AS stuck FROM itc_purchases
+      WHERE status IN ('draft', 'queued', 'pushing', 'partial', 'failed') OR (status = 'pushed' AND uc_pushed_at > datetime('now', '-30 days')) ORDER BY id DESC LIMIT 100`).all();
+    return json({ ok: true, list: (r.results || []).map(row), can_confirm: !uploader });
+  }
+  if (act === 'itcGet') {
+    const r = await DB.prepare(`SELECT ${head}, photo_b64 FROM itc_purchases WHERE id = ? AND status NOT IN ('reading', 'removed', 'not_sheet')`).bind(id).first();
+    if (!r) return bad('This sheet was removed', 404);
+    const o = row(r); o.photo = 'data:image/jpeg;base64,' + (o.photo_b64 || ''); delete o.photo_b64;
+    return json({ ok: true, item: o, products: await itcProducts(env), can_confirm: !uploader });
+  }
+  if (act === 'itcConfirm' || act === 'itcStep') {
+    if (uploader) return bad('Someone else must check a sheet you uploaded', 403);
+    const r = await DB.prepare('SELECT * FROM itc_purchases WHERE id = ?').bind(id).first();
+    if (!r) return bad('Not found', 404);
+    const changed = 'Someone else just changed this. Please refresh.';
+    if (act === 'itcStep') {
+      const q = { undo: ["status = 'draft'", "status = 'queued' AND uc_steps_json IS NULL"], remove: ["status = 'removed'", "status IN ('draft', 'failed')"],
+        retry: ["status = 'queued', uc_claimed_at = NULL", "status = 'pushing' AND uc_claimed_at < datetime('now', '-15 minutes')"],
+        putaway: ["status = 'queued', uc_claimed_at = NULL", "status = 'partial' AND uc_steps_json IS NOT NULL"] }[b.step];
+      if (!q) return bad('Unknown step');
+      const u = await DB.prepare(`UPDATE itc_purchases SET ${q[0]}, uc_requested_by = ?, uc_requested_at = datetime('now') WHERE id = ? AND ${q[1]}`).bind(who, id).run();
+      return u.meta.changes ? json({ ok: true }) : bad(changed, 409);
+    }
+    if (r.status !== 'draft' && r.status !== 'failed') return bad(changed, 409);
+    const no = String(b.order_no || '').trim(), date = String(b.sheet_date || '');
+    if (!/^\d{1,8}$/.test(no)) return bad('Type the Order No. printed on the sheet');
+    if (!itcDateOk(date)) return bad('Check the date of the sheet');
+    const products = await itcProducts(env), known = new Set(products.map(p => p.sku));
+    const lines = (Array.isArray(b.lines) ? b.lines : []).slice(0, 60).map(l => ({ text: String((l && l.text) || '').slice(0, 80), sku: String((l && l.sku) || ''), qty: itcInt(l && l.qty), ctns: itcInt(l && l.ctns), pcs: itcInt(l && l.pcs), loose: itcInt((l && l.loose) || 0), sugg: [], why: [] }));
+    if (!lines.length) return bad('Add at least one line');
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i];
+      if (!known.has(l.sku)) return bad('Line ' + (i + 1) + ': choose the product from the list');
+      if (!l.qty || [l.ctns, l.pcs, l.loose].includes(null) || l.ctns * l.pcs + l.loose !== l.qty) return bad('Line ' + (i + 1) + ': cartons x pcs + loose must be equal to Qty');
+    }
+    if (lines.reduce((a, l) => a + l.ctns + (l.loose ? 1 : 0), 0) > ITC_MAX_LABELS) return bad('More than ' + ITC_MAX_LABELS + ' cartons on one sheet');
+    const used = 'Order No. ' + no + ' was already used';
+    if (await DB.prepare("SELECT 1 FROM itc_purchases WHERE order_no = ? AND id != ? AND status NOT IN ('removed', 'not_sheet')").bind(no, id).first()) return bad(used, 409);
+    let uc; try { uc = await itcInUc(env, no); } catch (e) { return bad('Unicommerce data could not be checked. Please try again.', 502); }
+    if (uc) return bad(used + ' in Unicommerce (' + uc + ')', 409);
+    // Labels: kept when they still say the same, else new ones for the whole sheet
+    const spec = itcSpec(lines, products), old = J(r.labels_json), same = !!old && itcSpecKey(itcSpec(J(r.lines_json) || [], products)) === itcSpecKey(spec);
+    const labels = same ? null : await itcLabels(DB, spec);
+    let u;
+    try {
+      u = await DB.prepare(`UPDATE itc_purchases SET status = 'queued', order_no = ?1, sheet_date = ?2, po_no = ?3, lines_json = ?4, why_json = '[]', uc_requested_by = ?5, uc_requested_at = datetime('now'), uc_message = NULL, uc_failed_json = NULL,
+        labels_json = COALESCE(?6, labels_json), labels_state = CASE WHEN ?6 IS NULL THEN labels_state ELSE 'ready' END, labels_rev = labels_rev + (?6 IS NOT NULL) WHERE id = ?7 AND status = ?8 AND labels_rev = ?9`)
+        .bind(no, date, itcPo(date, no), JSON.stringify(lines), who, labels ? JSON.stringify(labels) : null, id, r.status, r.labels_rev).run();
+    } catch (e) { if (/UNIQUE/i.test(e.message)) return bad(used, 409); throw e; }
+    if (!u.meta.changes) return bad(changed, 409);
+    return json({ ok: true, po_no: itcPo(date, no), new_labels: labels ? labels.length : 0, relabel: !!(labels && old) });
   }
   return bad('Unknown action', 404);
 }

@@ -332,6 +332,8 @@ html:not([data-theme="light"]) .input { color-scheme: dark; }
 /* — Drafts from WhatsApp — */
 .wa-drafts { margin-bottom: 14px; }
 .wa-drafts[hidden] { display: none; }
+.itc-wait { text-decoration: none; white-space: nowrap; }
+.itc-wait[hidden] { display: none; }
 .wa-head { padding: 12px 16px 8px; font-weight: 700; font-size: 14px; }
 .wa-head .count-badge { margin-left: 8px; }
 .wa-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 10px; padding: 4px 12px 12px; }
@@ -897,6 +899,8 @@ html .site-header { background: var(--tmh-bg); }
       <h1 class="page-title" id="page-title">Returns slip check</h1>
       <div class="page-sub" id="page-sub">Upload the slip photo, or post it in the WhatsApp group All Returns. Check the lines against the photo, then submit.</div>
     </div>
+    <!-- ITC order sheets uploaded by Raju wait here for a check; the page is /ITC-Purchase/ (31-Dec-2026) -->
+    <a class="btn btn-primary itc-wait" id="itc-wait" href="../ITC-Purchase/" hidden></a>
     <div class="tabs" role="tablist">
       <button class="tab-btn is-active" id="tab-upload" data-tab="upload" role="tab" aria-selected="true">Upload</button>
       <button class="tab-btn" id="tab-push" data-tab="push" role="tab" aria-selected="false" hidden>Push<span class="count-badge" id="c-push-tab"></span></button>
@@ -1860,6 +1864,16 @@ html .site-header { background: var(--tmh-bg); }
       if (res.ok) { drafts = res.drafts || []; renderDrafts(); }
     } catch (e) { /* the normal upload works without the drafts list */ }
   }
+  // ITC order sheets waiting for OK (31-Dec-2026). Only for logins that may confirm them.
+  async function loadItc() {
+    try {
+      var res = await fetch(WORKER + '?action=itcList', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'itcList' }) }).then(function (r) { return r.json(); });
+      var l = res.ok && res.can_confirm ? res.list.filter(function (x) { return x.status === 'draft' || x.status === 'failed'; }) : [], a = $('itc-wait');
+      a.hidden = !l.length; if (!l.length) return;
+      a.href = '../ITC-Purchase/' + (l.length === 1 ? '?id=' + l[0].id : '');
+      a.textContent = 'ITC Purchase: ' + l.length + ' to check';
+    } catch (e) { /* the page works without it */ }
+  }
   async function openDraft(id) {
     if (scanning || saving) return;
     var typed = lines.some(function (l) { return l.sku.trim() || String(l.qty).trim(); });
@@ -1893,7 +1907,7 @@ html .site-header { background: var(--tmh-bg); }
     loadDrafts();
   });
   // New photos show up without a reload when the person comes back to this page.
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) loadDrafts(); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { loadDrafts(); loadItc(); } });
 
   // ---- HISTORY -----------------------------------------------------
   var histLoaded = false, histRows = [];
@@ -1963,6 +1977,7 @@ html .site-header { background: var(--tmh-bg); }
     (res.slips || []).forEach(function (r) { slipItems(r).forEach(function (it) { skuUse[it.sku] = (skuUse[it.sku] || 0) + 1; }); });
   }).catch(function () {});
   // The link in the WhatsApp group is …/Returns-Verifier/?draft=<id>
+  loadItc();
   Promise.all([loadUcList(), useReady, loadDrafts()]).then(function () {
     var id = parseInt(new URLSearchParams(location.search).get('draft'), 10);
     if (id) { history.replaceState(null, '', location.pathname + '#upload'); openDraft(id); }
