@@ -1087,7 +1087,7 @@ html.fix-only .fix { background: none; border: 0; padding: 0; } html.fix-only #f
   // A new version comes in by itself, but never in the middle of a parcel: only when nothing is open and nobody touched the page for 5 minutes
   let used = 0;
   for (const t of ['pointerdown', 'keydown']) addEventListener(t, () => { used = Date.now(); }, { capture: true, passive: true });
-  TomahawkAccount.watch(() => Date.now() - used > 3e5 && $('prob').hidden && $('hold').hidden && !camOn() && !$('res').innerHTML && $('form').hidden && $('pm-menu').hidden);
+  TomahawkAccount.watch(() => Date.now() - used > 3e5 && $('prob').hidden && $('part').hidden && !Object.values(partKept).some(a => a.length) && $('hold').hidden && !camOn() && !$('res').innerHTML && $('form').hidden && $('pm-menu').hidden);
   (async function init() {
     if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
     // Team login, session and list are asked together, not one after the other (31-Dec-2026). The answers count only if the
