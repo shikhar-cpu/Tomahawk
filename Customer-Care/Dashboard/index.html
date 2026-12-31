@@ -1491,7 +1491,7 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
     return M[action] || 'Saving…';
   }
   function showMsg() { msgEl.textContent = live.length ? live[live.length - 1].t : ''; }
-  var SKIP = /[?&]action=(ccVersion|validateSession|ccSkuList|perfOpen|ccCallList|ccInwardList|ccInwardTrail|ccProblemList|ccProblemFiles|ccProblemUpdate|ccProblemText)\b/;
+  var SKIP = /[?&]action=(ccVersion|validateSession|ccSkuList|perfOpen|ccPartPhotos|ccCallList|ccInwardList|ccInwardTrail|ccProblemList|ccProblemFiles|ccProblemUpdate|ccProblemText)\b/;
   window.ccQuiet = function (fn) { quiet++; var p; try { p = fn(); } catch (e) { quiet--; throw e; }
     return Promise.resolve(p).finally(function () { quiet--; }); };
   // Background loads (30-Dec-2026): only the calls started inside fn are quiet, so a Save
@@ -6755,6 +6755,7 @@ window.TMSku = (function () {
     loadRes(keys, shut);
     loadSent((r && r.claim_id) || (c && c.claim) || '', r);
     if (r) loadFiles(r);
+    if (c) loadPart(c);
     });
   }
 
@@ -7050,8 +7051,20 @@ window.TMSku = (function () {
     if (c) rows += row('Type', esc(c.type || '\u2014') + (window.TM_ROLE === 'admin' && /repair|replace/i.test(c.type || '')
         ? '<button type="button" class="one-edit" id="cm-type-edit" title="Correct type (admin)" aria-label="Correct type">&#9998;</button>' : '')) +
       row('TAT', esc(tatText(c.tat) || '\u2014') + ' <span class="muted">(limit ' + SLA_DAYS + ' days)</span>');
+    // Asked at Repair Done on the staff page (31-Dec-2026)
+    var pt = c && c.reverse && c.reverse.repair_done_at ? c.reverse.part_changed : '';
+    if (pt) rows += row('New spare part', pt === 'yes' ? '<b>&#128295; Yes</b><div class="req-files" id="part-files" style="margin-top:6px"><span class="muted">Loading\u2026</span></div>' : 'No');
     return '<div class="cm-sec"><div class="cm-sec-title">Product &amp; problem</div></div><div class="rq-card"><div class="rq-rows" style="margin-top:0">' + rows + '</div></div>' +
       (!r && c.claim ? '<div class="cm-muted" style="margin-top:8px">Request ' + esc(c.claim) + ' not loaded (older than 90 days).</div>' : '');
+  }
+  function loadPart(c) {   // photos of the changed part
+    var el = document.getElementById('part-files'); if (!el) return;
+    post('ccPartPhotos', { order_id: c.reverse.order_id }).then(function (res) {
+      if (!res || !res.ok) throw new Error('failed');
+      var fl = (res.files || []).filter(function (x) { return x.url; });
+      el.innerHTML = fl.map(function (x, i) { return '<button type="button" class="rq-thumb" data-i="' + i + '" title="' + esc('New spare part \u00b7 ' + (x.by || '') + ' \u00b7 ' + fmtWhen(x.at)) + '"><img src="' + esc(x.url) + '" alt="New spare part"></button>'; }).join('') || '<span class="muted">Photo not available.</span>';
+      el.querySelectorAll('.rq-thumb').forEach(function (b) { b.addEventListener('click', function () { openLightbox(fl, +b.dataset.i); }); });
+    }).catch(function () { el.innerHTML = '<span class="muted">Couldn\u2019t load the photo. Close and open the case again.</span>'; });
   }
   function onePhotosHtml(r) {
     return !r ? '' : '<div class="cm-sec"><div class="cm-sec-title">Photos &amp; video <span id="req-files-n"></span></div>' +

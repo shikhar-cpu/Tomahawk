@@ -2428,7 +2428,7 @@ const ACTION_TIERS = {
   // Resolution remark — final verdict given to the customer, one per request / case (02-Dec-2026)
   ccResolutionGet: 'viewer_read', ccResolutionSave: 'manager_up', ccRemarkDraft: 'manager_up',
   // Repair slips — when each Request ID's 4×6 slip was last printed (15-Dec-2026)
-  ccSlipPrints: 'viewer_read', ccSlipPrinted: 'manager_up',
+  ccSlipPrints: 'viewer_read', ccSlipPrinted: 'manager_up', ccPartPhotos: 'viewer_read',
   // Customer Care → Bot Replies: automatic email replies log + review (25-Nov-2026)
   mailBotList: 'viewer_read', mailBotZohoOpen: 'viewer_read', mailBotThread: 'viewer_read', mailBotRefine: 'manager_up', mailBotRedraft: 'manager_up', mailBotLearn: 'manager_up', mailBotLessons: 'viewer_read', mailBotLessonDelete: 'manager_up', mailBotRate: 'manager_up', mailBotTest: 'manager_up', mailBotSend: 'manager_up', mailBotTemplates: 'viewer_read', mailBotTemplateSave: 'admin_only', mailBotSuggest: 'admin_only', mailBotSettings: 'admin_only', mailBotRunNow: 'admin_only',
   // Dashboard "Raise ticket" — record (or clear) a courier escalation ticket on one leg.
@@ -2500,7 +2500,7 @@ const ALWAYS_GATED = new Set(['pcDay', 'ccAddressRequest', 'fbrLoad', 'fbrGet', 
   'qryList', 'qryFiles', 'qryReply', 'qryClose', 'qryReopen',
   'ccShareAdd', 'ccWaSharesList', 'ccClaimAddsList', 'ccGrievanceSync', 'ccGrievanceList', 'ccGrievanceMails', 'ccGrievanceFile', 'ccGrievancePhone', 'ccGrievanceVerdict', 'ccGrievanceReplyDraft', 'ccGrievancePhoneSave', 'ccGrievanceReply', 'ccGrievanceClose', 'ccGrievanceReopen', 'ccGrievanceConnect', 'ccGrievanceMakeRequest', 'ccGrievanceMailbox', 'ccClaimShare', 'ccCaseAddSilent',
   'perfLoad', 'perfOpen', 'perfWorkAdd', 'perfWorkDecide', 'perfSettingSave', 'perfZohoSync',
-  'ccScanParcel', 'ccScanArrive', 'ccScanToday', 'ccScanRead', 'ccScanPhotos', 'ccRepairHand',
+  'ccScanParcel', 'ccScanArrive', 'ccScanToday', 'ccScanRead', 'ccScanPhotos', 'ccRepairHand', 'ccPartPhotos',
   'ccProblemSave', 'ccProblemList', 'ccProblemFiles', 'ccProblemUpdate', 'ccProblemText']);  // 23-Dec-2026: Care actions need a login
 
 function getAuthRequirement(act) {
@@ -8836,6 +8836,13 @@ const portalWorker = {
           const [photos, names] = await Promise.all([scanPhotos(env, body.products, body.orders), scanNames(env, body.products)]);
           return json({ ok: true, photos, names });
         }
+        // Photos of the changed part, for the case in the Dashboard (31-Dec-2026)
+        if (act === 'ccPartPhotos') {
+          await ensureDelhiveryTable(env.DB);
+          const pr = await env.DB.prepare('SELECT part_changed, part_photos FROM delhivery_orders WHERE order_id = ?').bind(String(body.order_id || '')).first();
+          if (!pr) return json({ ok: false, error: 'No case with that Order ID' }, 404);
+          return json({ ok: true, part_changed: pr.part_changed || null, files: await srSignedFiles(env, { files_json: pr.part_photos || '[]' }) });
+        }
         // "Repair Needed" list: handed to the repairer, back, or repaired (Naimuddin, 30-Dec-2026)
         if (act === 'ccRepairHand') {
           await ensureDelhiveryTable(env.DB); await ensureCourierComplaints(env.DB);
@@ -10833,7 +10840,9 @@ const ensureDelhiveryTable = onceEnsure('ensureDelhiveryTable', async function e
                      // received_at — Admin / Faique still checks it and marks it Received.
                      'arrived_at TEXT', 'arrived_by TEXT',
                      // Repair Needed list (30-Dec-2026): product handed to the repairer. Not handed_over_at, which is the customer's own collection.
-                     'repairer_at TEXT', 'repairer_by TEXT']) {
+                     'repairer_at TEXT', 'repairer_by TEXT',
+                     // Asked at "Repair Done" on the staff page (31-Dec-2026): was a part changed (yes / no), photos of it = [{ path, mime, name, by, at }]
+                     'part_changed TEXT', 'part_photos TEXT']) {
     try { await DB.prepare(`ALTER TABLE delhivery_orders ADD COLUMN ${col}`).run(); } catch (e) { /* column already exists */ }
   }
   // Indexes (26-Nov-2026, D1 quota fix) — tracking UPDATE ... WHERE waybill = ?,
@@ -11168,6 +11177,7 @@ async function repairPayBlock(env, rv) {
 async function repairHand(env, body, user) {
   const DB = env.DB, id = Number(body.id), op = String(body.op || ''), who = String(user.display_name || user.username || 'unknown');
   if (!Number.isInteger(id) || id < 1 || !['give', 'back', 'done', 'slip', 'printed'].includes(op)) return { ok: false, error: 'Parcel not given' };
+  let partFiles = null;
   if (op === 'back' && user.role !== 'admin') return { ok: false, error: 'Only an Admin can move this back.' };   // Naimuddin, 31-Dec-2026: undoing a finished step needs an Admin
   const r = await DB.prepare('SELECT r.* ' + SCAN_REPAIR_FROM + ' AND r.id = ?').bind(id).first();
   if (!r) return { ok: false, gone: true, error: 'This product is not in the repair list any more.' };
@@ -11183,12 +11193,25 @@ async function repairHand(env, body, user) {
     if (!r.repairer_at) return { ok: false, error: 'Tap "Send for repair" first.' };
     if (await srHoldBlocksBooking(DB, { order: r.order_id, claim_id: r.claim_id }, user)) return { ok: false, error: 'This case is on hold by Shikhar.' };
     if (await repairPayBlock(env, r)) return { ok: false, error: 'The repair charge is not settled with the customer yet. Tell the Customer Care team.' };
+    // "Part changed?" (Naimuddin, 31-Dec-2026): yes needs a photo of the part, so it is in the record
+    const pics = Array.isArray(body.photos) ? body.photos : [];
+    if (!['yes', 'no'].includes(body.part)) return { ok: false, error: 'Close the app and open it again, then tap Repair Done.' };   // an old page that does not ask yet
+    if (body.part === 'yes') {
+      if (!pics.length || pics.length > 5) return { ok: false, error: 'Take a photo of the new spare part.' };
+      if (pics.some(p => !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(String(p)) || p.length > 3 * 1024 * 1024)) return { ok: false, error: 'Photo not usable. Take it again.' };
+      const at = new Date().toISOString(), dir = 'parts/' + String(r.order_id).replace(/[^A-Za-z0-9-]/g, '_') + '/' + Date.now() + '_';
+      const files = pics.map((p, i) => ({ path: dir + (i + 1) + '.jpg', mime: 'image/jpeg', name: 'New spare part ' + (i + 1), by: who, at }));
+      const put = await Promise.all(files.map((f, i) => srPutFile(env, f.path, { mime: f.mime, base64: pics[i].slice(pics[i].indexOf(',') + 1) }).catch(e => { console.error('part photo:', e.message); return false; })));
+      if (put.includes(false)) return { ok: false, error: 'The photo was not saved. Try again.' };
+      let had = []; try { had = JSON.parse(r.part_photos || '[]') || []; } catch (e) { had = []; }   // repaired before and reopened: the older photos stay
+      partFiles = JSON.stringify(had.concat(files));
+    }
   }
   const done = await (op === 'back' ? DB.prepare('UPDATE delhivery_orders SET repairer_at = NULL, repairer_by = NULL WHERE id = ? AND repairer_at IS NOT NULL').bind(id)
     : op === 'give' ? DB.prepare("UPDATE delhivery_orders SET repairer_at = datetime('now'), repairer_by = ? WHERE id = ? AND repairer_at IS NULL").bind(who, id)
-    : DB.prepare("UPDATE delhivery_orders SET repair_done_at = datetime('now'), repair_done_by = ? WHERE id = ? AND repair_done_at IS NULL").bind(String(user.username || who), id)).run();
+    : DB.prepare("UPDATE delhivery_orders SET repair_done_at = datetime('now'), repair_done_by = ?, part_changed = ?, part_photos = COALESCE(?, part_photos) WHERE id = ? AND repair_done_at IS NULL").bind(String(user.username || who), body.part, partFiles, id)).run();
   if (r.claim_id && done.meta && done.meta.changes) {   // two phones, one tap each: written once
-    try { await srAddEvent(DB, r.claim_id, { by: who, kind: 'note', note: { give: 'Product given to the repairer', back: 'Not with the repairer (tapped by mistake)', done: 'Step 5 done — repair done' }[op] }, {}); }
+    try { await srAddEvent(DB, r.claim_id, { by: who, kind: 'note', note: { give: 'Product given to the repairer', back: 'Not with the repairer (tapped by mistake)', done: 'Step 5 done — repair done, ' + (body.part === 'yes' ? 'new spare part fitted (photo saved)' : 'no new spare part') }[op] }, {}); }
     catch (e) { console.error('repairHand note:', e.message); }
   }
   const now = await DB.prepare('SELECT repairer_at, repairer_by FROM delhivery_orders WHERE id = ?').bind(id).first();
