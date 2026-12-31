@@ -26200,13 +26200,15 @@ async function handleFbaReturns(act, body, url, env, user) {
     await DB.prepare(`UPDATE fbr_tasks SET status = 'closed', note = CASE WHEN COALESCE(note, '') = '' THEN '' ELSE note || ' · ' END || 'put away on PO ' || po_no
       WHERE status = 'po' AND po_no IN (SELECT return_no FROM returns_slips WHERE source LIKE 'fba:%' AND uc_status = 'pushed')`).run();
     const amzP = fbrAmazon(env);
-    const [amz, match, mine, tasks, pos] = await Promise.all([
+    const [amz, match, mine, tasks, pos, scrapped] = await Promise.all([
       amzP, amzP.then(a => fbrMatch(DB, a)),
       DB.prepare('SELECT tracking, order_id, carrier, ship_date, state, lines_json, expected, good, damaged, wrong, missing, extra, note, arrived_by, arrived_at, done_by, done_at, ok_by, ok_at FROM fbr_boxes ORDER BY COALESCE(done_at, arrived_at) DESC LIMIT 5000').all(),
       DB.prepare("SELECT * FROM fbr_tasks WHERE status != 'closed' ORDER BY id DESC LIMIT 2000").all(),
       DB.prepare(`SELECT id, return_no, total_qty, uc_status, uc_message, uc_steps_json, uc_failed_json, created_by, created_at,
         (uc_status = 'pushing' AND uc_claimed_at < datetime('now', '-15 minutes')) AS stuck
-        FROM returns_slips WHERE source LIKE 'fba:%' AND uc_status != 'pushed' ORDER BY id DESC LIMIT 50`).all()
+        FROM returns_slips WHERE source LIKE 'fba:%' AND uc_status != 'pushed' ORDER BY id DESC LIMIT 50`).all(),
+      // Finished scrap: shown in Damaged for the record. Kept apart from tasks, so it is not counted and holds no box
+      DB.prepare("SELECT * FROM fbr_tasks WHERE kind = 'damaged' AND status = 'closed' AND note LIKE '%scrap done' ORDER BY decided_at DESC, id DESC LIMIT 500").all()
     ]);
     const my = new Map((mine.results || []).map(r => [r.tracking, r]));
     my.forEach(r => {   // the lists need only Amazon's mark (sellable or not), not every product
@@ -26224,7 +26226,7 @@ async function handleFbaReturns(act, body, url, env, user) {
     return json({
       ok: true, boxes, products: amz.products, syncedAt: amz.syncedAt, start: FBR_START, lateDays: FBR_LATE_DAYS,
       waiting: (mine.results || []).filter(r => r.state === 'arrived' && !known.has(r.tracking)),
-      done: (mine.results || []).filter(r => r.state !== 'arrived'), tasks: tasks.results || [], match, pos: pos.results || []
+      done: (mine.results || []).filter(r => r.state !== 'arrived'), tasks: tasks.results || [], match, pos: pos.results || [], scrapped: scrapped.results || []
     });
   }
 
