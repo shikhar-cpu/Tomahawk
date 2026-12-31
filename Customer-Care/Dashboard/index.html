@@ -791,7 +791,7 @@ html:not([data-theme="light"]) .age-amber { color: var(--accent); }
 .rb-amber:hover { filter: brightness(1.08); }
 .rb-red { background: color-mix(in srgb, var(--red) 10%, transparent); border: 1px solid color-mix(in srgb, var(--red) 40%, transparent); color: var(--red); }
 .rb-red:hover { background: color-mix(in srgb, var(--red) 20%, transparent); }
-.case-table tr.verify-end td { border-bottom: 1px solid var(--hero); }   /* In process: Verify rows end here */
+.case-table tr.group-end td { border-bottom: 1px solid var(--hero); }   /* In process: Verify rows / Raise dispute rows end here */
 .case-table tr.grp-row td { padding: 18px 10px 8px; border-bottom: none; background: transparent; }
 .case-table tr.grp-row:first-child td { padding-top: 8px; }
 .grp { display: flex; align-items: center; gap: 10px; }
@@ -3120,7 +3120,7 @@ window.TMSku = (function () {
     }
     else {
       h = { 'in': 'On the way to us', 'bad-in': c.st.attn === 'rtoback' ? 'Waiting for Vijay\u2019s scan' : 'Pickup problem', house: fwdCancelled(c) ? 'Send again or cancel case' : c.st.label === 'Arrived' ? 'RTO is back — mark Received' : c.st.label === 'Repair Done' ? 'Pending for Send Back' : c.st.label, out: 'On the way to customer', 'bad-out': 'Delivery problem', closed: 'Closed' }[c.st.tone] || '—';
-      return '<div class="nd-plain">' + esc(h) + '</div>' + cpTag(c);
+      return (h === c.st.label ? '' : '<div class="nd-plain">' + esc(h) + '</div>') + cpTag(c);   // same words as Status = left empty (user 31-Dec-2026)
     }
     // One line only (overview). The second line stays just for ticket state
     // (raised / re-escalate); hub, dates and reasons live in the ticket popup.
@@ -3137,7 +3137,8 @@ window.TMSku = (function () {
     return TMDispute.held([live ? f.waybill : c.reverse && c.reverse.waybill]);
   }
   function toVerify(c) { return c.st.attn === 'verify' || c.st.label === 'Arrived'; }
-  function needsVerify(c) { return /data-act="open"/.test(actionCellHtml(c)); }   // its Action is the Verify button
+  // Order of the In process list: 0 = Verify button, 1 = dispute to raise, 2 = the rest
+  function inProcRank(c) { return /data-act="open"/.test(actionCellHtml(c)) ? 0 : (caseHold(c) || {}).status === 'to_file' ? 1 : 2; }
   function actionCellHtml(c) {
     var x = caseHold(c), h = nextActHtml(c);
     if (!x) return h;
@@ -3493,10 +3494,12 @@ window.TMSku = (function () {
     var grouped = tileFilter === 'verify';
     if (grouped) rows.sort(function (a, b) { return attnRank(a) - attnRank(b); });
     // In process (05-Dec-2026): oldest first — the longest-waiting case is at the top
-    // Rows with the Verify button come before all others, with a thin line under the last one (user 31-Dec-2026)
-    var inProc = tileFilter === 'inprocess';
-    if (inProc) rows.sort(function (a, b) { return needsVerify(b) - needsVerify(a) || String(a.created || '').localeCompare(String(b.created || '')); });
-    var verifyN = inProc ? rows.filter(needsVerify).length : 0, lastVerify = verifyN && verifyN < rows.length ? rows[verifyN - 1] : null;
+    // Verify first, then Raise dispute, then the rest, with a thin line under each group (user 31-Dec-2026)
+    var inProc = tileFilter === 'inprocess', groupEnd = [];
+    if (inProc) {
+      rows.sort(function (a, b) { return inProcRank(a) - inProcRank(b) || String(a.created || '').localeCompare(String(b.created || '')); });
+      groupEnd = rows.filter(function (c, i) { return rows[i + 1] && inProcRank(rows[i + 1]) !== inProcRank(c); });
+    }
     navCases = rows.slice();   // J/K (SK 23 Dec): the whole list in screen order, all pages
     var table = document.getElementById('case-table');
     table.classList.toggle('grouped', grouped || !rows.length);   // 'grouped' = natural row height
@@ -3522,7 +3525,7 @@ window.TMSku = (function () {
         body.appendChild(gh);
       }
       var tr = body.appendChild(caseRowEl(c));
-      if (c === lastVerify) tr.classList.add('verify-end');
+      if (groupEnd.indexOf(c) !== -1) tr.classList.add('group-end');
     });
     // Paged views: pad a short page to 10 equal rows so the pager never moves.
     if (!grouped) {
