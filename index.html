@@ -1732,7 +1732,8 @@ html .site-header { background: var(--tmh-bg); }
     gate.hidden = true;
     headerUser.hidden = false;
     logoutBtn.hidden = false;
-    var dlBtn = document.getElementById('header-dl-btn'); if (dlBtn) dlBtn.hidden = false;
+    // PC Tracker download: only on a PC, and not for Field Operations (31-Dec-2026)
+    var dlBtn = document.getElementById('header-dl-btn'); if (dlBtn) dlBtn.hidden = user.role === 'picker_packer' || window.matchMedia('(pointer: coarse)').matches;
     const label = capitalizeFirst(user.display_name || user.username);
     avatarEl.textContent = label.slice(0, 2).toUpperCase();
     nameEl.textContent = label;
