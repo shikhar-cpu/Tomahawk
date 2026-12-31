@@ -26,7 +26,7 @@ if ('serviceWorker' in navigator) (() => {
 </script>
 <link rel="manifest" href="/Tomahawk/Team-App/manifest.json" crossorigin="use-credentials">
 <script defer src="/Tomahawk/Team-App/install.js"></script>
-<script src="/Tomahawk/Team-App/account.js?v=2"></script>
+<script src="/Tomahawk/Team-App/account.js?v=3"></script>
 <link rel="preconnect" href="https://tomahawk-returns.naimuddin.workers.dev" crossorigin>
 <script defer src="/Tomahawk/Customer-Care/repair-slip.js?v=1"></script><script defer src="/Tomahawk/Label-Printer/print.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1003,8 +1003,12 @@ html.fix-only .fix { background: none; border: 0; padding: 0; } html.fix-only #f
     $('user-role-badge').textContent = ROLES[u.role] || u.role;
     $('pm').hidden = false;
   }
+  // A new version comes in by itself, but never in the middle of a parcel: only when nothing is open and nobody touched the page for 5 minutes
+  let used = 0;
+  for (const t of ['pointerdown', 'keydown']) addEventListener(t, () => { used = Date.now(); }, { capture: true, passive: true });
+  TomahawkAccount.watch(() => Date.now() - used > 3e5 && $('prob').hidden && $('hold').hidden && !camOn() && !$('res').innerHTML && $('form').hidden && $('pm-menu').hidden);
   (async function init() {
-    if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+    if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
     // Team login, session and list are asked together, not one after the other (31-Dec-2026). The answers count only if the
     // login stays the same person's; otherwise they are dropped and asked again.
     const had = getSession(); if (had) $('home').href = TomahawkAccount.logo(had.role);

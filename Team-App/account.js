@@ -1,4 +1,4 @@
-// When this file changes, raise ?v= in the pages that load it.
+// When this file changes, raise ?v= in the pages that load it and in sw.js.
 // Shared by the staff pages (Team-App, Scan Returns): initials for the profile icon, where the logo goes, and Log out (31-Dec-2026).
 window.TomahawkAccount = (() => {
   const HOME = '/Tomahawk/Team-App/', KEY = 'tm_session_v1', TEAM = location.hostname === 'team.tomahawk.tools';
@@ -27,5 +27,26 @@ window.TomahawkAccount = (() => {
     location.replace(out ? HOME : '/logout');   // HOME asks for the login and comes back to the staff home after it
     return true;
   }
-  return { initials, nice, logo, logout };
+  // Which version is on the screen: the time our site last changed this page. The kept page carries its own time, so this is
+  // never a guess. The page asks our site when it is opened, when the person comes back to it, and every minute after that:
+  // the app stays open in the background for hours, so "at the next opening" was not enough (31-Dec-2026).
+  // idle() says whether the page may load itself again now; onState gets 'latest' or 'new'.
+  const shown = Date.parse(document.lastModified), started = Date.now();
+  const again = () => { const k = 'version_again'; try { if (Date.now() - (+sessionStorage.getItem(k) || 0) < 60000) return; sessionStorage.setItem(k, Date.now()); } catch (e) { return; } location.reload(); };
+  const versionText = () => shown && shown < started - 2000 ? new Date(shown).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }).replace(/ (am|pm)$/i, m => m.toUpperCase()) : '';
+  function watch(idle, onState) {
+    let last = 0, asking = false;
+    const look = async () => {
+      if (asking || document.hidden || !navigator.onLine || Date.now() - last < 20000) return;
+      asking = true; last = Date.now();
+      try {
+        const r = await get(location.pathname, { method: 'HEAD', cache: 'no-cache', credentials: 'same-origin' });
+        const live = r.ok && !r.redirected ? Date.parse(r.headers.get('last-modified')) : NaN;
+        if (live && shown) { const newer = live > shown + 1500; if (onState) onState(newer ? 'new' : 'latest'); if (newer && idle()) again(); }
+      } catch (e) {} finally { asking = false; }
+    };
+    look(); setInterval(look, 60000);
+    document.addEventListener('visibilitychange', look); addEventListener('pageshow', look); addEventListener('online', look);
+  }
+  return { initials, nice, logo, logout, watch, versionText };
 })();

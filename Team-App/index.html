@@ -24,7 +24,7 @@ if ('serviceWorker' in navigator) (() => {
 </script>
 <link rel="manifest" href="manifest.json" crossorigin="use-credentials">
 <script src="/Tomahawk/Team-App/install.js" defer></script>
-<script src="/Tomahawk/Team-App/account.js?v=2"></script>
+<script src="/Tomahawk/Team-App/account.js?v=3"></script>
 <link rel="preconnect" href="https://tomahawk-returns.naimuddin.workers.dev" crossorigin>
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta name="apple-mobile-web-app-title" content="Tomahawk Field">
@@ -96,6 +96,8 @@ h2{font-size:16px;font-weight:700;margin:24px 0 12px}
 .menu .net{display:flex;gap:16px;margin:0;padding:0 16px;min-height:44px;border:0;background:none;font-size:15px}
 .net[hidden]{display:none}
 @media(max-width:359px){.tiles .op{grid-column:1/-1;min-height:140px}}
+.ver{display:block;margin:28px auto 0;min-height:44px;padding:0 16px;border:0;border-radius:10px;background:none;color:var(--quiet);font-size:12.5px;text-align:center}
+.ver.new{background:var(--soft);color:var(--icon);font-weight:700}
 </style>
 </head>
 <body>
@@ -117,11 +119,20 @@ h2{font-size:16px;font-weight:700;margin:24px 0 12px}
 <a class="op" id="fix" href="/Tomahawk/Scan-Returns/?view=repair"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6.5a4 4 0 0 0-5.3 5.3L4 17l3 3 5.2-5.2a4 4 0 0 0 5.3-5.3l-2.6 2.6-2.4-.6-.6-2.4z"/></svg></span><span class="tx"><b data-en="Repair Needed" data-hi="रिपेयर करना है"></b><small data-en="Send for repair, mark repaired" data-hi="रिपेयर के लिए भेजें, हो जाए तो बताएं"></small></span><span class="n" id="fix-n" hidden></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
 <a class="op" id="lp" href="#" hidden><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V4h10v5M7 17H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2M7 14h10v6H7z"/></svg></span><span class="tx"><b data-en="Label printer" data-hi="लेबल प्रिंटर"></b><small data-en="Print a PDF label, printer setup" data-hi="PDF लेबल प्रिंट करें, प्रिंटर सेट करें"></small></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
 </div>
+<button class="ver" id="ver" type="button"></button>
 </main>
 <div class="toast" id="toast" role="status"></div>
 <script>
 const $=i=>document.getElementById(i),root=document.documentElement;
-let L='en',tm,leaving=false,state='ok',pend=null,fix=null;
+let L='en',tm,ver='',touched=0,leaving=false,state='ok',pend=null,fix=null;
+// Bottom line: the version on the screen. Tap = look again for a new one.
+function drawVer(){
+  let app='';try{app=window.TomahawkPrinter&&TomahawkPrinter.appVersion?TomahawkPrinter.appVersion():''}catch(e){}
+  const v=TomahawkAccount.versionText();
+  $('ver').className='ver'+(ver==='new'?' new':'');
+  $('ver').textContent=ver==='new'?T('New version ready. Tap to update','नया वर्शन तैयार है। अपडेट के लिए टैप करें'):
+    [v&&T('Version ','वर्शन ')+v,ver==='latest'&&T('Latest','नया'),app&&T('App ','ऐप ')+app].filter(Boolean).join(' · ');
+}
 function draw(){
   const me=sess()||{},name=TomahawkAccount.nice(me.display_name||me.username);
   const h=new Date().getHours(),p=h<12?0:h<17?1:2,hi=L==='hi';
@@ -132,7 +143,7 @@ function draw(){
   $('me').textContent=TomahawkAccount.initials(name)||'T';
   $('who').textContent=name||T('Not logged in','लॉगिन नहीं है');
   $('role').textContent=me.role?({admin:'Admin',manager:'Manager',picker_packer:'Field Operations'}[me.role]||me.role):'';
-  $('home').href=me.role?TomahawkAccount.logo(me.role):'./';
+  drawVer();$('home').href=me.role?TomahawkAccount.logo(me.role):'./';
   $('theme').lastElementChild.textContent=root.dataset.theme==='dark'?T('Light mode','लाइट मोड'):T('Dark mode','डार्क मोड');
   $('out').lastElementChild.textContent=leaving?T('Logging out…','लॉग आउट हो रहा है…'):T('Log out','लॉग आउट');
   $('lang').lastElementChild.textContent=hi?'English':'हिंदी';paint();
@@ -194,10 +205,14 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)count()});
 addEventListener('online',check);addEventListener('offline',check);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()});
 setInterval(()=>{if(!document.hidden)check()},30000);
-if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(()=>{});
+if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{});
   // Scan Returns gets ready too, so its first opening is quick
-  setTimeout(()=>navigator.serviceWorker.register('/Tomahawk/Scan-Returns/sw.js',{scope:'/Tomahawk/Scan-Returns/'}).catch(()=>{}),3000)}
+  setTimeout(()=>navigator.serviceWorker.register('/Tomahawk/Scan-Returns/sw.js',{scope:'/Tomahawk/Scan-Returns/',updateViaCache:'none'}).catch(()=>{}),3000)}
+$('ver').onclick=()=>location.reload();
+addEventListener('pointerdown',()=>{touched=Date.now()},{capture:true,passive:true});
 draw();check();count();
+// Nothing is typed on this page, so a new version may come in at any time, just not under a finger or an open menu
+TomahawkAccount.watch(()=>!leaving&&$('menu').hidden&&Date.now()-touched>3000,s=>{ver=s;drawVer()});
 </script>
 </body>
 </html>
