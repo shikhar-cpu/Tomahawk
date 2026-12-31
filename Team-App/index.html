@@ -124,7 +124,8 @@ h2{font-size:16px;font-weight:700;margin:24px 0 12px}
 <div class="toast" id="toast" role="status"></div>
 <script>
 const $=i=>document.getElementById(i),root=document.documentElement;
-let L='en',tm,ver='',touched=0,leaving=false,state='ok',pend=null,fix=null;
+let L='en';try{if(localStorage.getItem('tm_lang')==='hi')L='hi'}catch(e){}   // kept on the phone, the pages inside read it too
+let tm,ver='',touched=0,leaving=false,state='ok',pend=null,fix=null;
 // Bottom line: the version on the screen. Tap = look again for a new one.
 function drawVer(){
   let app='';try{app=window.TomahawkPrinter&&TomahawkPrinter.appVersion?TomahawkPrinter.appVersion():''}catch(e){}
@@ -148,7 +149,7 @@ function draw(){
   $('out').lastElementChild.textContent=leaving?T('Logging out…','लॉग आउट हो रहा है…'):T('Log out','लॉग आउट');
   $('lang').lastElementChild.textContent=hi?'English':'हिंदी';paint();
 }
-$('lang').onclick=()=>{L=L==='en'?'hi':'en';draw()};
+$('lang').onclick=()=>{L=L==='en'?'hi':'en';try{localStorage.setItem('tm_lang',L)}catch(e){}draw()};
 $('theme').onclick=()=>{const d=root.dataset.theme==='dark'?'light':'dark';root.dataset.theme=d;try{localStorage.setItem('tm_theme',d)}catch(e){}draw()};
 const menu=on=>{$('menu').hidden=!on;$('me').setAttribute('aria-expanded',String(on))};
 $('me').onclick=()=>menu($('menu').hidden);

@@ -361,9 +361,9 @@ html { overflow-x: hidden; }   /* not on body too: that cut the profile menu off
 .pb-shot[hidden], #part[hidden], .pt-in[hidden] { display: none; }
 #part { position: fixed; inset: 0; z-index: 400; background: var(--bg-base); overflow-y: auto; }
 .pt-in { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px clamp(14px, 4vw, 48px) calc(24px + env(safe-area-inset-bottom)); text-align: center; }
-.pt-big { width: min(74vw, 300px); height: auto; color: var(--text-primary); } .pt-in h2 { font-size: clamp(23px, 6.4vw, 30px); line-height: 1.25; } .pt-hi { font-size: 20px; font-weight: 600; } .pt-in .m { overflow-wrap: anywhere; }
+.pt-big { width: min(74vw, 300px); height: auto; color: var(--text-primary); } .pt-in h2 { font-size: clamp(23px, 6.4vw, 30px); line-height: 1.25; } .pt-in .m { overflow-wrap: anywhere; }
 #part button { font: 700 17px var(--font-body); min-height: 56px; padding: 0 18px; border-radius: 12px; border: 1px solid var(--border-default); background: var(--bg-surface); color: var(--text-primary); cursor: pointer; }
-.pt-two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; width: 100%; max-width: 620px; margin: 14px 0 6px; } #part .pt-two button { min-height: 116px; padding: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 20px; color: #fff; } .pt-two span { font-size: 16px; font-weight: 600; }
+.pt-two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; width: 100%; max-width: 620px; margin: 14px 0 6px; } #part .pt-two button { min-height: 116px; padding: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 20px; color: #fff; }
 #part #pt-yes, #part #pt-save { background: #15803d; border-color: #15803d; color: #fff; } #part #pt-no { background: #475569; border-color: #475569; } #part #pt-back, #part #pt-back2, #part #pt-save { width: 100%; max-width: 620px; } #part #pt-save { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 64px; margin-top: 8px; }
 #pt-ph { justify-content: center; margin: 10px 0; } #part .pb-p > div { position: relative; } #part #pt-ph img { width: min(40vw, 220px); height: min(40vw, 220px); object-fit: cover; border-radius: 12px; display: block; } #part .pb-p .x { position: absolute; top: -8px; right: -8px; width: 44px; min-height: 44px; padding: 0; border-radius: 50%; } #part .pb-p .add { width: min(40vw, 220px); min-height: min(40vw, 220px); border: 2px dashed var(--border-strong); display: grid; place-items: center; align-content: center; gap: 6px; font-size: 15px; }
 #part .pb-e { color: var(--c-red); font-weight: 600; } #part .pb-d button { min-height: 62px; } #part #pt-snap { flex: 1; display: flex; align-items: center; justify-content: center; gap: 10px; background: #F5A800; border-color: #F5A800; color: #181818; }
@@ -486,13 +486,13 @@ html.fix-only .fix { background: none; border: 0; padding: 0; } html.fix-only #f
       <path d="M94 66h34M116 53l14 13-14 13" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
       <g fill="currentColor"><path d="M156 30h56a8 8 0 0 1 8 8v20a8 8 0 0 1-8 8h-20l7 30h-26l-7-30h-10a10 10 0 0 1-10-10V40a10 10 0 0 1 10-10z"/><path d="M222 38h8l6 5v10l-6 5h-8zM238 46h18v4h-18z"/><rect x="163" y="99" width="44" height="17" rx="4"/></g>
       <circle cx="170" cy="48" r="9" fill="none" stroke="#F5A800" stroke-width="5" stroke-dasharray="5 3"/></svg>
-    <h2 id="pt-t">Did the repairer fit a new spare part?</h2><p class="pt-hi" lang="hi">क्या रिपेयर में कोई नया पार्ट लगा है?</p><p class="m" id="pt-p"></p>
-    <div class="pt-two"><button id="pt-yes">Yes, new part fitted<span lang="hi">हाँ, नया पार्ट लगा है</span></button><button id="pt-no">No new part<span lang="hi">नहीं, कोई नया पार्ट नहीं</span></button></div>
-    <button id="pt-back">Back</button>
+    <h2 id="pt-t" data-en="Did the repairer fit a new spare part?" data-hi="क्या रिपेयर में कोई नया पार्ट लगा है?">Did the repairer fit a new spare part?</h2><p class="m" id="pt-p"></p>
+    <div class="pt-two"><button id="pt-yes" data-en="Yes, new part fitted" data-hi="हाँ, नया पार्ट लगा है">Yes, new part fitted</button><button id="pt-no" data-en="No new part" data-hi="नहीं, कोई नया पार्ट नहीं">No new part</button></div>
+    <button id="pt-back" data-en="Back" data-hi="वापस">Back</button>
   </div>
-  <div class="pt-in" id="pt-pics" hidden><h2>Photo of the new part</h2><p class="m" id="pt-p2"></p><div class="pb-p" id="pt-ph"></div><p class="pb-e" id="pt-e" role="alert"></p>
-    <button id="pt-save"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Repair Done</button><button id="pt-back2">Back</button></div>
-  <div class="pb-shot" id="pt-shot" hidden><p>Take a photo of the new spare part<br><span lang="hi">नए पार्ट की फोटो लें</span></p><video id="pt-v" playsinline muted></video><div class="pb-d"><button id="pt-stop">Close</button><button id="pt-snap"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Take photo</button></div></div>
+  <div class="pt-in" id="pt-pics" hidden><h2 data-en="Photo of the new part" data-hi="नए पार्ट की फोटो">Photo of the new part</h2><p class="m" id="pt-p2"></p><div class="pb-p" id="pt-ph"></div><p class="pb-e" id="pt-e" role="alert"></p>
+    <button id="pt-save"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span data-en="Repair Done" data-hi="रिपेयर हो गया">Repair Done</span></button><button id="pt-back2" data-en="Back" data-hi="वापस">Back</button></div>
+  <div class="pb-shot" id="pt-shot" hidden><p data-en="Take a photo of the new spare part" data-hi="नए पार्ट की फोटो लें">Take a photo of the new spare part</p><video id="pt-v" playsinline muted></video><div class="pb-d"><button id="pt-stop" data-en="Close" data-hi="बंद करें">Close</button><button id="pt-snap"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span data-en="Take photo" data-hi="फोटो लें">Take photo</span></button></div></div>
   <input type="file" id="pt-f" accept="image/*" hidden>
 </div>
 <script>
@@ -793,9 +793,12 @@ html.fix-only .fix { background: none; border: 0; padding: 0; } html.fix-only #f
   // Photos stay here until they are saved, so a lost connection never means taking them again.
   let pt = null, ptStream = null, ptNo = 0;
   const partKept = {};
+  // One language at a time: the one chosen on the app's home page, English if none (Naimuddin, 31-Dec-2026)
+  const T = (en, hi) => localStorage.getItem('tm_lang') === 'hi' ? hi : en;
   function askPart(id, label) {
     return new Promise(done => {
       pt = { photos: partKept[id] || (partKept[id] = []), done }; $('pt-p').textContent = $('pt-p2').textContent = label;
+      $('part').lang = T('en', 'hi'); $('part').querySelectorAll('[data-en]').forEach(e => { e.textContent = T(e.dataset.en, e.dataset.hi); });
       $('pt-ask').hidden = false; $('pt-pics').hidden = true; $('part').hidden = false; $('app').inert = true; $('part').scrollTop = 0;
       history.pushState({ part: 1 }, '');            // the phone's Back button closes this question, not the app
     });
@@ -806,7 +809,7 @@ html.fix-only .fix { background: none; border: 0; padding: 0; } html.fix-only #f
   function ptDraw() {
     $('pt-ask').hidden = true; $('pt-pics').hidden = false; $('pt-e').textContent = '';
     $('pt-ph').innerHTML = pt.photos.map((u, i) => `<div><img src="${u}" alt="Photo ${i + 1}"><button class="x" data-i="${i}" aria-label="Remove photo ${i + 1}">&#10005;</button></div>`).join('') +
-      (pt.photos.length < 5 ? '<button class="add"><svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>' + (pt.photos.length ? 'One more' : 'Take photo') + '</button>' : '');
+      (pt.photos.length < 5 ? '<button class="add"><svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>' + (pt.photos.length ? T('One more', 'एक और') : T('Take photo', 'फोटो लें')) + '</button>' : '');
     $('pt-ph').querySelectorAll('.x').forEach(b => { b.onclick = () => { pt.photos.splice(+b.dataset.i, 1); ptDraw(); }; });
     const a = $('pt-ph').querySelector('.add'); if (a) a.onclick = ptShoot;
   }
@@ -831,10 +834,10 @@ html.fix-only .fix { background: none; border: 0; padding: 0; } html.fix-only #f
   $('pt-f').onchange = async e => {
     const f = e.target.files[0]; e.target.value = ''; if (!f || !pt) return;
     const i = new Image(), u = URL.createObjectURL(f);
-    try { i.src = u; await i.decode(); if (pt) ptAdd(i, i.naturalWidth, i.naturalHeight); } catch (x) { $('pt-e').textContent = 'This file is not a photo.'; }
+    try { i.src = u; await i.decode(); if (pt) ptAdd(i, i.naturalWidth, i.naturalHeight); } catch (x) { $('pt-e').textContent = T('This file is not a photo.', 'यह फाइल फोटो नहीं है।'); }
     URL.revokeObjectURL(u);
   };
-  $('pt-save').onclick = () => { if (!pt) return; if (!pt.photos.length) { $('pt-e').textContent = 'Take a photo of the new spare part.'; return; } ptEnd({ part: 'yes', photos: pt.photos.slice() }); };
+  $('pt-save').onclick = () => { if (!pt) return; if (!pt.photos.length) { $('pt-e').textContent = T('Take a photo of the new spare part.', 'नए पार्ट की फोटो लें।'); return; } ptEnd({ part: 'yes', photos: pt.photos.slice() }); };
 
   // Printing works only inside our Android printer app (Label-Printer/print.js). Any other phone saves and prints nothing.
   const canPrint = () => !!(window.TomahawkPrint && window.TomahawkPrint.available && window.buildRepairSlipsPdf);
