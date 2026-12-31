@@ -1674,6 +1674,8 @@ html .site-header { background: var(--tmh-bg); }
            USER_DEFAULT_APP[String(user.display_name || '').toLowerCase()] || null;
   }
   function goToDefaultApp(user) {
+    // Field Operations has its own home (31-Dec-2026): the Tomahawk logo on any page brings them there, not to this page.
+    if (user.role === 'picker_packer' && !user.allowedApps) { window.location.replace('/Tomahawk/Team-App/'); return; }
     var d = defaultAppFor(user);
     if (!d) return;
     try {

@@ -1,0 +1,28 @@
+// Shared by the staff pages (Team-App, Scan Returns): initials for the profile icon, where the logo goes, and Log out (31-Dec-2026).
+window.TomahawkAccount = (() => {
+  const HOME = '/Tomahawk/Team-App/', KEY = 'tm_session_v1', TEAM = location.hostname === 'team.tomahawk.tools';
+  // "Vijay Kumar" = VK, "Vijay" = VI
+  const initials = n => { const w = String(n || '').trim().split(/\s+/).filter(Boolean); return (w.length > 1 ? [...w[0]][0] + [...w[w.length - 1]][0] : [...(w[0] || '')].slice(0, 2).join('')).toUpperCase(); };
+  // Admin and Manager: the portal's main page. Everyone else: the staff home.
+  const logo = role => role === 'admin' || role === 'manager' ? '/Tomahawk/' : HOME;
+  const get = (u, o) => { const c = new AbortController(), t = setTimeout(() => c.abort(), 8000); return fetch(u, { ...o, signal: c.signal }).finally(() => clearTimeout(t)); };
+  // Both logins end: our own session and the team site's. With only the first, the next page signed the same person in again.
+  // Gives false when there is no connection, because then the person is still logged in.
+  async function logout() {
+    if (!navigator.onLine) return false;
+    if (TEAM) try { await get(HOME + 'ping.json?t=' + Date.now(), { cache: 'no-store' }); } catch (e) { return false; }
+    let s = null; try { s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
+    if (s && s.token) await get('https://tomahawk-returns.naimuddin.workers.dev?action=logout', { method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Tomahawk-Session': s.token }, body: '{"action":"logout"}' }).catch(() => {});
+    localStorage.removeItem(KEY);
+    try { sessionStorage.clear(); } catch (e) {}
+    // The pages kept on the phone go too, so the login page opens at once
+    try { for (const k of await caches.keys()) if (/^(team-app|scan-returns)-\d/.test(k)) { const c = await caches.open(k); await c.delete(HOME); await c.delete('/Tomahawk/Scan-Returns/'); } } catch (e) {}
+    if (!TEAM) { location.replace('/Tomahawk/'); return true; }
+    let out = false;
+    try { await get('/logout', { credentials: 'same-origin', cache: 'no-store' }); out = (await get('/Tomahawk/_sso', { credentials: 'same-origin', cache: 'no-store' })).status === 401; } catch (e) {}
+    location.replace(out ? HOME : '/logout');   // HOME asks for the login and comes back to the staff home after it
+    return true;
+  }
+  return { initials, logo, logout };
+})();
