@@ -313,7 +313,7 @@ function marks() {
     if (open && !l.touched) (l.why || []).filter(x => /not clear|Loose/.test(x)).forEach(x => w.push([x, '']));
     bad += stop; n += q || 0; lab += (c || 0) + (o ? 1 : 0); $('wy' + i).innerHTML = w.map(x => `<span class="pill ${x[1]}">${esc(x[0])}</span>`).join(''); $('ln' + i).classList.toggle('bad', w.some(x => x[1] !== 'g'));
   });
-  const okNo = /^\d{1,8}$/.test(E.no) && E.date; $('po').textContent = cur.po_no && !open ? cur.po_no : okNo ? 'PO-ITC-' + E.date.replace(/-/g, '') + '-SO' + E.no : 'Fill in the Order No. and date';
+  const okNo = /^\d{1,8}$/.test(E.no) && E.date; $('po').textContent = cur.po_no && !open ? cur.po_no : okNo ? 'ITC/' + E.date.slice(5, 7) + E.date.slice(2, 4) + '/' + E.no : 'Fill in the Order No. and date';
   $('sum').textContent = E.lines.length + (E.lines.length === 1 ? ' product, ' : ' products, ') + n + ' pcs';
   const key = l => l.map(x => [x.sku, num(x.ctns), num(x.pcs), num(x.loose) || 0].join('|')).join('/'), same = key(E.lines) === key(cur.lines);
   $('lbl').textContent = !cur.labels ? `${lab} labels go to ${cur.created_by} after your OK` : same || !open ? `${cur.labels} labels ${cur.labels_state === 'printed' ? 'printed' : 'ready'} for ${cur.created_by}` : `The cartons changed: ${lab} new labels go to ${cur.created_by}. The old ones must be thrown away.`;

@@ -26607,7 +26607,7 @@ async function handleFbaReturns(act, body, url, env, user) {
 //   2. Carton labels, same as the Factory labels of the Inward Label Generator (same box counter). They print at once only when
 //      every line is sure; else they wait for step 3.
 //   3. Someone else in the office compares it with the photo and clicks OK (itcConfirm). Only then it is queued for SK's script.
-// PO number = PO-ITC-<sheet date>-SO<Order No.>. One Order No. can be used only once.
+// PO number = ITC/<MMYY of the sheet date>/<Order No.> (Naimuddin, 31-Dec-2026), like RTN/1226/017. One Order No. can be used only once.
 // ══════════════════════════════════════════════════════════════════
 const ITC_UPLOADERS = ['raju'];     // these logins may upload, and every Field Operations login (picker_packer; Naimuddin, 31-Dec-2026, for now)
 const ITC_PRICE = 100;              // unit price on the PO, like our other ITC purchases
@@ -26653,7 +26653,7 @@ function itcDateOk(iso) {
   const d = new Date(iso + 'T00:00:00Z'); if (!/^\d{4}-\d\d-\d\d$/.test(iso) || isNaN(d) || d.toISOString().slice(0, 10) !== iso) return false;
   const days = (Date.now() + 5.5 * 3600000 - d) / 86400000; return days > -2 && days < 120;
 }
-const itcPo = (date, no) => 'PO-ITC-' + date.replace(/-/g, '') + '-SO' + no;
+const itcPo = (date, no) => 'ITC/' + date.slice(5, 7) + date.slice(2, 4) + '/' + no;
 
 async function itcAsk(env, model, b64, waitMs) {
   const r = await aiPhotoJson(env, model, b64, waitMs, ITC_PROMPT);
@@ -26729,8 +26729,8 @@ async function itcLabels(DB, spec) {
 }
 // Is this Order No. already a purchase in Unicommerce (also one made by hand)?
 async function itcInUc(env, no) {
-  const rows = await g4gpSupabasePaged(env, 'uc_purchase_orders?select=po_code&order=po_code&vendor_code=eq.ITC&po_code=like.*SO' + encodeURIComponent(no));
-  return (rows.find(r => new RegExp('(^|[^0-9A-Z])SO' + no + '$', 'i').test(r.po_code)) || {}).po_code || '';
+  const rows = await g4gpSupabasePaged(env, 'uc_purchase_orders?select=po_code&order=po_code&vendor_code=eq.ITC&po_code=like.*' + encodeURIComponent(no));
+  return (rows.find(r => new RegExp('((^|[^0-9A-Z])SO|^ITC/[0-9]{4}/)' + no + '$', 'i').test(r.po_code)) || {}).po_code || '';
 }
 
 async function handleItcPurchase(act, body, request, env, user) {
