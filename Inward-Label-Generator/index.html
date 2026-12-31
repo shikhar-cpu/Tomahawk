@@ -1066,7 +1066,7 @@ html .site-header { background: var(--tmh-bg); }
     document.getElementById('auth-gate').hidden = true;
     document.getElementById('header-user').hidden = false;
     document.getElementById('header-logout-btn').hidden = false;
-    var label = user.display_name || user.username;
+    var label = (user.display_name || user.username || '').replace(/(^|\s)[a-z]/g, function (c) { return c.toUpperCase(); });
     document.getElementById('user-avatar').textContent = label.slice(0, 2).toUpperCase();
     document.getElementById('user-name-display').textContent = label;
     var roleLabels = { admin: 'Admin', manager: 'Manager' };

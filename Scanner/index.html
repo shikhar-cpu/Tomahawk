@@ -1631,7 +1631,7 @@ async function loadAndRoute() {
   }
 
   // Standard header user pill
-  var hdrLabel = currentUser.display_name || currentUser.username || '';
+  var hdrLabel = (currentUser.display_name || currentUser.username || '').replace(/(^|\s)[a-z]/g, function (c) { return c.toUpperCase(); });
   document.getElementById('user-avatar').textContent = hdrLabel.slice(0, 2).toUpperCase();
   document.getElementById('user-name-display').textContent = hdrLabel;
   document.getElementById('user-role-badge').textContent = ROLE_LABELS[currentUser.role] || currentUser.role;
@@ -1823,7 +1823,7 @@ function renderAllScans() {
       <div class="history-type-badge ${r.type}">${r.type}</div>
       <div class="history-info">
         <div class="history-sku">${r.sku}</div>
-        <div class="history-time">${r.scanned_by} · ${formatTime(r.scanned_at)}</div>
+        <div class="history-time">${String(r.scanned_by || '').replace(/^[a-z]/, c => c.toUpperCase())} · ${formatTime(r.scanned_at)}</div>
       </div>
       <div>
         <div class="history-qty">${r.qty}</div>

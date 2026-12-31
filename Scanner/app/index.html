@@ -1487,7 +1487,7 @@ async function showNamePicker() {
   listEl.innerHTML = teamMembers.map(u => `
     <button class="namepicker-item" onclick="pickName('${u.username.replace(/'/g,"\\'")}')">
       <div class="topbar-avatar">${initialsOf(u.display_name || u.username)}</div>
-      <span>${u.display_name || u.username}</span>
+      <span>${String(u.display_name || u.username).replace(/(^|\s)[a-z]/g, c => c.toUpperCase())}</span>
     </button>
   `).join('');
 }
@@ -1781,7 +1781,7 @@ async function proceedToSave(sku, qty, type, boxId) {
       if (data.ok && data.exists) {
         showConfirm(
           'Already Scanned',
-          `Box ${boxId} was already recorded by ${data.scanned_by} at ${formatTime(data.scanned_at)}. Save it again anyway?`,
+          `Box ${boxId} was already recorded by ${String(data.scanned_by || '').replace(/^[a-z]/, c => c.toUpperCase())} at ${formatTime(data.scanned_at)}. Save it again anyway?`,
           () => saveRecord(sku, qty, type, boxId)
         );
         return;

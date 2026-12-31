@@ -770,7 +770,7 @@ details.adv div{flex-direction:column;align-items:flex-start}.mu-top{flex-wrap:n
 
   // Header user pill (avatar · name · role badge), same as other apps
   function renderHeaderUser(user) {
-    const label = user.display_name || user.username || 'Admin';
+    const label = (user.display_name || user.username || 'Admin').replace(/(^|\s)[a-z]/g, function (c) { return c.toUpperCase(); });
     document.getElementById('user-avatar').textContent = label.slice(0, 2).toUpperCase();
     document.getElementById('user-name-display').textContent = label;
     document.getElementById('user-role-badge').textContent = ROLE_LABELS[user.role] || user.role;

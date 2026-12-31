@@ -569,7 +569,7 @@ html .site-header { background: var(--tmh-bg); }
   // Standard header user pill (name, role badge) + log out button
   function fillHeaderUser() {
     const s = getSession() || {};
-    const label = s.display_name || s.username || '';
+    const label = (s.display_name || s.username || '').replace(/(^|\s)[a-z]/g, function (c) { return c.toUpperCase(); });
     document.getElementById('user-avatar').textContent = label.slice(0, 2).toUpperCase();
     document.getElementById('user-name-display').textContent = label;
     document.getElementById('user-role-badge').textContent = s.role === 'admin' ? 'Admin' : (s.role || '');

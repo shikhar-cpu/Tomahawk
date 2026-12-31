@@ -835,7 +835,7 @@ $('header-logout-btn').onclick = async () => { try { await api('logout', {}); } 
 setInterval(() => { if (!document.hidden && D && !open && !busy && !$('dlg').open && !(document.activeElement && document.activeElement.closest('#v'))) load(); }, 300000);
 
 function who(u) {
-  const l = u.display_name || u.username || '';
+  const l = (u.display_name || u.username || '').replace(/(^|\s)[a-z]/g, function (c) { return c.toUpperCase(); });
   $('header-user').hidden = false; $('header-logout-btn').hidden = false;
   $('user-avatar').textContent = l.slice(0, 2).toUpperCase(); $('user-name-display').textContent = l;
   $('user-role-badge').textContent = u.allowedApps ? 'Custom' : ({ admin: 'Admin', manager: 'Manager', viewer: 'Viewer' }[u.role] || u.role);

@@ -24,7 +24,52 @@ const GSHEET_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQ6Rf-UN
 const AMAZON_FC_WATCHER_PAUSED = false;
 
 function json(data, status = 200) {
-  return new Response(JSON.stringify(data), { status, headers: CORS });
+  return new Response(JSON.stringify(capNames(data)), { status, headers: CORS });
+}
+
+// RULE (Naimuddin, 31-Dec-2026): a person's name always starts with a capital letter, everywhere.
+// "suresh Verma" → "Suresh Verma". Only first letters change; an email address or a code stays as it is.
+const CAP_SMALL = /^(?:[sdcw]\/o|of|and)$/;
+function capName(v) {
+  const t = String(v == null ? '' : v);
+  if (/[@=]|:\/\//.test(t)) return t;
+  return t.replace(/(^|\s)(\p{Ll}\S*)/gu, (m, sp, w) => CAP_SMALL.test(w) ? m : sp + w.charAt(0).toUpperCase() + w.slice(1));
+}
+// Every answer to the apps passes here, so old records show right too. The database keeps what was typed.
+// Customer fields, staff logins in "... by" fields, and "name" only when the same record has a phone, email or address.
+// Left alone: words the apps compare (auto, system ...), scanned_by (Scanner compares it with the login).
+const CAP_KEYS = new Set(['customer', 'customer_name', 'cust_name', 'display_name', 'holder_name', 'first_name', 'last_name', 'from_name', 'by_name', 'contact_name', 'consignee']);
+const CAP_WORDS = new Set(['auto', 'system', 'customer', 'reply', 'unauthenticated']);
+const CAP_PERSON = ['phone', 'mobile', 'email', 'address', 'add', 'claim_id'];
+const CAP_PAYLOAD = /("shipments":\[\{(?:[^{}]*?,)?"name":")((?:[^"\\]|\\.)*)/;
+const capIsBy = k => k === 'by' || (k.endsWith('_by') && k !== 'scanned_by') || k === 'by_user';
+function capNames(d) {
+  if (!d || typeof d !== 'object') return d;
+  if (Array.isArray(d)) {
+    let out = d;
+    for (let i = 0; i < d.length; i++) {
+      const v = d[i];
+      if (!v || typeof v !== 'object') continue;
+      const n = capNames(v);
+      if (n !== v) { if (out === d) out = d.slice(); out[i] = n; }
+    }
+    return out;
+  }
+  const proto = Object.getPrototypeOf(d);
+  if (proto !== Object.prototype && proto !== null) return d;
+  let out = d;
+  for (const k in d) {
+    const v = d[k];
+    let n = v;
+    if (v && typeof v === 'object') n = capNames(v);
+    else if (typeof v === 'string' && v) {
+      if (CAP_KEYS.has(k) || (k === 'name' && CAP_PERSON.some(p => p in d))) n = capName(v);
+      else if (k === 'payload_json') n = v.replace(CAP_PAYLOAD, (m, a, b) => a + capName(b));   // the parcel's customer, read by the pages
+      else if (capIsBy(k) && /^[a-z]+$/.test(v) && !CAP_WORDS.has(v)) n = capName(v);
+    } else if (k === 'display_name' && /^[a-z]+$/.test(d.username || '')) n = capName(d.username);   // no full name saved: show the login
+    if (n !== v) { if (out === d) out = { ...d }; out[k] = n; }
+  }
+  return out;
 }
 
 // ══════════════════════════════════════════════════════════════════
@@ -3598,7 +3643,8 @@ async function perfRoute(env, act, body, url, user, method) {
   if (method === 'GET' && act === 'perfLoad') {
     const from = url.searchParams.get('from'), to = url.searchParams.get('to');
     if (!perfDayOk(from) || !perfDayOk(to) || from > to || Date.parse(to) - Date.parse(from) > 92 * 86400000) return json({ ok: false, error: 'Choose up to 3 months' }, 400);
-    return json(await perfLoad(env, user, from, to));
+    // Plain logins here: the page compares by_user with its own login and shows names itself (capNames would break that).
+    return new Response(JSON.stringify(await perfLoad(env, user, from, to)), { status: 200, headers: CORS });
   }
   if (method !== 'POST') return json({ ok: false, error: 'Not found' }, 404);
   const b = body || {};
@@ -9155,7 +9201,7 @@ const portalWorker = {
             const left = Math.max(0, 4 - (r.refund_fail_count || 0));
             return json({ ok: false, error: "The phone digits don't match our records. " + (left ? left + ' attempt' + (left === 1 ? '' : 's') + ' left.' : 'Please ask customer care for a new link.') });
           }
-          const holder = String(body.holder_name || '').trim().replace(/\s+/g, ' ');
+          const holder = capName(String(body.holder_name || '').trim().replace(/\s+/g, ' '));
           const acct = String(body.account_number || '').replace(/\s/g, '');
           const ifsc = String(body.ifsc || '').trim().toUpperCase();
           if (holder.length < 2 || holder.length > 80) return json({ ok: false, error: 'Enter the account holder name.' });
@@ -12661,7 +12707,7 @@ async function srSignedFiles(env, row) {
 }
 
 // ── Customer emails ──
-function srFirstName(row) { return String(row.name || '').trim().split(/\s+/)[0] || 'there'; }
+function srFirstName(row) { return capName(String(row.name || '').trim().split(/\s+/)[0]) || 'there'; }
 
 async function srEmailCustomer(env, row, subject, bodyLines) {
   if (!SR_CUSTOMER_EMAILS || !row.email) return false;
@@ -17261,7 +17307,7 @@ const CC_SILENT_MARK = ' [added by Care from email]';
 async function submitGeneralQuery(env, b, ip, opts) {
   const silent = !!(opts && opts.silent);
   const clean = (v, max) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, max);
-  const f = { name: clean(b.name, 80), phone: normPhone(clean(b.phone, 20)), email: clean(b.email, 120).toLowerCase(),
+  const f = { name: capName(clean(b.name, 80)), phone: normPhone(clean(b.phone, 20)), email: clean(b.email, 120).toLowerCase(),
     topic: clean(b.topic, 40), order_id: clean(b.order_id, 40), message: String(b.message || '').trim().slice(0, 3000) };
   if (f.name.length < 2) throw claimErr('Please enter your full name.');
   if (!f.phone) throw claimErr('Please enter a valid 10-digit mobile number.');
@@ -19032,7 +19078,7 @@ async function submitWarrantyClaim(env, b, ip, opts) {
   const test = b.test === true;             // hidden test page → TEST- ID
   const clean = (v, max) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, max);
   const f = {
-    name: clean(b.name, 80), phone: normPhone(clean(b.phone, 20)),
+    name: capName(clean(b.name, 80)), phone: normPhone(clean(b.phone, 20)),
     email: clean(b.email, 120).toLowerCase(), order_id: normOrderId(clean(b.order_id, 40)),
     platform: clean(b.platform, 30), product: clean(b.product, 120),
     // Wrong product card, also after the delivery-issue days: the Dashboard tags it by this first line (27-Dec-2026)
@@ -19724,7 +19770,7 @@ async function submitDeliveryIssue(env, b, ip, opts) {
   const dSrc = mp ? (oneForm && b.delivered_source) || 'customer' : null;
   const dSay = { delivered: 'as per our records', estimate: 'estimated by Amazon', usual: 'estimated from the order date', customer: 'as per customer' }[dSrc] || '';
   const typedContact = () => {
-    const name = clean(b.name, 80), address = clean(b.address, 300), pincode = clean(b.pincode, 6);
+    const name = capName(clean(b.name, 80)), address = clean(b.address, 300), pincode = clean(b.pincode, 6);
     if (name.length < 2) throw claimErr('Please enter your full name.');
     if (address.length < 10) throw claimErr('Please enter your full address.');
     if (!/^[1-9]\d{5}$/.test(pincode)) throw claimErr('Please enter a valid 6-digit pincode.');
@@ -20117,7 +20163,7 @@ async function ensureWarrantyRegistrationsTable(DB) {
 async function submitWarrantyRegistration(env, b, ip) {
   const clean = (v, max) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, max);
   const f = {
-    name: clean(b.name, 80), phone: normPhone(clean(b.phone, 20)),
+    name: capName(clean(b.name, 80)), phone: normPhone(clean(b.phone, 20)),
     email: clean(b.email, 120).toLowerCase(), pincode: clean(b.pincode, 6),
     city: clean(b.city, 60), state: clean(b.state, 60), address: clean(b.address, 300),
     platform: clean(b.platform, 30), order_id: normOrderId(clean(b.order_id, 40)), product: clean(b.product, 120),

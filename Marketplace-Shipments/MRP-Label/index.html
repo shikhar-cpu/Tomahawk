@@ -429,7 +429,7 @@ button { background: var(--hero) !important; color: #181818 !important; border-c
   var ROLE_LABELS = { admin: 'Admin', manager: 'Manager', viewer: 'Viewer', picker_packer: 'Field Operations', custom: 'Custom' };
   var s = null; try { s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
   if (!s || !s.token) { window.location.href = '/Tomahawk/'; return; }
-  var label = s.display_name || s.username || '';
+  var label = (s.display_name || s.username || '').replace(/(^|\s)[a-z]/g, function (c) { return c.toUpperCase(); });
   document.getElementById('user-avatar').textContent = label.slice(0, 2).toUpperCase();
   document.getElementById('user-name-display').textContent = label;
   document.getElementById('user-role-badge').textContent = ROLE_LABELS[s.role] || s.role;
