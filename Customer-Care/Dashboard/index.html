@@ -550,6 +550,10 @@ html[data-theme="light"] .bt-red   { color: #dc2626; }
 .rq-thumb { position: relative; padding: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface);
   width: 140px; height: 140px; cursor: zoom-in; }
 .rq-thumb:hover { border-color: var(--accent); }
+.part-one { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 124px; } .part-no { font-size: 11px; color: var(--muted); margin-top: 3px; }
+.part-nm { font: inherit; font-weight: 700; text-align: left; padding: 0; border: 0; background: none; color: var(--text); overflow-wrap: anywhere; } button.part-nm { cursor: pointer; } .part-nm i { font-style: normal; opacity: .6; }
+.part-nm.is-check { color: #FBBF24; } html[data-theme="light"] .part-nm.is-check { color: #B45309; } .part-nm.is-wait { color: var(--muted); font-weight: 500; } .part-nm[hidden] { display: none; }
+.part-ed { display: flex; flex-wrap: wrap; gap: 4px 10px; width: 100%; } .part-err { color: #EF4444; font-size: 12px; }
 .rq-card .req-files { flex-wrap: nowrap; }
 .rq-thumb { width: 120px; height: 120px; flex: 0 0 auto; }
 .rq-tag { position: absolute; left: 6px; bottom: 6px; background: var(--accent); color: #111; font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 4px; text-transform: uppercase; letter-spacing: .04em; }
@@ -7078,14 +7082,40 @@ window.TMSku = (function () {
     return '<div class="cm-sec"><div class="cm-sec-title">Product &amp; problem</div></div><div class="rq-card"><div class="rq-rows" style="margin-top:0">' + rows + '</div></div>' +
       (!r && c.claim ? '<div class="cm-muted" style="margin-top:8px">Request ' + esc(c.claim) + ' not loaded (older than 90 days).</div>' : '');
   }
-  function loadPart(c) {   // photos of the changed part
+  // One photo = one part. The AI names it (worker partNames); not sure = "Please check". Admin / Manager can type the name.
+  function loadPart(c, again) {
     var el = document.getElementById('part-files'); if (!el) return;
     post('ccPartPhotos', { order_id: c.reverse.order_id }).then(function (res) {
       if (!res || !res.ok) throw new Error('failed');
-      var fl = (res.files || []).filter(function (x) { return x.url; });
-      el.innerHTML = fl.map(function (x, i) { return '<button type="button" class="rq-thumb" data-i="' + i + '" title="' + esc('New spare part \u00b7 ' + (x.by || '') + ' \u00b7 ' + fmtWhen(x.at)) + '"><img src="' + esc(x.url) + '" alt="New spare part"></button>'; }).join('') || '<span class="muted">Photo not available.</span>';
+      if (!el.isConnected) return;
+      var fl = (res.files || []).filter(function (x) { return x.url; }), wait = false;
+      el.innerHTML = fl.map(function (x, i) {
+        var state = x.part ? '' : x.ai ? ' is-check' : ' is-wait'; if (state === ' is-wait' && !(x.tries > 0)) wait = true;
+        var nm = x.part ? esc(x.part) : x.ai ? 'Please check' : (again || 0) < 3 ? 'Reading\u2026' : 'No name yet';
+        return '<div class="part-one"><button type="button" class="rq-thumb" data-i="' + i + '" title="' + esc('Part ' + (i + 1) + ' \u00b7 ' + (x.by || '') + ' \u00b7 ' + fmtWhen(x.at)) + '"><img src="' + esc(x.url) + '" alt="Part ' + (i + 1) + '"></button>' +
+          '<span class="part-no">Part ' + (i + 1) + '</span>' + (canActReq() ? '<button type="button" class="part-nm' + state + '" data-nm="' + i + '" title="' + esc(x.part_by ? 'Name typed by ' + x.part_by : x.part ? 'Name found by AI. Click to change' : 'Click to type the part name') + '">' + nm + ' <i>&#9998;</i></button>' : '<b class="part-nm' + state + '">' + nm + '</b>') + '</div>';
+      }).join('') || '<span class="muted">Photo not available.</span>';
       el.querySelectorAll('.rq-thumb').forEach(function (b) { b.addEventListener('click', function () { openLightbox(fl, +b.dataset.i); }); });
-    }).catch(function () { el.innerHTML = '<span class="muted">Couldn\u2019t load the photo. Close and open the case again.</span>'; });
+      el.querySelectorAll('[data-nm]').forEach(function (b) { b.addEventListener('click', function () { editPart(c, fl[+b.dataset.nm], b, res.names || []); }); });
+      if (wait && (again || 0) < 3) setTimeout(function () { if (el.isConnected && !el.querySelector('.part-ed')) window.ccBg(function () { loadPart(c, (again || 0) + 1); }); }, 5000);
+    }).catch(function () { if (!again) el.innerHTML = '<span class="muted">Couldn\u2019t load the photo. Close and open the case again.</span>'; });
+  }
+  function editPart(c, x, btn, names) {
+    var f = document.createElement('form'); f.className = 'part-ed';
+    f.innerHTML = '<input class="sb-input" list="part-names" maxlength="40" placeholder="Part name" aria-label="Part name" value="' + esc(x.part || x.guess || '') + '"><datalist id="part-names">' + names.map(function (n) { return '<option value="' + esc(n) + '">'; }).join('') + '</datalist>' +
+      '<button type="submit" class="linkish">Save</button><button type="button" class="linkish" data-no>Cancel</button><span class="part-err" role="alert"></span>';
+    btn.hidden = true; btn.insertAdjacentElement('afterend', f);
+    var inp = f.querySelector('input'), err = f.querySelector('.part-err'); inp.focus(); inp.select();
+    f.querySelector('[data-no]').addEventListener('click', function () { f.remove(); btn.hidden = false; });
+    f.addEventListener('submit', function (e) {
+      e.preventDefault(); if (f.dataset.busy) return;
+      if (!inp.value.trim()) { err.textContent = 'Type the part name.'; return; }
+      f.dataset.busy = '1'; err.textContent = '';
+      post('ccPartName', { order_id: c.reverse.order_id, path: x.path, part: inp.value.trim() }).then(function (res) {
+        if (!res || !res.ok) throw new Error((res && res.error) || 'Not saved. Try again.');
+        window.ccBg(function () { loadPart(c, 3); });
+      }).catch(function (e2) { delete f.dataset.busy; err.textContent = e2 instanceof TypeError ? 'Not saved. Check the internet.' : e2.message; });
+    });
   }
   function onePhotosHtml(r) {
     return !r ? '' : '<div class="cm-sec"><div class="cm-sec-title">Photos &amp; video <span id="req-files-n"></span></div>' +

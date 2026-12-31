@@ -365,7 +365,7 @@ html { overflow-x: hidden; }   /* not on body too: that cut the profile menu off
 #part button { font: 700 17px var(--font-body); min-height: 56px; padding: 0 18px; border-radius: 12px; border: 1px solid var(--border-default); background: var(--bg-surface); color: var(--text-primary); cursor: pointer; }
 .pt-two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; width: 100%; max-width: 620px; margin: 14px 0 6px; } #part .pt-two button { min-height: 116px; padding: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 20px; color: #fff; }
 #part #pt-yes, #part #pt-save { background: #15803d; border-color: #15803d; color: #fff; } #part #pt-no { background: #475569; border-color: #475569; } #part #pt-back, #part #pt-back2, #part #pt-save { width: 100%; max-width: 620px; } #part #pt-save { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 64px; margin-top: 8px; }
-#pt-ph { justify-content: center; margin: 10px 0; } #part .pb-p > div { position: relative; } #part #pt-ph img { width: min(40vw, 220px); height: min(40vw, 220px); object-fit: cover; border-radius: 12px; display: block; } #part .pb-p .x { position: absolute; top: -8px; right: -8px; width: 44px; min-height: 44px; padding: 0; border-radius: 50%; } #part .pb-p .add { width: min(40vw, 220px); min-height: min(40vw, 220px); border: 2px dashed var(--border-strong); display: grid; place-items: center; align-content: center; gap: 6px; font-size: 15px; }
+#pt-ph { justify-content: center; margin: 10px 0; } #pt-ph b { display: block; margin-top: 6px; font-size: 16px; } #part .pb-p > div { position: relative; } #part #pt-ph img { width: min(40vw, 220px); height: min(40vw, 220px); object-fit: cover; border-radius: 12px; display: block; } #part .pb-p .x { position: absolute; top: -8px; right: -8px; width: 44px; min-height: 44px; padding: 0; border-radius: 50%; } #part .pb-p .add { width: min(40vw, 220px); min-height: min(40vw, 220px); border: 2px dashed var(--border-strong); display: grid; place-items: center; align-content: center; gap: 6px; font-size: 15px; }
 #part .pb-e { color: var(--c-red); font-weight: 600; } #part .pb-d button { min-height: 62px; } #part #pt-snap { flex: 1; display: flex; align-items: center; justify-content: center; gap: 10px; background: #F5A800; border-color: #F5A800; color: #181818; }
 .tag.bad { background: #dc2626; border-color: #dc2626; color: #fff; }
 .cams button { min-height: 56px !important; display: flex; align-items: center; justify-content: center; gap: 10px; } .cams svg { flex: none; }
@@ -490,9 +490,9 @@ html.fix-only .fix { background: none; border: 0; padding: 0; } html.fix-only #f
     <div class="pt-two"><button id="pt-yes" data-en="Yes, new part fitted" data-hi="हाँ, नया पार्ट लगा है">Yes, new part fitted</button><button id="pt-no" data-en="No new part" data-hi="नहीं, कोई नया पार्ट नहीं">No new part</button></div>
     <button id="pt-back" data-en="Back" data-hi="वापस">Back</button>
   </div>
-  <div class="pt-in" id="pt-pics" hidden><h2 data-en="Photo of the new part" data-hi="नए पार्ट की फोटो">Photo of the new part</h2><p class="m" id="pt-p2"></p><div class="pb-p" id="pt-ph"></div><p class="pb-e" id="pt-e" role="alert"></p>
+  <div class="pt-in" id="pt-pics" hidden><h2 data-en="One photo for each new part" data-hi="हर नए पार्ट की एक फोटो">One photo for each new part</h2><p class="m" id="pt-p2"></p><div class="pb-p" id="pt-ph"></div><p class="pb-e" id="pt-e" role="alert"></p>
     <button id="pt-save"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span data-en="Repair Done" data-hi="रिपेयर हो गया">Repair Done</span></button><button id="pt-back2" data-en="Back" data-hi="वापस">Back</button></div>
-  <div class="pb-shot" id="pt-shot" hidden><p data-en="Take a photo of the new spare part" data-hi="नए पार्ट की फोटो लें">Take a photo of the new spare part</p><video id="pt-v" playsinline muted></video><div class="pb-d"><button id="pt-stop" data-en="Close" data-hi="बंद करें">Close</button><button id="pt-snap"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span data-en="Take photo" data-hi="फोटो लें">Take photo</span></button></div></div>
+  <div class="pb-shot" id="pt-shot" hidden><p id="pt-n"></p><video id="pt-v" playsinline muted></video><div class="pb-d"><button id="pt-stop" data-en="Close" data-hi="बंद करें">Close</button><button id="pt-snap"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span data-en="Take photo" data-hi="फोटो लें">Take photo</span></button></div></div>
   <input type="file" id="pt-f" accept="image/*" hidden>
 </div>
 <script>
@@ -806,10 +806,11 @@ html.fix-only .fix { background: none; border: 0; padding: 0; } html.fix-only #f
   function ptEnd(v, popped) { const p = pt; if (!p) return; pt = null; ptStop(); $('part').hidden = true; $('app').inert = false; if (!popped) history.back(); p.done(v); }
   window.addEventListener('popstate', () => { if (!pt) return; if (!$('pt-shot').hidden) { ptStop(); history.pushState({ part: 1 }, ''); if (pt.photos.length) ptDraw(); return; } ptEnd(null, true); });
   function ptStop() { ptNo++; if (ptStream) { ptStream.getTracks().forEach(t => t.stop()); ptStream = null; } $('pt-v').srcObject = null; $('pt-shot').hidden = true; }
+  const ptName = i => T('Part ', 'पार्ट ') + (i + 1);   // one photo = one part (Naimuddin, 31-Dec-2026)
   function ptDraw() {
     $('pt-ask').hidden = true; $('pt-pics').hidden = false; $('pt-e').textContent = '';
-    $('pt-ph').innerHTML = pt.photos.map((u, i) => `<div><img src="${u}" alt="Photo ${i + 1}"><button class="x" data-i="${i}" aria-label="Remove photo ${i + 1}">&#10005;</button></div>`).join('') +
-      (pt.photos.length < 5 ? '<button class="add"><svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>' + (pt.photos.length ? T('One more', 'एक और') : T('Take photo', 'फोटो लें')) + '</button>' : '');
+    $('pt-ph').innerHTML = pt.photos.map((u, i) => `<div><img src="${u}" alt="Photo ${i + 1}"><button class="x" data-i="${i}" aria-label="Remove photo ${i + 1}">&#10005;</button><b>${ptName(i)}</b></div>`).join('') +
+      (pt.photos.length < 8 ? '<button class="add"><svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>' + (pt.photos.length ? T('Next part', 'अगला पार्ट') : T('Take photo', 'फोटो लें')) + '</button>' : '');
     $('pt-ph').querySelectorAll('.x').forEach(b => { b.onclick = () => { pt.photos.splice(+b.dataset.i, 1); ptDraw(); }; });
     const a = $('pt-ph').querySelector('.add'); if (a) a.onclick = ptShoot;
   }
@@ -819,7 +820,7 @@ html.fix-only .fix { background: none; border: 0; padding: 0; } html.fix-only #f
     pt.photos.push(c.toDataURL('image/jpeg', 0.8)); ptDraw();
   }
   async function ptShoot() {   // our own camera; none or not allowed: the file picker
-    const my = ++ptNo;
+    const my = ++ptNo; $('pt-n').textContent = ptName(pt.photos.length) + ': ' + T('take a photo of this part only', 'सिर्फ इस पार्ट की फोटो लें');
     try {
       const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
       if (my !== ptNo) { st.getTracks().forEach(t => t.stop()); return; }
