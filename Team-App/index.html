@@ -90,14 +90,20 @@ h2{font-size:16px;font-weight:700;margin:24px 0 12px}
 .tiles .n{position:absolute;right:16px;top:16px;min-height:32px;padding:0 12px;display:flex;align-items:center;border-radius:999px;background:var(--soft);color:var(--icon);font-size:13px;font-weight:700;white-space:nowrap}
 .tiles .n[hidden]{display:none}.tiles .main .n{background:#181818;color:#fff}
 .tiles .go{position:absolute;right:16px;bottom:18px}
-.tiles #lp{grid-column:1/-1;min-height:130px}.tiles .op:not(.main) .n{right:10px;padding:0 9px;font-size:12px}
+.tiles #lp,.tiles #fix{grid-column:1/-1;min-height:130px}.tiles .op:not(.main) .n{right:10px;padding:0 9px;font-size:12px}
 @media(min-width:700px){.hero{padding:28px}.hero h1{font-size:30px}.tiles{gap:16px}.tiles .op{min-height:180px;padding:20px}}
-@media(min-width:1100px){.tiles{grid-template-columns:2fr 1fr 1fr}.tiles .main{grid-column:auto}.tiles #lp{grid-column:auto}}
+@media(min-width:1100px){.tiles{grid-template-columns:2fr 1fr 1fr}.tiles .main{grid-column:auto}.tiles #lp{grid-column:auto}.tiles #fix{grid-column:2/-1;min-height:180px}}
 .menu .net{display:flex;gap:16px;margin:0;padding:0 16px;min-height:44px;border:0;background:none;font-size:15px}
 .net[hidden]{display:none}
 @media(max-width:359px){.tiles .op{grid-column:1/-1;min-height:140px}}
 .ver{display:block;margin:28px auto 0;min-height:44px;padding:0 16px;border:0;border-radius:10px;background:none;color:var(--quiet);font-size:12.5px;text-align:center}
 .ver.new{background:var(--soft);color:var(--icon);font-weight:700}
+.wk{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:18px 0 10px}.wk h2{margin:0}.wk button{min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:999px;background:var(--card);font-weight:700;font-size:13.5px}
+.tiles.one .op:not([hidden]):not(#lp){grid-column:1/-1}
+#pick{position:fixed;inset:0;z-index:20;background:var(--ground);overflow:auto;padding:28px var(--pad);padding-top:calc(28px + env(safe-area-inset-top))}#pick[hidden]{display:none}#pick p{color:var(--quiet);margin:6px 0 20px;font-size:15px}
+.jobs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:14px}.jobs button{position:relative;display:block;text-align:left;border:2px solid var(--line);border-radius:16px;background:var(--card);padding:20px;min-height:170px}.jobs button[aria-pressed=true]{border-color:var(--hero);background:var(--soft)}
+.jobs .ic svg{width:28px;height:28px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}.jobs b{display:block;font-size:20px;margin:14px 0 4px}.jobs small{font-size:14px;color:var(--quiet)}.jobs .pend{position:absolute;right:16px;top:20px}.jobs .pend[hidden]{display:none}
+#pick .bk{margin-top:16px;min-height:52px;width:100%;border:1px solid var(--line);border-radius:12px;background:var(--card);font-weight:700}#pick .bk[hidden]{display:none}#pick button:focus-visible,.wk button:focus-visible{outline:2px solid var(--hero);outline-offset:2px}
 </style>
 </head>
 <body>
@@ -108,12 +114,13 @@ h2{font-size:16px;font-weight:700;margin:24px 0 12px}
 <div class="pm" id="pm"><button class="me" id="me" type="button" aria-label="Profile menu" aria-haspopup="true" aria-expanded="false" aria-controls="menu"></button>
 <div class="menu" id="menu" hidden><div class="who"><b id="who"></b><small id="role"></small></div>
 <p class="net" id="net" role="status"><i></i><span></span></p>
+<button id="job" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4"/></svg><span></span></button>
 <button id="lang" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg><span></span></button>
 <button id="theme" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg><span></span></button>
 <button id="out" class="out" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 20H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4M16 16.500l4-4.500-4-4.500M20 12H10"/></svg><span></span></button></div></div></header>
 <main>
 <section class="hero"><p id="date"></p><h1 id="hi"></h1><p class="net" id="net2" role="status" hidden><i></i><span></span></p></section>
-<h2 data-en="Your work" data-hi="आपका काम"></h2>
+<div class="wk"><h2 data-en="Your work" data-hi="आपका काम"></h2><button id="job2" type="button"></button></div>
 <div class="tiles">
 <a class="op main" id="scan" href="/Tomahawk/Scan-Returns/"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M7 12h10"/></svg></span><span class="tx"><b data-en="Scan Returns" data-hi="रिटर्न स्कैन करें"></b><small data-en="Scan the barcode of a returned parcel" data-hi="वापस आए पार्सल का बारकोड स्कैन करें"></small></span><span class="n" id="pend" hidden></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
 <a class="op" id="fix" href="/Tomahawk/Scan-Returns/?view=repair"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6.5a4 4 0 0 0-5.3 5.3L4 17l3 3 5.2-5.2a4 4 0 0 0 5.3-5.3l-2.6 2.6-2.4-.6-.6-2.4z"/></svg></span><span class="tx"><b data-en="Repair Needed" data-hi="रिपेयर करना है"></b><small data-en="Send for repair, mark repaired" data-hi="रिपेयर के लिए भेजें, हो जाए तो बताएं"></small></span><span class="n" id="fix-n" hidden></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
@@ -122,10 +129,19 @@ h2{font-size:16px;font-weight:700;margin:24px 0 12px}
 </div>
 <button class="ver" id="ver" type="button"></button>
 </main>
+<div id="pick" role="dialog" aria-modal="true" aria-labelledby="pk" hidden><h1 id="pk" data-en="Choose your role" data-hi="अपना काम चुनें"></h1><p data-en="You see only the work of this role. Finished? Change the role and help with the other work." data-hi="आपको सिर्फ इसी काम के कार्ड दिखेंगे। काम पूरा हो गया? दूसरा काम चुनकर मदद करें।"></p><div class="jobs">
+<button type="button" data-job="care"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="2.5" y="13" width="5" height="6" rx="1.5"/><rect x="16.5" y="13" width="5" height="6" rx="1.5"/></svg></span><b data-en="Customer Care Returns" data-hi="कस्टमर केयर रिटर्न"></b><small data-en="Scan Returns, Repair Needed" data-hi="रिटर्न स्कैन करें, रिपेयर करना है"></small><span class="pend" id="n-care" hidden></span></button>
+<button type="button" data-job="fba"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l9-5 9 5v9l-9 5-9-5zM3 8l9 5 9-5M12 13v9"/></svg></span><b data-en="FBA Returns" data-hi="FBA रिटर्न"></b><small data-en="Count the boxes Amazon sends back" data-hi="Amazon से वापस आए बॉक्स गिनें"></small><span class="pend" id="n-fba" hidden></span></button></div><button class="bk" id="pick-x" type="button" data-en="Back" data-hi="वापस"></button></div>
 <div class="toast" id="toast" role="status"></div>
 <script>
 const $=i=>document.getElementById(i),root=document.documentElement;
 let L='en';try{if(localStorage.getItem('tm_lang')==='hi')L='hi'}catch(e){}   // kept on the phone, the pages inside read it too
+// Roles of the staff app (Naimuddin, 31-Dec-2026): each role has its own work and shares nothing with the others. A person who is
+// finished changes the role and helps with the other work. It only decides which cards show; rights stay with the login.
+// Kept on the phone for each person. A new role = one line here and one button in #pick.
+const JOBS={care:{en:'Customer Care Returns',hi:'कस्टमर केयर रिटर्न',cards:['scan','fix']},fba:{en:'FBA Returns',hi:'FBA रिटर्न',cards:['fba']}};
+let job=null,picked=false;
+const jobKey=()=>'tm_work_'+((sess()||{}).username||'');
 let tm,ver='',touched=0,leaving=false,state='ok',pend=null,fix=null,fba=null;
 // Bottom line: the version on the screen. Tap = look again for a new one.
 function drawVer(){
@@ -145,11 +161,22 @@ function draw(){
   $('me').textContent=TomahawkAccount.initials(name)||'T';
   $('who').textContent=name||T('Not logged in','लॉगिन नहीं है');
   $('role').textContent=me.role?({admin:'Admin',manager:'Manager',picker_packer:'Field Operations'}[me.role]||me.role):'';
+  try{job=localStorage.getItem(jobKey())}catch(e){}if(!JOBS[job])job=null;
+  $('job').lastElementChild.textContent=T('Change role','काम बदलें');$('job2').hidden=!job;$('job2').textContent=job?JOBS[job][L]:'';
+  const on=JOBS[job]?JOBS[job].cards:[];document.querySelector('.tiles').classList.toggle('one',on.length===1);
+  for(const j in JOBS)for(const c of JOBS[j].cards){$(c).hidden=!on.includes(c);$(c).classList.toggle('main',on[0]===c)}
+  document.querySelectorAll('[data-job]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.job===job)));
+  $('pick').hidden=!(picked||(!job&&me.username));$('pick-x').hidden=!job;   // the first time a person must choose
   drawVer();$('home').href=me.role?TomahawkAccount.logo(me.role):'./';
   $('theme').lastElementChild.textContent=root.dataset.theme==='dark'?T('Light mode','लाइट मोड'):T('Dark mode','डार्क मोड');
   $('out').lastElementChild.textContent=leaving?T('Logging out…','लॉग आउट हो रहा है…'):T('Log out','लॉग आउट');
   $('lang').lastElementChild.textContent=hi?'English':'हिंदी';paint();
 }
+const pick=on=>{if(on===picked)return;menu(false);picked=on;if(on)history.pushState({pick:1},'');draw()};   // the phone's Back button closes it
+const unpick=()=>{if(picked)history.back()};
+addEventListener('popstate',()=>pick(false));
+$('job').onclick=$('job2').onclick=()=>pick(true);$('pick-x').onclick=unpick;
+document.querySelectorAll('[data-job]').forEach(b=>b.onclick=()=>{try{localStorage.setItem(jobKey(),b.dataset.job)}catch(e){}if(picked)unpick();else draw()});
 $('lang').onclick=()=>{L=L==='en'?'hi':'en';try{localStorage.setItem('tm_lang',L)}catch(e){}draw()};
 $('theme').onclick=()=>{const d=root.dataset.theme==='dark'?'light':'dark';root.dataset.theme=d;try{localStorage.setItem('tm_theme',d)}catch(e){}draw()};
 const menu=on=>{$('menu').hidden=!on;$('me').setAttribute('aria-expanded',String(on))};
@@ -163,6 +190,7 @@ function paint(){
   $('pend').hidden=pend===null;$('pend').textContent=pend+T(' Pending',' बाकी');
   $('fix-n').hidden=fix===null;$('fix-n').textContent=fix+T(' Pending',' बाकी');
   $('fba-n').hidden=fba===null;$('fba-n').textContent=fba+T(' Pending',' बाकी');
+  $('n-care').hidden=pend===null;$('n-care').textContent=pend+(fix||0)+T(' Pending',' बाकी');$('n-fba').hidden=fba===null;$('n-fba').textContent=fba+T(' Pending',' बाकी');
 const m=state==='ok'?T('Online','ऑनलाइन'):state==='login'?T('Please log in again','फिर से लॉगिन करें'):T('No connection','कनेक्शन नहीं है');
   for(const i of ['net','net2']){$(i).className='net'+(state==='ok'?'':' off');$(i).lastElementChild.textContent=m}
   $('net2').hidden=state==='ok';   // on the page only when something is wrong
