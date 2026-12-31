@@ -2073,6 +2073,8 @@ function parseCSVRow(row) {
 const ACTION_TIERS = {
   // — Public: no session needed —
   pcPair: 'public', pcPush: 'public', // Team Day PC tracker — one-time code / X-PC-Key, checked in the handler (30-Dec-2026)
+  lpPair: 'public', lpPoll: 'public', lpFile: 'public', lpDone: 'public', // Label Printer PC program — one-time code / X-PC-Key, checked in the handler (31-Dec-2026)
+  lpStatus: 'admin_only', lpAdd: 'admin_only', lpOff: 'admin_only', lpSendersSave: 'admin_only', lpAgain: 'admin_only', // Label Printer page
   pcDay: 'any_role', pcAdd: 'admin_only', pcOff: 'admin_only', pcRule: 'admin_only', pcHoursSave: 'admin_only', pcPassSave: 'admin_only', // Team Day page — others see only their own PC
   ping: 'public', login: 'public', logout: 'public', authStatus: 'public',
   ssoLogin: 'public', // team.tomahawk.tools single login — signed one-time note, checked in ssoVerify (SK 21-Dec-2026)
@@ -3797,6 +3799,183 @@ async function pcRoute(env, act, body, url, user, request, ctx) {
   return json(r, r.ok ? 200 : 400);
 }
 
+// ══════════════════════════════════════════════════════════════════
+// LABEL PRINTER — print by email (31-Dec-2026) — /Label-Printer/ + the "Tomahawk Label Printer" Windows program
+// A PDF mailed to LP_ADDRESS is printed on the TSC label printer. The program on the printer's PC asks here
+// every 30 seconds; only then is the mailbox (naimuddin@, the watchers' Gmail key) checked. No mailbox password on the PC.
+// Only allowed senders print, and only if Google confirms the sender is real. Only PDFs, never the mail text.
+//   lpPair  one-time code from the page → the PC's own key (only its hash is saved)
+//   lpPoll  "anything to print?"   lpFile  the PDF   lpDone  printed / problem     (all checked by X-PC-Key)
+// ══════════════════════════════════════════════════════════════════
+const LP_ADDRESS = 'naimuddin+print@bullet.co.in';
+const LP_SENDERS = ['naimuddin@bullet.co.in'];   // until a list is saved on the page
+const LP_OLD = 86400;             // a label not printed within a day is not printed any more
+const LP_MAX = 15 * 1024 * 1024;
+// Same self-update as the PC Tracker: new exe + new version + new sha256, all in one commit.
+const LP_APP_VERSION = '1.0.0';
+const LP_APP_SHA = 'c8010df4886ce9c4a79dbce824e060f8c5da87aa728ae71982c1fdba79c875cf';
+const LP_APP_URL = 'https://shikhar-cpu.github.io/Tomahawk/Label-Printer/TomahawkLabelPrinter.exe';
+const lpHash = v => sha256Hex('label-printer:' + v);
+const lpNow = () => Math.floor(Date.now() / 1000);
+
+const ensureLpTables = onceEnsure('ensureLpTables', async function (DB) {
+  await DB.batch([
+    DB.prepare('CREATE TABLE IF NOT EXISTS lp_pcs (id INTEGER PRIMARY KEY AUTOINCREMENT, pc TEXT NOT NULL, printer TEXT, code_hash TEXT, code_until INTEGER, key_hash TEXT, active INTEGER DEFAULT 1, last_seen INTEGER, joined_at INTEGER, problem TEXT, version TEXT, by_user TEXT)'),
+    DB.prepare('CREATE INDEX IF NOT EXISTS idx_lp_pcs_key ON lp_pcs (key_hash)'),
+    // state: new → sent (the PC has it) → done | error;  blocked / nopdf / old are never printed.  part '' = the whole mail
+    DB.prepare('CREATE TABLE IF NOT EXISTS lp_jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, gmail_id TEXT NOT NULL, part TEXT NOT NULL, name TEXT, sender TEXT, at INTEGER NOT NULL, state TEXT NOT NULL, run INTEGER DEFAULT 1, sent_at INTEGER, done_at INTEGER, pages INTEGER, note TEXT, UNIQUE (gmail_id, part))'),
+    DB.prepare('CREATE INDEX IF NOT EXISTS idx_lp_jobs_state ON lp_jobs (state, at)'),
+    DB.prepare('CREATE TABLE IF NOT EXISTS lp_set (k TEXT PRIMARY KEY, v TEXT NOT NULL, by_user TEXT)')
+  ]);
+});
+async function lpSenders(DB) {
+  const r = await DB.prepare("SELECT v FROM lp_set WHERE k = 'senders'").first();
+  try { return r ? JSON.parse(r.v) : LP_SENDERS; } catch (e) { return LP_SENDERS; }
+}
+const lpHead = (msg, name) => ((msg.payload && msg.payload.headers) || []).filter(h => h.name.toLowerCase() === name).map(h => String(h.value));
+function lpFrom(msg) {
+  const v = lpHead(msg, 'from')[0] || '', m = v.match(/<([^<>]+)>\s*$/);
+  return (m ? m[1] : v).trim().toLowerCase();
+}
+// A From line can be faked. Trust it only for mail sent from this mailbox itself, or when Google's own check
+// (the first Authentication-Results line, added by mx.google.com on arrival) passed for the same domain.
+function lpReal(msg, from) {
+  if ((msg.labelIds || []).includes('SENT')) return true;
+  const a = lpHead(msg, 'authentication-results')[0] || '', dom = from.split('@')[1] || '';
+  if (!dom || !/^\s*mx\.google\.com\s*;/i.test(a)) return false;
+  const s = a.replace(/\([^)]*\)/g, ' ').toLowerCase().split(';').map(x => x.trim());
+  return s.some(x => {
+    if (/^dmarc=pass\b/.test(x)) return (x.match(/header\.from=([^\s;]+)/) || [])[1] === dom;
+    if (/^dkim=pass\b/.test(x)) return ((x.match(/header\.(?:i|d)=([^\s;]+)/) || [])[1] || '').replace(/^.*@/, '') === dom;
+    if (/^spf=pass\b/.test(x)) return ((x.match(/smtp\.mailfrom="?([^\s;"]+)/) || [])[1] || '').replace(/^.*@/, '') === dom;
+    return false;
+  });
+}
+const lpAllowed = (from, list) => list.some(x => x[0] === '@' ? from.endsWith(x) : from === x);
+function lpPdfs(payload) {
+  const out = [];
+  (function walk(p) {
+    if (!p) return;
+    if (p.filename && (/\.pdf$/i.test(p.filename) || p.mimeType === 'application/pdf') && p.body && (p.body.attachmentId || p.body.data)) out.push({ part: String(p.partId || '0'), name: p.filename, size: p.body.size || 0, body: p.body });
+    (p.parts || []).forEach(walk);
+  })(payload);
+  return out;
+}
+let LP_TOKEN = null;   // kept while this Worker copy lives, so 30-second checks do not sign in each time
+async function lpGmail(env, path) {
+  for (let i = 0; ; i++) {
+    if (!LP_TOKEN || LP_TOKEN.until < Date.now()) LP_TOKEN = { t: await getGmailAccessToken(env), until: Date.now() + 45 * 60000 };
+    const r = await fetch(GMAIL_API_BASE + path, { headers: { Authorization: 'Bearer ' + LP_TOKEN.t } });
+    if (r.status === 401 && !i) { LP_TOKEN = null; continue; }
+    if (!r.ok) throw new Error('Gmail answered ' + r.status);
+    return r.json();
+  }
+}
+async function lpCheckMail(env, since) {
+  const DB = env.DB, q = 'to:' + LP_ADDRESS + ' has:attachment after:' + since;
+  const l = ((await lpGmail(env, '/messages?maxResults=50&q=' + encodeURIComponent(q))).messages || []).map(m => m.id);
+  if (!l.length) return;
+  const had = new Set(((await DB.prepare('SELECT DISTINCT gmail_id g FROM lp_jobs WHERE gmail_id IN (' + l.map(() => '?').join(',') + ')').bind(...l).all()).results || []).map(r => r.g));
+  const fresh = l.filter(x => !had.has(x)).reverse().slice(0, 10);   // oldest first; the rest on the next check
+  if (!fresh.length) return;
+  const list = await lpSenders(DB), add = DB.prepare('INSERT OR IGNORE INTO lp_jobs (gmail_id, part, name, sender, at, state, note) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  for (const id of fresh) {
+    const m = await lpGmail(env, '/messages/' + id + '?format=full');
+    const at = Math.floor(Number(m.internalDate) / 1000), from = lpFrom(m), subj = pcText(lpHead(m, 'subject')[0], 120);
+    const to = ['to', 'cc', 'bcc', 'delivered-to'].flatMap(h => lpHead(m, h)).join(' ').toLowerCase();
+    const whole = (state, note) => add.bind(id, '', subj, from.slice(0, 120), at, state, note).run();
+    if (!to.includes(LP_ADDRESS) || at < since) { await whole('skip', null); continue; }
+    if (!lpAllowed(from, list)) { await whole('blocked', 'This sender is not on the allowed list'); continue; }
+    if (!lpReal(m, from)) { await whole('blocked', 'Google could not confirm the sender is real'); continue; }
+    const pdfs = lpPdfs(m.payload);
+    if (!pdfs.length) { await whole('nopdf', 'No PDF in this mail'); continue; }
+    await DB.batch(pdfs.map(p => add.bind(id, p.part, pcText(p.name, 120), from.slice(0, 120), at, p.size > LP_MAX ? 'error' : 'new', p.size > LP_MAX ? 'The PDF is bigger than 15 MB' : null)));
+  }
+}
+async function lpPc(env, request) {
+  const key = request.headers.get('X-PC-Key') || '';
+  return /^[0-9a-f]{64}$/.test(key) ? env.DB.prepare('SELECT * FROM lp_pcs WHERE key_hash = ? AND active = 1').bind(await lpHash(key)).first() : null;
+}
+async function lpPair(env, b) {
+  const code = String(b.code || '').toUpperCase().replace(/[^A-Z0-9]/g, ''), now = lpNow(), key = randomHex(32);
+  if (code.length !== 8) return { ok: false, error: 'The code has 8 letters and numbers' };
+  const h = await lpHash(code), d = await env.DB.prepare('SELECT id, pc FROM lp_pcs WHERE code_hash = ? AND code_until > ? AND active = 1').bind(h, now).first();
+  if (!d) return { ok: false, error: 'This code is wrong or too old. Make a new one on the Label Printer page.' };
+  const r = await env.DB.prepare('UPDATE lp_pcs SET key_hash = ?, code_hash = NULL, code_until = NULL, printer = ?, version = ?, last_seen = ?, joined_at = ?, problem = NULL WHERE id = ? AND code_hash = ?')
+    .bind(await lpHash(key), pcText(b.printer, 80), pcText(b.version, 20), now, now, d.id, h).run();
+  if (!r.meta || !r.meta.changes) return { ok: false, error: 'This code was just used' };
+  await env.DB.prepare('UPDATE lp_pcs SET active = 0, key_hash = NULL, code_hash = NULL WHERE id <> ?').bind(d.id).run();   // one printer PC only, so nothing prints twice
+  return { ok: true, key, pc: d.pc, address: LP_ADDRESS };
+}
+async function lpPoll(env, d, b) {
+  const DB = env.DB, now = lpNow(), problem = pcText(b.problem, 160) || null, printer = pcText(b.printer, 80), ver = pcText(b.version, 20);
+  const up = LP_APP_SHA ? { v: LP_APP_VERSION, sha: LP_APP_SHA, url: LP_APP_URL } : null;
+  if (now - (d.last_seen || 0) >= 55 || problem !== d.problem || printer !== d.printer || ver !== d.version)
+    await DB.prepare('UPDATE lp_pcs SET last_seen = ?, problem = ?, printer = ?, version = ? WHERE id = ?').bind(now, problem, printer, ver, d.id).run();
+  let mail = null;
+  try { await lpCheckMail(env, Math.max(d.joined_at || now, now - LP_OLD)); } catch (e) { console.error('label printer mail check:', e.message); mail = 'The mailbox could not be read: ' + String(e.message).slice(0, 100); }
+  const open = (await DB.prepare("SELECT id, name, run, state, sent_at, at FROM lp_jobs WHERE state IN ('new', 'sent') ORDER BY at, id LIMIT 50").all()).results || [];
+  const old = open.filter(j => Math.max(j.at, j.sent_at || 0) < now - LP_OLD);
+  if (old.length) await DB.batch(old.map(j => DB.prepare("UPDATE lp_jobs SET state = 'old', note = 'Waited over a day, so it was not printed' WHERE id = ?").bind(j.id)));
+  if (problem) return { ok: true, jobs: [], mail, up };          // printer off or paused: the labels wait here
+  const go = open.filter(j => !old.includes(j) && (j.state === 'new' || j.sent_at < now - 120)).slice(0, 10);   // sent but no answer in 2 min: again (the PC knows what it already printed)
+  if (go.length) await DB.batch(go.map(j => DB.prepare("UPDATE lp_jobs SET state = 'sent', sent_at = ? WHERE id = ?").bind(now, j.id)));
+  return { ok: true, jobs: go.map(j => ({ id: j.id, run: j.run, name: j.name })), mail, up };
+}
+async function lpFile(env, id) {
+  const j = await env.DB.prepare("SELECT gmail_id, part FROM lp_jobs WHERE id = ? AND state = 'sent'").bind(id).first();
+  if (!j) return json({ ok: false, error: 'Not found' }, 404);
+  const m = await lpGmail(env, '/messages/' + j.gmail_id + '?format=full'), p = lpPdfs(m.payload).find(x => x.part === j.part);
+  if (!p) return json({ ok: false, gone: true, error: 'The PDF is no longer in the mailbox' }, 404);
+  const data = p.body.data || (await lpGmail(env, '/messages/' + j.gmail_id + '/attachments/' + p.body.attachmentId)).data;
+  const bin = atob(base64UrlToBase64(data)), u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return new Response(u, { headers: { ...CORS, 'Content-Type': 'application/pdf', 'Cache-Control': 'no-store' } });
+}
+async function lpRoute(env, act, body, url, user, request) {
+  await ensureLpTables(env.DB);
+  const DB = env.DB, b = body || {}, now = lpNow();
+  if (request.method !== 'POST' && act !== 'lpStatus') return json({ ok: false, error: 'Not found' }, 404);
+  if (act === 'lpPair') { const r = await lpPair(env, b); return json(r, r.ok ? 200 : 400); }
+  if (act === 'lpPoll' || act === 'lpFile' || act === 'lpDone') {
+    const d = await lpPc(env, request);
+    if (!d) return json({ ok: false, off: true, error: 'This PC is switched off on the Label Printer page' }, 403);
+    if (act === 'lpPoll') return json(await lpPoll(env, d, b));
+    if (act === 'lpFile') return lpFile(env, Number(b.id) || 0);
+    await DB.prepare("UPDATE lp_jobs SET state = ?, done_at = ?, pages = ?, note = ? WHERE id = ? AND run = ? AND state = 'sent'")
+      .bind(b.done === true ? 'done' : 'error', now, Number.isInteger(b.pages) ? b.pages : null, pcText(b.note, 160) || null, Number(b.id) || 0, Number(b.run) || 0).run();
+    return json({ ok: true });
+  }
+  if (!user || user.role !== 'admin') return json({ ok: false, error: 'Please log in again' }, 401);
+  const by = String(user.username).toLowerCase();
+  if (act === 'lpStatus') {
+    const pc = await DB.prepare('SELECT id, pc, printer, last_seen, joined_at, problem, version, code_until, key_hash IS NOT NULL AS joined FROM lp_pcs WHERE active = 1 ORDER BY (key_hash IS NOT NULL) DESC, id DESC LIMIT 1').first();
+    const jobs = (await DB.prepare("SELECT id, name, sender, at, state, done_at, pages, note, run FROM lp_jobs WHERE state <> 'skip' ORDER BY at DESC, id DESC LIMIT 60").all()).results || [];
+    return json({ ok: true, now, address: LP_ADDRESS, senders: await lpSenders(DB), pc: pc || null, jobs });
+  }
+  if (act === 'lpAdd') {
+    const pc = pcText(b.pc, 40), c = await pcNewCode();
+    if (!pc) return json({ ok: false, error: 'Type a name for the PC' }, 400);
+    await DB.prepare('DELETE FROM lp_pcs WHERE key_hash IS NULL').run();   // unused codes
+    await DB.prepare('INSERT INTO lp_pcs (pc, code_hash, code_until, by_user) VALUES (?, ?, ?, ?)').bind(pc, await lpHash(c.code.replace('-', '')), c.until, by).run();
+    return json({ ok: true, code: c.code });
+  }
+  if (act === 'lpOff') { await DB.prepare('UPDATE lp_pcs SET active = 0, key_hash = NULL, code_hash = NULL WHERE id = ?').bind(Number(b.id) || 0).run(); return json({ ok: true }); }
+  if (act === 'lpSendersSave') {
+    const l = [...new Set((Array.isArray(b.senders) ? b.senders : []).map(x => String(x).trim().toLowerCase()).filter(Boolean))];
+    const bad = l.find(x => !/^[^\s@<>,"']*@[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(x));
+    if (bad) return json({ ok: false, error: 'This is not a mail address: ' + bad.slice(0, 60) }, 400);
+    if (!l.length || l.length > 50) return json({ ok: false, error: 'Keep 1 to 50 addresses' }, 400);
+    await DB.prepare("INSERT INTO lp_set (k, v, by_user) VALUES ('senders', ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, by_user = excluded.by_user").bind(JSON.stringify(l), by).run();
+    return json({ ok: true, senders: l });
+  }
+  if (act === 'lpAgain') {
+    const r = await DB.prepare("UPDATE lp_jobs SET state = 'new', run = run + 1, sent_at = NULL, done_at = NULL, pages = NULL, note = NULL, at = ? WHERE id = ? AND part <> '' AND state IN ('done', 'error', 'old')").bind(now, Number(b.id) || 0).run();
+    return r.meta && r.meta.changes ? json({ ok: true }) : json({ ok: false, error: 'This one cannot be printed again' }, 400);
+  }
+  return json({ ok: false, error: 'Not found' }, 404);
+}
+
 const portalWorker = {
   async fetch(request, env, ctx) {
     const res = await portalWorker.handle(request, env, ctx);
@@ -3838,6 +4017,7 @@ const portalWorker = {
       perfNote(request, act, body, url, authResult.user);
       if (/^perf[A-Z]/.test(act || '')) return await perfRoute(env, act, body, url, authResult.user, request.method);
       if (/^pc[A-Z]/.test(act || '')) return await pcRoute(env, act, body, url, authResult.user, request, ctx);   // Team Day (30-Dec-2026)
+      if (/^lp[A-Z]/.test(act || '')) return await lpRoute(env, act, body, url, authResult.user, request);   // Label Printer (31-Dec-2026)
 
       // ══ CC INWARD (05-Dec-2026) ═══════════════════════════════════════
       // Customer Care "Received" → the unit is queued here (UC SKU, qty, GOOD/BAD).
