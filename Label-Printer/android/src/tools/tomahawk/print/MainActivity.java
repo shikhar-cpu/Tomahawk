@@ -59,17 +59,24 @@ public class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); take(i); }
 
     String ip() { return set.getString("ip", ""); }
+    String a4() { return set.getString("a4ip", ""); }
     int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
     // ── the screen ──
     void draw() {
         body.removeAllViews();
-        text("Label printer", 24, true, INK, 0);
+        text("Printers", 24, true, INK, 0);
         LinearLayout c = card();
-        text(c, "PRINTER", 11, true, QUIET, 0);
+        text(c, "LABEL PRINTER (4 x 6 inch)", 11, true, QUIET, 0);
         text(c, ip().isEmpty() ? "Not chosen yet" : set.getString("name", "Printer"), 18, true, INK, 4);
         if (!ip().isEmpty()) text(c, ip(), 14, false, QUIET, 0);
         button(c, ip().isEmpty() ? "Find the printer" : "Change printer", false, new View.OnClickListener() { public void onClick(View v) { find(true); } });
+        // The A4 printer is only added for now, nothing prints on it (user, 31-Dec-2026)
+        c = card();
+        text(c, "OFFICE PRINTER (A4)", 11, true, QUIET, 0);
+        text(c, a4().isEmpty() ? "Not added yet" : set.getString("a4name", "Office printer"), 18, true, INK, 4);
+        if (!a4().isEmpty()) { text(c, a4(), 14, false, QUIET, 0); button(c, "Check the connection", false, new View.OnClickListener() { public void onClick(View v) { checkA4(); } }); }
+        button(c, a4().isEmpty() ? "Add the Epson" : "Change office printer", false, new View.OnClickListener() { public void onClick(View v) { findA4(); } });
         if (!note.isEmpty()) { TextView n = text(body, note, 16, true, noteColor, 14); n.setTag("note"); }
 
         c = card();
@@ -92,7 +99,7 @@ public class MainActivity extends Activity {
             button(c, "Choose another PDF", false, new View.OnClickListener() { public void onClick(View v) { choose(); } });
         }
         c = card();
-        text(c, "Check the printer", 18, true, INK, 0);
+        text(c, "Check the label printer", 18, true, INK, 0);
         button(c, "Print a test label (4 x 6 inch)", false, new View.OnClickListener() { public void onClick(View v) { test(); } });
         button(c, "New roll: learn the label size", false, new View.OnClickListener() { public void onClick(View v) { learn(); } });
         button(c, set.getBoolean("turned", false) ? "Label direction: turned" : "Label direction: normal", false, new View.OnClickListener() { public void onClick(View v) { set.edit().putBoolean("turned", !set.getBoolean("turned", false)).apply(); draw(); } });
@@ -159,6 +166,33 @@ public class MainActivity extends Activity {
                 if (i < found.size()) use(found.get(i).ip, found.get(i).tsc() ? found.get(i).name : "Label printer"); else type();
             } }).show();
         } });
+    }
+    List<Office.Info> offices;
+    void findA4() {
+        final String me = myIp(); if (me == null) { say("Connect this phone to the Wi-Fi first", BAD); return; }
+        work("Looking for the office printer...", new Job() { public String run() { offices = Office.find(me); return ""; } }, new Runnable() { public void run() {
+            List<String> l = new ArrayList<String>(); for (Office.Info f : offices) l.add(f.name + "\n" + f.ip); l.add("Type the address");
+            new AlertDialog.Builder(MainActivity.this).setTitle(offices.isEmpty() ? "No office printer found on this Wi-Fi" : "Choose the office printer").setItems(l.toArray(new String[0]), new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int i) {
+                if (i < offices.size()) useA4(offices.get(i)); else typeA4();
+            } }).show();
+        } });
+    }
+    void typeA4() {
+        final EditText e = new EditText(this); e.setHint("192.168.1.60"); e.setText(a4()); e.setInputType(InputType.TYPE_CLASS_PHONE);
+        new AlertDialog.Builder(this).setTitle("Address of the office printer").setView(e).setNegativeButton("Cancel", null).setPositiveButton("Save", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int i) {
+            String s = e.getText().toString().trim(); if (s.matches("\\d{1,3}(\\.\\d{1,3}){3}")) lookA4(s, true); else say("The address looks like 192.168.1.60", BAD);
+        } }).show();
+    }
+    void useA4(Office.Info f) { set.edit().putString("a4ip", f.ip).putString("a4name", f.name).apply(); String t = f.trouble(); if (t.isEmpty()) say("Office printer added and connected", GOOD); else say("Office printer added. " + t, BAD); }
+    void checkA4() { lookA4(a4(), false); }
+    void lookA4(final String ip, final boolean add) {
+        if (!onWifi()) { say("Connect this phone to the Wi-Fi first", BAD); return; }
+        final Office.Info[] got = new Office.Info[1];
+        work("Asking the office printer...", new Job() { public String run() throws Exception {
+            try { got[0] = Office.ask(ip); } catch (java.io.IOException e) { throw new Tsc.Trouble("The office printer does not answer. Is it on, and on the same Wi-Fi as this phone?"); }
+            if (got[0] == null) throw new Tsc.Trouble("No office printer answers at " + ip);
+            String t = got[0].trouble(); if (!add && !t.isEmpty()) throw new Tsc.Trouble(t); String h = got[0].hint(); return "Office printer is connected and ready" + (h.isEmpty() ? "" : ". " + h);
+        } }, add ? new Runnable() { public void run() { useA4(got[0]); } } : null);
     }
     void type() {
         final EditText e = new EditText(this); e.setHint("192.168.1.50"); e.setText(ip()); e.setInputType(InputType.TYPE_CLASS_PHONE);

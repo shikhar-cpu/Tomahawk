@@ -24,7 +24,7 @@ public final class Tsc {
     /** Lets the app keep printer traffic on the Wi-Fi, even when Android prefers mobile data. */
     public interface Bind { void to(Socket s) throws IOException; }
     public static volatile Bind bind;
-    private static Socket socket() throws IOException { Socket s = new Socket(); Bind b = bind; if (b != null) try { b.to(s); } catch (IOException e) { s.close(); throw e; } return s; }
+    static Socket socket() throws IOException { Socket s = new Socket(); Bind b = bind; if (b != null) try { b.to(s); } catch (IOException e) { s.close(); throw e; } return s; }
 
     /** One label as dots: 1 bit each, 1 = white, 0 = black, rows filled up to whole bytes with white. */
     public static final class Page {
