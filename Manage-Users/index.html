@@ -512,6 +512,8 @@ details.adv div{display:flex;gap:16px;align-items:center;justify-content:space-b
 @media(max-width:640px){.mu{padding:16px 14px 40px}.bar input{width:100%;margin:0}.bar{display:grid;grid-template-columns:1fr 1fr}.bar input{grid-column:1/-1}.r{padding:14px}.dr{width:100%}.apps{grid-template-columns:1fr}
 details.adv div{flex-direction:column;align-items:flex-start}.mu-top{flex-wrap:nowrap}}
 .r .b:disabled,.df .b:disabled{opacity:.55;cursor:default}
+.lk{border:1px solid var(--border-default);border-radius:10px;padding:12px 14px;font-size:13.5px;word-break:break-all;line-height:1.5;background:var(--bg-raised);margin-bottom:12px}
+#pw .q{margin-bottom:10px}
 </style>
 
 </head>
@@ -559,7 +561,7 @@ details.adv div{flex-direction:column;align-items:flex-start}.mu-top{flex-wrap:n
 <main class="mu">
   <div class="mu-top"><div><h1>Manage Users</h1><div class="mu-sub">Choose what each team member can do in the Operations Portal</div></div>
   <button class="b" id="refresh-btn">Refresh</button></div>
-  <div class="rule"><span><b>New person?</b> SK makes their login on the team site and links it to this portal. They open the portal once, and then show here under <b>Needs rights</b>. Names, usernames and passwords are changed on the team site only.</span></div>
+  <div class="rule"><span><b>New person?</b> SK makes their login on the team site and links it to this portal. They open the portal once, and then show here under <b>Needs rights</b>. For a new password, open the person and press <b>Reset password</b>.</span></div>
   <div class="bar"><span id="tabs" style="display:contents"></span><input id="q" placeholder="Search name or username" autocomplete="off"></div>
   <div class="list" id="list"></div>
   <details class="adv"><summary>Advanced: login check for all apps</summary><div><span>Auth enforcement is <b id="enforce-status">&hellip;</b>. Turn it on only after every app is tested, or the team can be locked out.</span><button class="b" id="enforce-toggle-btn" disabled>&hellip;</button></div></details>
@@ -621,12 +623,22 @@ details.adv div{flex-direction:column;align-items:flex-start}.mu-top{flex-wrap:n
     return res.json();
   }
 
+  // SK's team site: password links (his request 314). Works only on team.tomahawk.tools with the admin's own team login.
+  async function teamApi(what, body) {
+    if (location.hostname !== 'team.tomahawk.tools') return { ok: false, error: 'Open this page on team.tomahawk.tools to reset a password.' };
+    let res;
+    try { res = await fetch('/login?team=' + what, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { cache: 'no-store' }); }
+    catch (e) { return { ok: false, error: 'Could not reach the team site. Try again.' }; }
+    const r = await res.json().catch(() => null);
+    return !r ? { ok: false, error: 'The team site did not answer. Log in there again, then press Refresh.' } : r.ok ? r : { ok: false, error: r.error || 'The team site refused this.' };
+  }
+
   const $ = id => document.getElementById(id);
   const gate = $('gate'), denied = $('denied'), app = $('app');
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
   const appName = slug => (APP_LIST.find(a => a.slug === slug) || { name: slug }).name;
 
-  let users = [], tab = 'all', query = '', cur = null, loadNo = 0;
+  let team = null, linkOpen = false, users = [], tab = 'all', query = '', cur = null, loadNo = 0;
 
   const TABS = {
     all:  ['Everyone', () => true],
@@ -653,6 +665,7 @@ details.adv div{flex-direction:column;align-items:flex-start}.mu-top{flex-wrap:n
 
   async function loadUsers() {
     const no = ++loadNo;
+    team = teamApi('list');   // who can get a password link; the list does not wait for it
     $('list').innerHTML = '<div style="padding:4px 18px">' + skList(6) + '</div>';
     let res;
     try { res = await api('muList', { method: 'POST', body: {} }); }
@@ -696,13 +709,44 @@ details.adv div{flex-direction:column;align-items:flex-start}.mu-top{flex-wrap:n
         (k === 'custom' ? `<div class="apps" id="apps" style="${u.role === 'custom' ? '' : 'display:none'}">` + APP_LIST.map(a =>
           `<label><input type="checkbox" value="${a.slug}" ${u.apps.includes(a.slug) ? 'checked' : ''}>${a.name}</label>`).join('') + '</div>' : '')).join('') +
         (u.me ? '<p class="q">You cannot change your own rights.</p>' : '') +
-        `<p class="lb">Mobile for Call customer (optional)</p><input class="t" id="phone" type="tel" inputmode="numeric" maxlength="14" placeholder="10-digit mobile. This phone rings first." value="${esc(u.phone)}">`;
+        `<p class="lb">Mobile for Call customer (optional)</p><input class="t" id="phone" type="tel" inputmode="numeric" maxlength="14" placeholder="10-digit mobile. This phone rings first." value="${esc(u.phone)}">` + (u.me ? '' : '<p class="lb">Password</p><div id="pw"><p class="q">Checking&hellip;</p></div>');
+      if (!u.me) drawPassword(u);
       $('df').innerHTML = '<button class="b main" data-save>Save</button>' + offBtn;
       $('df').style.display = '';
     }
     $('shade').hidden = false;
   }
-  function closePanel() { $('shade').hidden = true; cur = null; }
+  function closePanel() { $('shade').hidden = true; cur = null; linkOpen = false; }
+
+  // Password part of the panel: a button when the team site lists this login, else its reason
+  async function drawPassword(u) {
+    const t = await team; if (cur !== u || !$('pw')) return;
+    const l = t.ok && (t.logins || []).find(x => String(x.name).toLowerCase() === u.u.toLowerCase());
+    $('pw').innerHTML = !t.ok ? '<p class="q">' + esc(t.error) + '</p>' : !l ? '<p class="q">SK changes the password of this login.</p>'
+      : '<p class="q">You get a link to send to the person. They choose the new password with it.</p><button class="b" data-link>Reset password</button>';
+  }
+  async function newLink(btn) {
+    const u = cur;
+    if (!confirm('Make a new password link for ' + u.n + '?\nIt works once, for 30 minutes. Any older link stops working.')) return;
+    btn.disabled = true;
+    const r = await teamApi('link', { name: u.u });
+    btn.disabled = false;
+    if (!r.ok || !/^https:\/\/team\.tomahawk\.tools\//.test(r.link || '')) { toast(r.error || 'No link came back. Try again.'); return; }
+    if (cur && cur !== u) closePanel();
+    showLink(u, r.link, Date.now() + (r.expires_in || 1800) * 1000);
+  }
+  // The one-time link is only on this screen, never saved. This screen closes only with Close.
+  function showLink(u, link, until) {
+    cur = u; linkOpen = true;
+    const time = new Date(until).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' }).toUpperCase();
+    const text = `Hi ${u.n.split(' ')[0]}, please open this link and choose your new password for the Tomahawk portal (at least 10 characters). It works once, till ${time} today.\n${link}\nYour username: ${u.u}`;
+    $('dh').innerHTML = who(u) + '<button class="b sm" data-close>Close</button>';
+    $('db').innerHTML = `<div class="rule"><span><b>The password link is ready.</b> Send it to ${esc(u.n)} now. It works once, <b>till ${esc(time)}</b>.</span></div>
+      <p class="lb">Password link</p><div class="lk">${esc(link)}</div>
+      <p class="q">The link is shown only here. If you close this or the time runs out, make a new one. The old password works until the new one is saved.</p>`;
+    $('df').innerHTML = `<button class="b main" data-copy>Copy message</button><a class="b" style="display:flex;align-items:center;text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/${/^\d{10}$/.test(u.phone) ? '91' + u.phone : ''}?text=${encodeURIComponent(text)}">WhatsApp</a>`;
+    $('df').style.display = ''; $('df').dataset.text = text; $('shade').hidden = false;
+  }
 
   async function send(btn, action, body, done) {
     btn.disabled = true;
@@ -727,12 +771,14 @@ details.adv div{flex-direction:column;align-items:flex-start}.mu-top{flex-wrap:n
   $('list').addEventListener('click', e => { const b = e.target.closest('[data-open]'); if (b) openPanel(users[b.dataset.open]); });
   $('shade').addEventListener('change', e => { if (e.target.name === 'role') $('apps').style.display = e.target.value === 'custom' ? '' : 'none'; });
   $('shade').addEventListener('click', e => {
-    if (e.target === $('shade') || e.target.closest('[data-close]')) { closePanel(); return; }
+    if ((e.target === $('shade') && !linkOpen) || e.target.closest('[data-close]')) { closePanel(); return; }
     const b = e.target.closest('button'); if (!b || !cur) return;
     if ('save' in b.dataset) save(b);
+    else if ('link' in b.dataset) newLink(b);
+    else if ('copy' in b.dataset) Promise.resolve().then(() => navigator.clipboard.writeText($('df').dataset.text)).then(() => toast('Copied'), () => toast('Could not copy. Select the link and copy it.'));
     else if ('off' in b.dataset && confirm('Switch off portal access for ' + cur.n + '? They are logged out at once.')) send(b, 'muOff', { id: cur.id }, cur.n + ' is switched off');
   });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') closePanel(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !linkOpen) closePanel(); });
 
   // Auth enforcement (same Worker actions as before)
   let enforceOn = false;
