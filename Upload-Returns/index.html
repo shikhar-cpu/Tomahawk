@@ -9,12 +9,14 @@
 <meta name="theme-color" content="#181818">
 <script src="/Tomahawk/Team-App/install.js" defer></script>
 <script src="/Tomahawk/Team-App/account.js?v=3"></script>
+<script src="/Tomahawk/Upload-Returns/queue.js?v=1"></script>
 <link rel="preconnect" href="https://tomahawk-returns.naimuddin.workers.dev" crossorigin>
 <link rel="apple-touch-icon" href="/Tomahawk/Team-App/icon-192.png">
 <link rel="preload" href="/Tomahawk/assets/fonts/Manrope-var.woff2" as="font" type="font/woff2" crossorigin>
 <!-- Returns (31-Dec-2026, Naimuddin). Card "Returns" of the role "Sales & Purchase" in the staff app: photo of the handwritten Returns Slip.
   It becomes the same draft on Returns Upload as a photo in the WhatsApp group "All Returns"; the office checks it there and pushes.
-  Worker: rslipFromApp (rslipUpload, rslipMine). Page pattern: ITC-Purchase. -->
+  Back to back (1-Jan-2027, Naimuddin): the camera stays open, photos wait on the phone (queue.js), go up and are read in the background.
+  Worker: rslipFromApp (rslipUpload save, rslipNext, rslipMine). Page pattern: ITC-Purchase. -->
 <style>
 @font-face{font-family:Manrope;src:url('/Tomahawk/assets/fonts/Manrope-var.woff2') format('woff2');font-weight:200 800;font-display:swap}
 :root{--ground:#FAFAF7;--card:#FFF;--ink:#181818;--quiet:#6E6E68;--line:#E4E4DE;--hero:#F7A600;--soft:#FCEFCF;--icon:#8A5F00}
@@ -74,6 +76,10 @@ h2{font-size:16px;font-weight:700;margin:24px 0 12px}
 
 .full{text-align:center;padding-top:5vh}.full .big{width:128px;height:128px;stroke-width:1.6;color:var(--ok)}.full .w{color:var(--bad)}.full h1{margin:14px 0 6px}
 .no{display:inline-block;margin-top:14px;padding:14px 20px;border-radius:14px;background:var(--soft);font-size:24px;font-weight:800;letter-spacing:.01em}.no small{display:block;font-size:13px;font-weight:600;color:var(--quiet);letter-spacing:0}.act{max-width:520px;margin:18px auto 0;display:grid;gap:10px}.li .i{color:var(--quiet)}.li.g .i{color:var(--ok)}@media(max-width:380px){.li{flex-wrap:wrap}.li>div{flex:1 0 calc(100% - 40px)}.li .pill{margin-left:36px}}
+.li img.th,.li .th{width:48px;height:48px;border-radius:8px;object-fit:cover;flex:none;background:var(--line)}.pill.w{background:var(--line);color:var(--quiet)}button.li{min-height:72px;font:inherit}.li .pill{text-align:center}
+.shot{display:block;max-width:min(100%,260px);max-height:38vh;margin:14px auto 0;border-radius:12px;border:1px solid var(--line)}
+#cam .cnt{position:absolute;left:var(--pad);top:calc(14px + env(safe-area-inset-top));padding:8px 14px;border-radius:999px;background:rgba(0,0,0,.65);font-weight:700;font-size:15px;align-items:center}
+#cam .cnt img{width:34px;height:34px;border-radius:6px;object-fit:cover}#flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}#flash.on{opacity:.85}#flash:not(.on){transition:opacity .25s}
 </style>
 </head>
 <body>
@@ -87,8 +93,8 @@ h2{font-size:16px;font-weight:700;margin:24px 0 12px}
 <button id="theme" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg><span></span></button>
 <button id="out" class="out" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 20H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4M16 16.500l4-4.500-4-4.500M20 12H10"/></svg><span></span></button></div></div></header>
 <main id="v"></main>
-<input type="file" id="file" accept="image/*" hidden>
-<div id="cam" hidden><video id="video" playsinline muted autoplay></video><p id="tip"></p><div><button class="b" id="cam-x" type="button"></button><button class="b y" id="snap" type="button" style="background:var(--hero);color:#181818"></button></div></div>
+<input type="file" id="file" accept="image/*" multiple hidden>
+<div id="cam" hidden><video id="video" playsinline muted autoplay></video><span id="flash"></span><div class="cnt" id="cnt" role="status" hidden><img id="cnt-i" alt=""><span id="cnt-t"></span></div><p id="tip"></p><div><button class="b" id="cam-x" type="button"></button><button class="b y" id="snap" type="button" style="background:var(--hero);color:#181818"></button></div></div>
 <div id="wait" role="alert" hidden><i></i><span id="wait-t"></span></div>
 <div class="toast" id="toast" role="status"></div>
 <script>
@@ -103,8 +109,10 @@ const sess = () => { try { return JSON.parse(localStorage.getItem(KEY) || 'null'
 const P = { ok: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.700 2.700L16 9.500"/>', warn: '<path d="M12 4l9 16H3zM12 10v4M12 17v.01"/>', cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.500"/>', pic: '<path d="M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4"/><circle cx="15" cy="9" r="1.200"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>' };
 const ic = (k, c) => `<svg class="i ${c || ''}" viewBox="0 0 24 24" aria-hidden="true">${P[k]}</svg>`;
 
-// view: home | item. D = my slips, cur = the slip just sent, lost = a photo that is not saved yet
-let view = '', D = null, cur = null, failed = '', busy = false, leaving = false, over = false, tm, lost = null;
+// view: home | item. D = my slips on the server, cur = the slip that is open. Photos that wait on the phone: Q (queue.js)
+const Q = window.ReturnsQueue;
+let view = '', D = null, cur = null, failed = '', busy = false, leaving = false, over = false, tm;
+let gone = []; try { gone = JSON.parse(localStorage.getItem('ret_gone') || '[]'); } catch (e) {}
 const say = m => { $('toast').textContent = m; $('toast').classList.add('on'); clearTimeout(tm); tm = setTimeout(() => $('toast').classList.remove('on'), 4000); };
 const hold = t => { $('wait').hidden = !t; $('wait-t').textContent = t || ''; };
 const NET = () => T('No connection. Try again.', 'कनेक्शन नहीं है। फिर कोशिश करें।');
@@ -139,10 +147,20 @@ function testBar(on) {
   const m = document.querySelector('#v'); m.parentNode.insertBefore(e, m);
 }
 let loadNo = 0;
+let asked = 0;   // when the list on the screen was asked for
 async function load() {
-  const my = ++loadNo, r = await api('rslipMine', {}); if (my !== loadNo) return;
-  if (r.ok) { D = r.list; testBar(r.test_mode); if (!lost) failed = ''; } else if (!lost) failed = r.error || NET();
+  const my = ++loadNo, t = Date.now(), r = await api('rslipMine', { all: 1 }); if (my !== loadNo) return;
+  if (r.ok) { D = r.list; asked = t; testBar(r.test_mode); failed = ''; if (D.some(reads)) Q.read(); } else if (!D) failed = r.error || NET();
   if (view === 'home') draw();
+}
+const reads = x => x.status === 'unread' && !x.return_no;
+// One list: photos still on the phone, then what the server has. The small picture shows which slip got which number.
+function rows() {
+  const own = Q.list(), pic = {}; own.forEach(x => { pic[x.id] = x.thumb; });
+  const srv = (D || []).filter(x => !gone.includes(x.up)), has = new Set((D || []).map(x => x.up));
+  return own.filter(x => !has.has(x.id) && (x.state !== 'saved' || x.savedAt >= asked)).reverse()
+    .map(x => ({ up: x.id, at: new Date(x.at).toISOString().slice(0, 19), status: x.state === 'saved' ? 'unread' : x.state, err: x.err, mem: x.mem, thumb: x.thumb }))
+    .concat(srv.map(x => ({ ...x, at: x.created_at, thumb: pic[x.up] })));
 }
 const img1 = src => new Promise(ok => { if (!src) return ok(null); const i = new Image(), t = setTimeout(() => ok(null), 6000); if (!/^data:/.test(src)) i.crossOrigin = 'anonymous'; i.onload = () => { clearTimeout(t); ok(i); }; i.onerror = () => { clearTimeout(t); ok(null); }; i.src = src; });
 
@@ -156,52 +174,58 @@ async function camStart() {
     const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1920 } } });
     if (my !== camNo) return st.getTracks().forEach(t => t.stop());
     enter(); stream = st; $('video').srcObject = st; $('cam').hidden = false;
-    $('tip').textContent = T('Keep the full page inside', 'पूरा पेज दिखना चाहिए'); $('cam-x').textContent = T('Close', 'बंद करें'); $('snap').textContent = T('Take photo', 'फोटो लें');
+    $('tip').textContent = T('Keep the full page inside', 'पूरा पेज दिखना चाहिए'); shots = 0; count(); $('snap').textContent = T('Take photo', 'फोटो लें');
   } catch (e) { say(T('The camera did not open. Choose a photo instead.', 'कैमरा नहीं खुला। गैलरी से फोटो चुनें।')); }
 }
+let shots = 0;
+function count(thumb) {
+  $('cnt').hidden = !shots; if (thumb) $('cnt-i').src = thumb; $('cnt-t').textContent = T(shots + (shots === 1 ? ' photo taken' : ' photos taken'), shots + ' फोटो ली गई');
+  $('cam-x').textContent = shots ? T('Done', 'हो गया') : T('Close', 'बंद करें'); $('tip').textContent = shots ? T('Saved. Take the next slip', 'सेव हो गई। अगली स्लिप की फोटो लें') : T('Keep the full page inside', 'पूरा पेज दिखना चाहिए');
+}
+function small(src, w, h) { const k = 132 / Math.min(w, h), c = document.createElement('canvas'); c.width = c.height = 132; c.getContext('2d').drawImage(src, (132 - w * k) / 2, (132 - h * k) / 2, w * k, h * k); return c.toDataURL('image/jpeg', .7); }
 function shrink(src, w, h) {
   let k = Math.min(1, 1800 / Math.max(w, h)), q = .85, out;
   do { const c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); out = c.toDataURL('image/jpeg', q); if (q > .6) q -= .1; else k *= .85; } while (out.length > 1300000);
   return out;
 }
-$('snap').onclick = () => { const v = $('video'); if (!v.videoWidth) return; const p = shrink(v, v.videoWidth, v.videoHeight); if (navigator.vibrate) navigator.vibrate(60); camStop(); send(p); };
+// The photo is kept on the phone at once and the camera stays open for the next slip
+$('snap').onclick = () => { const v = $('video'); if (!v.videoWidth || $('snap').disabled) return;
+  $('snap').disabled = true; if (navigator.vibrate) navigator.vibrate(60); $('flash').classList.add('on');
+  setTimeout(() => { try { const t = small(v, v.videoWidth, v.videoHeight); Q.add(shrink(v, v.videoWidth, v.videoHeight), t); shots++; count(t); } finally { $('flash').classList.remove('on'); setTimeout(() => { $('snap').disabled = false; }, 500); } }, 30); };
 $('file').onchange = async e => {
-  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-  const u = URL.createObjectURL(f), i = await img1(u); URL.revokeObjectURL(u);
-  if (!i) return say(T('This file is not a photo', 'यह फाइल फोटो नहीं है')); send(shrink(i, i.naturalWidth, i.naturalHeight));
+  const fs = [...e.target.files]; e.target.value = ''; let bad = 0;
+  for (const f of fs) { const u = URL.createObjectURL(f), i = await img1(u); URL.revokeObjectURL(u); if (i) Q.add(shrink(i, i.naturalWidth, i.naturalHeight), small(i, i.naturalWidth, i.naturalHeight)); else bad++; }
+  if (bad) say(T('This file is not a photo', 'यह फाइल फोटो नहीं है'));
 };
-// The same upload_id on every try: one photo is never saved twice
-async function send(photo, id) {
-  if (busy) return; busy = true; lost = { photo, id: id || (crypto.randomUUID ? crypto.randomUUID() : 'u' + Date.now() + Math.random().toString(36).slice(2) + 'xxxx') };
-  hold(T('Reading the slip. Please wait', 'स्लिप पढ़ी जा रही है। रुकिए')); let r, tries = 0;
-  for (const end = Date.now() + 300000; Date.now() < end;) {
-    r = await api('rslipUpload', { upload_id: lost.id, photo });
-    if (r.wait) { await nap(5000); continue; }
-    if (!(r.again || r.net) || ++tries > 3) break;
-    await nap(2000);
-  }
-  busy = false; hold('');
-  if (r.status === 'not_slip') { lost = null; back(); return say(T('This is not the returns slip. Take the photo again.', 'यह रिटर्न स्लिप नहीं है। फिर से फोटो लें।')); }
-  if (!r.ok || !r.draft_id) { failed = T('Not saved. ', 'सेव नहीं हुआ। ') + (r.wait || r.again ? T('Please send it again.', 'कृपया फिर भेजें।') : r.net ? NET() : r.error || NET()); back(); view = 'home'; return draw(); }
-  cur = { ...r, up: lost.id }; lost = null; failed = ''; go('item'); load();
-}
+let lt; Q.on(() => { if (view === 'home') draw(); clearTimeout(lt); lt = setTimeout(load, 400); });
+addEventListener('online', () => view === 'home' && draw()); addEventListener('offline', () => view === 'home' && draw());
 
 // ── Screens ──
-const ST = x => x.status === 'submitted' ? ['ok', 'g', T('Checked', 'चेक हो गया')] : ['clock', '', T('Office is checking', 'ऑफिस चेक कर रहा है')];
+const ST = x => x.status === 'submitted' ? ['ok', 'g', T('Checked', 'चेक हो गया')] : x.status === 'same' ? ['warn', 'r', T('Already sent', 'पहले भेजी जा चुकी है')]
+  : x.status === 'not_slip' ? ['warn', 'r', T('Take it again', 'फिर से फोटो लें')] : x.status === 'bad' ? ['warn', 'r', T('Not saved', 'सेव नहीं हुआ')]
+  : x.status === 'wait' ? ['pic', 'w', navigator.onLine ? T('Uploading', 'अपलोड हो रही है') : T('Waiting for network', 'नेटवर्क का इंतज़ार')]
+  : reads(x) ? ['pic', 'w', T('Reading', 'पढ़ी जा रही है')] : ['clock', '', T('Office is checking', 'ऑफिस चेक कर रहा है')];
+const row = (x, i) => { const s = ST(x), b = ['same', 'not_slip', 'bad'].includes(x.status), name = x.status === 'not_slip' ? T('Not a returns slip', 'यह रिटर्न स्लिप नहीं है') : x.return_no || T('Returns slip', 'रिटर्न स्लिप'), t = b ? 'button' : 'div';
+  return `<${t} class="li ${s[1]}"${b ? ` data-a="open" data-i="${esc(x.up)}"` : ''}>${x.thumb ? `<img class="th" src="${x.thumb}" alt="">` : ic(s[0])}<div><b>${esc(name)}</b><small>${x.line_count ? lineTxt(x.line_count) + ', ' : ''}${esc(when(x.at))}</small>${x.mem && x.status === 'wait' ? `<small style="color:var(--bad)">${T('Keep this page open', 'यह पेज खुला रखें')}</small>` : ''}</div><i class="pill ${s[1]}" style="font-style:normal">${s[2]}</i></${t}>`; };
 const sk = '<div class="sk"></div><div class="sk"></div><div class="sk"></div>';
 const dock = t => `<div class="dock"><button class="b y" data-a="cam">${ic('cam')}${t}</button><button class="b k" data-a="file" aria-label="${T('Choose from gallery', 'गैलरी से चुनें')}">${ic('pic')}</button></div>`;
 const S = {
   home: () => `<div class="pad"><div class="top"><div><h1>${T('Returns', 'रिटर्न')}</h1><small>${T('Take a photo of the returns slip', 'रिटर्न स्लिप की फोटो लें')}</small></div></div>
-    ${failed ? `<div class="info err" style="margin-top:16px" role="alert">${esc(failed)}</div><button class="b" data-a="${lost ? 'again' : 'reload'}">${lost ? T('Send the photo again', 'फोटो फिर भेजें') : T('Try again', 'फिर कोशिश करें')}</button>` : ''}
-    <h2>${T('Your slips', 'आपकी स्लिप')}</h2>${!D ? failed ? '' : sk : D.length ? '<div class="lists">' + D.map(x => { const s = ST(x); return `<div class="li ${s[1]}">${ic(s[0])}<div><b>${esc(x.return_no)}</b><small>${x.line_count ? lineTxt(x.line_count) + ', ' : ''}${esc(when(x.created_at))}</small></div><i class="pill ${s[1]}" style="font-style:normal">${s[2]}</i></div>`; }).join('') + '</div>' : `<p style="color:var(--quiet)">${T('No slip yet', 'अभी कोई स्लिप नहीं')}</p>`}</div>${dock(T('Take photo', 'फोटो लें'))}`,
-  item: () => { const it = cur, same = it.status === 'same', h = same ? T('This slip is already sent', 'यह स्लिप पहले भेजी जा चुकी है') : T('Slip saved', 'स्लिप सेव हो गई');
-    const p = same ? T('Nothing more to do. It was not saved a second time.', 'कुछ नहीं करना है। यह दोबारा सेव नहीं हुई।') : it.status === 'unread' ? T('The photo was not clear. The office will fill it in.', 'फोटो साफ नहीं थी। ऑफिस इसे भर देगा।') : T(lineTxt(it.lines) + ' read. The office checks it now.', lineTxt(it.lines) + ' पढ़ी गईं। अब ऑफिस चेक करेगा।');
-    return `<div class="pad"><div class="big1">${ic(same ? 'warn' : 'ok', same ? 'w' : '')}<h1>${h}</h1><p>${p}</p><div class="no"><small>${T('Purchase order number', 'परचेज ऑर्डर नंबर')}</small>${esc(it.return_no)}</div></div>
-    <div class="act">${same ? `<button class="b" data-a="diff">${T('No, this is a different slip', 'नहीं, यह दूसरी स्लिप है')}</button>` : ''}<button class="b" data-a="home">${T('See your slips', 'अपनी स्लिप देखें')}</button></div></div>${dock(T('Next slip', 'अगली स्लिप'))}`; }
+    ${failed ? `<div class="info err" style="margin-top:16px" role="alert">${esc(failed)}</div><button class="b" data-a="reload">${T('Try again', 'फिर कोशिश करें')}</button>` : ''}
+    <h2>${T('Your slips', 'आपकी स्लिप')}</h2>${(l => l.length ? '<div class="lists">' + l.map(row).join('') + '</div>' : !D ? failed ? '' : sk : `<p style="color:var(--quiet)">${T('No slip yet', 'अभी कोई स्लिप नहीं')}</p>`)(rows())}</div>${dock(T('Take photo', 'फोटो लें'))}`,
+  // Only for a photo that needs something: already sent, not a slip, not saved
+  item: () => { const it = cur, same = it.status === 'same', not = it.status === 'not_slip';
+    const h = same ? T('This slip is already sent', 'यह स्लिप पहले भेजी जा चुकी है') : not ? T('This is not the returns slip', 'यह रिटर्न स्लिप नहीं है') : T('This photo is not saved', 'यह फोटो सेव नहीं हुई');
+    const p = same ? T('Nothing more to do. It was not saved a second time.', 'कुछ नहीं करना है। यह दोबारा सेव नहीं हुई।') : not ? T('Take the photo again. The full page must be inside.', 'फिर से फोटो लें। पूरा पेज दिखना चाहिए।') : it.err || NET();
+    return `<div class="pad"><div class="big1">${ic('warn', 'w')}<h1>${h}</h1><p>${esc(p)}</p>${same && it.return_no ? `<div class="no"><small>${T('Purchase order number', 'परचेज ऑर्डर नंबर')}</small>${esc(it.return_no)}</div>` : ''}${it.thumb ? `<img class="shot" src="${it.thumb}" alt="${T('Your photo', 'आपकी फोटो')}">` : ''}</div>
+    <div class="act">${same ? `<button class="b" data-a="diff">${T('No, this is a different slip', 'नहीं, यह दूसरी स्लिप है')}</button>` : ''}${it.status === 'bad' ? `<button class="b" data-a="again">${T('Send the photo again', 'फोटो फिर भेजें')}</button>` : ''}<button class="b" data-a="remove">${T('Remove from the list', 'लिस्ट से हटाएं')}</button></div></div>${dock(same ? T('Next slip', 'अगली स्लिप') : T('Take photo', 'फोटो लें'))}`; }
 };
 const ACT = {
-  cam: () => camStart(), file: () => $('file').click(), home: () => back(), again: () => send(lost.photo, lost.id), reload: () => { failed = ''; draw(); load(); },
-  diff: async () => { if (busy) return; busy = true; hold(T('Saving', 'सेव हो रहा है')); const r = await api('rslipUpload', { upload_id: cur.up, different: 1 }); busy = false; hold(''); if (!r.ok) return say(r.error || NET()); cur = { ...r, up: cur.up }; draw(); load(); }
+  cam: () => camStart(), file: () => $('file').click(), home: () => back(), reload: () => { failed = ''; draw(); load(); },
+  open: id => { cur = rows().find(x => x.up === id); if (cur) go('item'); },
+  again: () => { Q.retry(cur.up); back(); },
+  remove: () => { gone = [cur.up, ...gone].slice(0, 60); try { localStorage.setItem('ret_gone', JSON.stringify(gone)); } catch (e) {} Q.remove(cur.up); back(); },
+  diff: async () => { if (busy) return; busy = true; hold(T('Saving', 'सेव हो रहा है')); const r = await api('rslipUpload', { upload_id: cur.up, different: 1 }); busy = false; hold(''); if (!r.ok) return say(r.error || NET()); back(); load(); }
 };
 function head() {
   const u = sess() || {}, name = TomahawkAccount.nice(u.display_name || u.username); root.lang = L;
@@ -215,23 +239,23 @@ function draw() { $('v').innerHTML = S[view](); }
 // One step above the first page, so the phone's Back button returns there and does not close the app
 const enter = () => { if (!over) { history.pushState({ ret: 1 }, ''); over = true; } };
 function go(v) { if (v !== 'home') enter(); view = v; draw(); scrollTo(0, 0); }
-function back() { if (over) history.back(); else { if (!lost) failed = ''; view = 'home'; draw(); } }
-addEventListener('popstate', () => { over = false; camStop(); if (busy) return enter(); if (!lost) failed = ''; view = 'home'; draw(); scrollTo(0, 0); });
+function back() { if (over) history.back(); else { view = 'home'; draw(); } }
+addEventListener('popstate', () => { over = false; camStop(); if (busy) return enter(); view = 'home'; draw(); scrollTo(0, 0); });
 $('cam-x').onclick = back;
-$('v').addEventListener('click', e => { const b = e.target.closest('button'); if (b && !busy && b.dataset.a) ACT[b.dataset.a](); });
+$('v').addEventListener('click', e => { const b = e.target.closest('button'); if (b && !busy && b.dataset.a) ACT[b.dataset.a](b.dataset.i); });
 const menu = on => { $('menu').hidden = !on; $('me').setAttribute('aria-expanded', String(on)); };
 $('me').onclick = () => menu($('menu').hidden);
 document.addEventListener('click', e => { if (!$('pm').contains(e.target)) menu(false); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('menu').hidden) { menu(false); $('me').focus(); } });
 $('lang').onclick = () => { L = L === 'en' ? 'hi' : 'en'; try { localStorage.setItem('tm_lang', L); } catch (e) {} head(); if (view) draw(); };
 $('theme').onclick = () => { const d = root.dataset.theme === 'dark' ? 'light' : 'dark'; root.dataset.theme = d; try { localStorage.setItem('tm_theme', d); } catch (e) {} head(); };
-$('out').onclick = async () => { if (leaving) return; leaving = true; head(); if (!await TomahawkAccount.logout()) { leaving = false; head(); say(T('No connection. You are still logged in.', 'कनेक्शन नहीं है। आप अभी लॉगिन हैं।')); } };
+$('out').onclick = async () => { if (leaving) return; if (Q.waiting().length) { Q.start(); menu(false); return say(T('Photos are still uploading. Log out after that.', 'फोटो अपलोड हो रही हैं। उसके बाद लॉग आउट करें।')); } leaving = true; head(); if (!await TomahawkAccount.logout()) { leaving = false; head(); say(T('No connection. You are still logged in.', 'कनेक्शन नहीं है। आप अभी लॉगिन हैं।')); } };
 
 let used = Date.now(); for (const t of ['pointerdown', 'keydown']) addEventListener(t, () => { used = Date.now(); }, { capture: true, passive: true });
 const idle = () => view === 'home' && !busy && !camOn() && !leaving;
 document.addEventListener('visibilitychange', () => { if (document.hidden) { if (camOn()) back(); } else if (idle()) load(); });
 setInterval(() => { if (!document.hidden && idle()) load(); }, 30000);
-TomahawkAccount.watch(() => idle() && !lost && $('menu').hidden && Date.now() - used > 60000);
+TomahawkAccount.watch(() => idle() && !Q.onlyHere() && $('menu').hidden && Date.now() - used > 60000);
 
 (async () => {
   head(); await signIn();

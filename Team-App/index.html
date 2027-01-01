@@ -25,6 +25,8 @@ if ('serviceWorker' in navigator) (() => {
 <link rel="manifest" href="manifest.json" crossorigin="use-credentials">
 <script src="/Tomahawk/Team-App/install.js" defer></script>
 <script src="/Tomahawk/Team-App/account.js?v=3"></script>
+<!-- Return slip photos that still wait on the phone go up from here too. Opened without network: the file is loaded once the network is back. -->
+<script>(function(){function q(){if(window.ReturnsQueue)return;var s=document.createElement('script');s.src='/Tomahawk/Upload-Returns/queue.js?v=1';document.head.appendChild(s)}q();addEventListener('online',q)})()</script>
 <link rel="preconnect" href="https://tomahawk-returns.naimuddin.workers.dev" crossorigin>
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta name="apple-mobile-web-app-title" content="Tomahawk Field">
