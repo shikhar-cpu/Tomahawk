@@ -270,7 +270,7 @@ const ICON = { p: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4
 const SRC = { p: id => '../ITC-Purchase/?v=2&embed=1&id=' + id, s: id => '../ITC-Purchase/?v=2&sale=1&embed=1&id=' + id, r: id => '../Returns-Verifier/?v=3&embed=1&draft=' + id };
 const FULL = { p: id => '../ITC-Purchase/?id=' + id, s: id => '../ITC-Purchase/?sale=1&id=' + id, r: id => '../Returns-Verifier/?draft=' + id };
 // filter: the open card (p, s or r), '' = none yet. D: every open sheet. wait = in Unicommerce, nothing to check now. cur = key of the opened one, like "p12"
-let D = null, cur = '', filter = '', failed = '', shownKinds = ['p', 's', 'r'], over = false, leaving = false, tm, loadNo = 0, leftAlone = false;
+let D = null, cur = '', filter = '', failed = '', shownKinds = ['p', 's', 'r'], over = false, leaving = false, tm, loadNo = 0, leftAlone = false, picked = false;   // picked: the person chose the open card, it stays until something is finished or the page is opened again
 let RP = [];   // returns already sent to Unicommerce, but QC or putaway is still open there
 
 const say = (m, bad) => { $('toast').textContent = m; $('toast').className = 'toast on' + (bad ? ' bad' : ''); clearTimeout(tm); tm = setTimeout(() => $('toast').classList.remove('on'), bad ? 7000 : 4000); };
@@ -315,11 +315,10 @@ async function putaway(id) {
   const x = RP.find(y => y.id === id); if (!x || sent.has(id)) return;
   sent.add(id); drawList();
   const a = await api('rsv_grnVerified', { id });
-  say(a.ok ? x.no + ': checking the putaway in Unicommerce' : a.error || NET, !a.ok); await loadRp(); sent.delete(id); drawList();
+  say(a.ok ? x.no + ': checking the putaway in Unicommerce' : a.error || NET, !a.ok); await loadRp(); sent.delete(id); picked = false; toPending(); drawList();
 }
 async function load() {
-  loadRp();
-  const my = ++loadNo, [p, s, r] = await Promise.all([api('itcList', {}), api('salList', {}), api('rsv_listDrafts')]); if (my !== loadNo) return;
+  const my = ++loadNo, [p, s, r] = await Promise.all([api('itcList', {}), api('salList', {}), api('rsv_listDrafts'), loadRp()]); if (my !== loadNo) return;
   const bad = [p, s, r].find(x => !x.ok); failed = bad ? bad.error || NET : '';
   if (bad && D) return drawList();   // the list on the screen stays, with the message
   const sheet = (k, l) => l.filter(x => x.status !== 'pushed' && x.status !== 'made').map(x => ({ key: k + x.id, k, id: x.id, at: x.created_at, title: x.order_no ? 'Order No. ' + x.order_no : 'Order sheet',
@@ -330,15 +329,21 @@ async function load() {
     (r.drafts || []).map(d => ({ key: 'r' + d.id, k: 'r', id: d.id, at: d.created_at, title: d.return_no || 'Returns slip', sub: d.status === 'ready' ? many(+d.line_count, 'line') : 'Not read yet', by: d.sender ? TomahawkAccount.nice(d.sender) : '', wait: false, x: '' })))
     .sort((a, b) => String(b.at).localeCompare(String(a.at)));
   if (!shownKinds.includes(filter)) filter = '';
-  if (!filter && wide.matches) filter = (todo()[0] || { k: shownKinds[0] }).k;   // PC: the card with the newest sheet opens by itself
+  toPending();
   drawList();
   if (!cur && wide.matches && !leftAlone) next();
+}
+// The open card is always one with pending work: the card with the newest sheet, else the one with a putaway to finish
+const count = k => todo().filter(x => x.k === k).length + (k === 'r' ? RP.filter(x => x.c !== 'q').length : 0);
+function toPending() {
+  if (cur || (filter && (picked || count(filter)))) return;
+  const k = (todo()[0] || {}).k || shownKinds.find(count); filter = k || filter || (wide.matches ? shownKinds[0] : '');
 }
 const inView = x => x.k === filter, todo = () => (D || []).filter(x => !x.wait);
 const li = x => `<button class="li ${x.key === cur ? 'on' : ''}" data-o="${x.key}">${x.x ? `<span class="k x">${x.x}</span>` : ''}<span class="r1"><b>${esc(x.title)}</b><small>${esc(x.sub)}</small></span><small>${esc([x.by, when(x.at)].filter(Boolean).join(', '))}</small>${x.wait ? `<small>${x.st}</small>` : ''}</button>`;
 function drawList() {
   const a = todo().filter(inView), w = (D || []).filter(x => x.wait && inView(x)), top = $('ls').scrollTop;
-  const card = k => { const n = todo().filter(x => x.k === k).length + (k === 'r' ? RP.filter(x => x.c !== 'q').length : 0);
+  const card = k => { const n = count(k);
     return `<button type="button" data-f="${k}" aria-pressed="${filter === k}"><span class="ic">${ICON[k]}</span><span class="tx"><b>${KINDS[k]}</b><small>Pending</small></span>${D ? `<span class="n${n ? '' : ' z'}" aria-label="${n} pending">${n}</span>` : ''}</button>`; };
   $('ls').innerHTML = `${failed ? `<div class="err" role="alert">${esc(failed)}</div>` : ''}${!D ? failed ? '' : '<div class="cards"><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>' : `<div class="tabs">${shownKinds.map(card).join('')}</div>`}
     ${D && filter ? `${a.length ? `<div class="cards">${a.map(li).join('')}</div>` : filter === 'r' && RP.length ? '' : '<p class="no">Nothing to check</p>'}${filter === 'r' && RP.length ? chips() : ''}${w.length ? `<h2>In Unicommerce (${w.length})</h2><div class="cards">${w.map(li).join('')}</div>` : ''}
@@ -372,7 +377,7 @@ function show(key, title, src, full) {
   drawList();
 }
 function close() { cur = ''; if (over) history.back(); drawList(); }
-function next() { const x = todo().filter(inView)[0]; if (x) open(x.key); else if (cur) { cur = ''; drawList(); } }
+function next() { toPending(); const x = todo().filter(inView)[0]; if (x) open(x.key); else if (cur) { cur = ''; drawList(); } }
 addEventListener('popstate', () => {
   if (!over) return;
   if (cur && !mayLeave()) { history.pushState({ sheet: 1 }, ''); return; }
@@ -385,7 +390,7 @@ addEventListener('message', async e => {
   if (e.data.tc !== 'next') return;
   if (e.data.msg) say(String(e.data.msg), e.data.err);
   if (D) D = D.filter(x => x.key !== cur);
-  cur = ''; if (over) history.back(); leftAlone = true; drawList();
+  cur = ''; if (over) history.back(); leftAlone = true; picked = false; drawList();
   await load(); if (!cur && wide.matches) next();
 });
 $('ls').addEventListener('click', e => {
@@ -395,7 +400,7 @@ $('ls').addEventListener('click', e => {
   if ('h' in b.dataset) { if (cur !== 'hist' && mayLeave()) view('hist'); return; }
   if ('f' in b.dataset) {
     if (b.dataset.f === filter || !mayLeave()) return;
-    filter = b.dataset.f; cur = ''; drawList(); $('ls').scrollTop = 0; if (wide.matches) next();   // PC: its first sheet opens too
+    filter = b.dataset.f; picked = true; cur = ''; drawList(); $('ls').scrollTop = 0; if (wide.matches) next();   // PC: its first sheet opens too
   } else if (b.dataset.o !== cur && mayLeave()) open(b.dataset.o);
 });
 $('ls').addEventListener('click', e => { if (e.target.closest('a') && !mayLeave()) e.preventDefault(); });
@@ -412,7 +417,7 @@ $('theme-toggle').onclick = () => {
   try { const r = frame().contentDocument.documentElement; if (d === 'dark' && r.classList.contains('emb') && !r.ownerDocument.querySelector('#v')) r.removeAttribute('data-theme'); else r.setAttribute('data-theme', d); } catch (e) {}
 };
 $('header-logout-btn').onclick = async () => { if (leaving || !mayLeave()) return; leaving = true; head(); if (!await TomahawkAccount.logout()) { leaving = false; head(); say('No connection. You are still logged in.'); } };
-document.addEventListener('visibilitychange', () => { if (!document.hidden && D) load(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && D) { picked = false; load(); } });
 setInterval(() => { if (!document.hidden && D && !leaving) load(); }, 30000);
 TomahawkAccount.watch(() => !cur && !leaving);
 
