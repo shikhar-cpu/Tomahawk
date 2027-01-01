@@ -38,14 +38,19 @@ svg.i{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:2;stroke
 [hidden]{display:none!important}
 main{padding:0}.toast{z-index:70}.toast.bad{background:var(--bad);color:#fff}
 .ls{padding:16px var(--pad) 28px}.ls h1{font-size:20px}
-.tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(74px,1fr));gap:6px;margin:0 0 16px}
-.tabs button{min-height:44px;padding:0 6px;border:1px solid var(--line);border-radius:12px;background:var(--card);font-weight:700;font-size:13px;white-space:nowrap}
-.tabs button[aria-pressed=true]{background:var(--ink);color:var(--ground);border-color:var(--ink)}
+.tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin:0 0 16px}
+/* the three cards: Purchase, Sales, Returns, each with the number that waits. The open one shows its list below */
+.tabs button{display:flex;align-items:center;gap:12px;min-height:68px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card);text-align:left}
+.tabs button[aria-pressed=true]{border-color:var(--hero);background:var(--soft)}
+.tabs .ic{width:40px;height:40px;border-radius:10px;display:grid;place-items:center;flex:none;background:var(--soft);color:var(--icon)}.tabs [aria-pressed=true] .ic{background:var(--hero);color:#181818}
+.tabs svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.tabs .tx{flex:1;min-width:0}.tabs b{display:block;font-size:16px;font-weight:700}.tabs small{display:block;font-size:12.5px;color:var(--quiet)}
+.tabs .n{min-width:34px;height:34px;padding:0 9px;border-radius:999px;display:grid;place-items:center;background:var(--hero);color:#181818;font-size:16px;font-weight:800;flex:none}.tabs .n.z{background:none;color:var(--quiet);border:1px solid var(--line)}
 h2{font-size:14px;font-weight:700;margin:20px 0 8px;color:var(--quiet)}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:8px}
 .li{display:block;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
-.li.on{border-color:var(--hero);box-shadow:inset 4px 0 0 var(--hero)}.li b{display:block;font-size:16px;margin-top:6px;overflow-wrap:anywhere}.li small{display:block;color:var(--quiet);font-size:13px;margin-top:2px}
-.k{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;background:var(--soft);color:var(--icon)}.k.p{background:var(--pus);color:var(--pu)}.k.s{background:var(--oks);color:var(--ok)}.k.x{background:var(--bads);color:var(--bad);margin-left:6px}
+.li.on{border-color:var(--hero);box-shadow:inset 4px 0 0 var(--hero)}.li .k{margin-bottom:6px}.li b{display:block;font-size:16px;overflow-wrap:anywhere}.li small{display:block;color:var(--quiet);font-size:13px;margin-top:2px}
+.k{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;background:var(--soft);color:var(--icon)}.k.x{background:var(--bads);color:var(--bad)}
 .old{margin-top:22px;font-size:13px;color:var(--quiet)}.old a{color:var(--ink);font-weight:700;display:inline-block;padding:10px 12px 10px 0}
 .no{color:var(--quiet);padding:8px 0}.err{background:var(--bads);color:var(--bad);border-radius:12px;padding:12px 14px;font-weight:700;margin-bottom:12px}
 .sk{height:84px;border-radius:12px;background:var(--line);opacity:.6;animation:p 1s infinite alternate}@keyframes p{to{opacity:.25}}@media(prefers-reduced-motion:reduce){.sk{animation:none}}
@@ -55,7 +60,7 @@ h2{font-size:14px;font-weight:700;margin:20px 0 8px;color:var(--quiet)}
 .li:focus-visible,.tabs button:focus-visible{outline:2px solid var(--hero);outline-offset:2px}
 @media(max-width:899px){.open .ls,body:not(.open) .de{display:none}body.open{height:100dvh;display:flex;flex-direction:column;overflow:hidden}.open main{flex:1;min-height:0;display:flex;flex-direction:column}.open .de{flex:1}}
 /* PC: both sides fill the screen. The list is narrow up to 1600px, so the returns slip keeps its one-screen layout (it needs 1100px) */
-@media(min-width:900px){body{height:100dvh;display:flex;flex-direction:column;overflow:hidden}main{flex:1;min-height:0;display:grid;grid-template-columns:236px minmax(0,1fr);grid-template-rows:minmax(0,1fr)}.ls{overflow-y:auto;border-right:1px solid var(--line);padding:14px 14px 20px}.tabs{grid-template-columns:1fr 1fr}.cards{grid-template-columns:1fr}.bk{display:none}}
+@media(min-width:900px){body{height:100dvh;display:flex;flex-direction:column;overflow:hidden}main{flex:1;min-height:0;display:grid;grid-template-columns:236px minmax(0,1fr);grid-template-rows:minmax(0,1fr)}.ls{overflow-y:auto;border-right:1px solid var(--line);padding:14px 14px 20px}.tabs{grid-template-columns:1fr}.cards{grid-template-columns:1fr}.bk{display:none}}
 @media(min-width:1600px){main{grid-template-columns:320px minmax(0,1fr)}}
 </style>
 <style id="tm-std-header">
@@ -253,9 +258,12 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => '&#' + c.ch
 const sess = () => { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } };
 const wide = matchMedia('(min-width:900px)'), NET = 'No connection. Try again.';
 const KINDS = { p: 'Purchase', s: 'Sales', r: 'Returns' };
+const ICON = { p: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM15 3v4h4M9 12h7M9 16h7"/></svg>',
+  s: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
+  r: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/><path d="M12 8l4 2v4.5l-4 2-4-2V10zM8 10l4 2 4-2M12 12v4.5"/></svg>' };
 const SRC = { p: id => '../ITC-Purchase/?embed=1&id=' + id, s: id => '../ITC-Purchase/?sale=1&embed=1&id=' + id, r: id => '../Returns-Verifier/?embed=1&draft=' + id };
 const FULL = { p: id => '../ITC-Purchase/?id=' + id, s: id => '../ITC-Purchase/?sale=1&id=' + id, r: id => '../Returns-Verifier/?draft=' + id };
-// D: every open sheet. wait = in Unicommerce, nothing to check now. cur = key of the opened one, like "p12"
+// filter: the open card (p, s or r), '' = none yet. D: every open sheet. wait = in Unicommerce, nothing to check now. cur = key of the opened one, like "p12"
 let D = null, cur = '', filter = '', failed = '', shownKinds = ['p', 's', 'r'], over = false, leaving = false, tm, loadNo = 0, leftAlone = false;
 
 const say = (m, bad) => { $('toast').textContent = m; $('toast').className = 'toast on' + (bad ? ' bad' : ''); clearTimeout(tm); tm = setTimeout(() => $('toast').classList.remove('on'), bad ? 7000 : 4000); };
@@ -295,22 +303,24 @@ async function load() {
     (r.drafts || []).map(d => ({ key: 'r' + d.id, k: 'r', id: d.id, at: d.created_at, title: d.return_no || 'Returns slip', sub: d.status === 'ready' ? many(+d.line_count, 'line') : 'Not read yet', by: d.sender ? TomahawkAccount.nice(d.sender) : '', wait: false, x: '' })))
     .sort((a, b) => String(b.at).localeCompare(String(a.at)));
   if (!shownKinds.includes(filter)) filter = '';
+  if (!filter && wide.matches) filter = (todo()[0] || { k: shownKinds[0] }).k;   // PC: the card with the newest sheet opens by itself
   drawList();
   if (!cur && wide.matches && !leftAlone) next();
 }
-const inView = x => !filter || x.k === filter, todo = () => (D || []).filter(x => !x.wait);
-const li = x => `<button class="li ${x.key === cur ? 'on' : ''}" data-o="${x.key}"><span class="k ${x.k}">${KINDS[x.k]}</span>${x.x ? `<span class="k x">${x.x}</span>` : ''}<b>${esc(x.title)}</b><small>${esc(x.sub)}</small><small>${esc([x.by, when(x.at)].filter(Boolean).join(', '))}</small>${x.wait ? `<small>${x.st}</small>` : ''}</button>`;
+const inView = x => x.k === filter, todo = () => (D || []).filter(x => !x.wait);
+const li = x => `<button class="li ${x.key === cur ? 'on' : ''}" data-o="${x.key}">${x.x ? `<span class="k x">${x.x}</span>` : ''}<b>${esc(x.title)}</b><small>${esc(x.sub)}</small><small>${esc([x.by, when(x.at)].filter(Boolean).join(', '))}</small>${x.wait ? `<small>${x.st}</small>` : ''}</button>`;
 function drawList() {
-  const n = k => todo().filter(x => !k || x.k === k).length, a = todo().filter(inView), w = (D || []).filter(x => x.wait && inView(x)), top = $('ls').scrollTop;
-  $('ls').innerHTML = `<div class="tabs" role="group" aria-label="Show">${['', ...shownKinds].map(k => `<button type="button" data-f="${k}" aria-pressed="${filter === k}">${k ? KINDS[k] : 'All'}${D ? ' ' + n(k) : ''}</button>`).join('')}</div>
-    ${failed ? `<div class="err" role="alert">${esc(failed)}</div>` : ''}<div class="cards">${!D ? failed ? '' : '<div class="sk"></div><div class="sk"></div><div class="sk"></div>' : a.length ? a.map(li).join('') : '<p class="no">Nothing to check</p>'}</div>
-    ${w.length ? `<h2>In Unicommerce (${w.length})</h2><div class="cards">${w.map(li).join('')}</div>` : ''}
-    <p class="old">Finished ones<br>${shownKinds.map(k => `<a href="${{ p: '../ITC-Purchase/', s: '../ITC-Purchase/?sale=1', r: '../Returns-Verifier/#history' }[k]}">${KINDS[k]}</a>`).join('')}</p>`;
+  const a = todo().filter(inView), w = (D || []).filter(x => x.wait && inView(x)), top = $('ls').scrollTop;
+  const card = k => { const n = todo().filter(x => x.k === k).length;
+    return `<button type="button" data-f="${k}" aria-pressed="${filter === k}"><span class="ic">${ICON[k]}</span><span class="tx"><b>${KINDS[k]}</b><small>Pending</small></span>${D ? `<span class="n${n ? '' : ' z'}" aria-label="${n} pending">${n}</span>` : ''}</button>`; };
+  $('ls').innerHTML = `${failed ? `<div class="err" role="alert">${esc(failed)}</div>` : ''}${!D ? failed ? '' : '<div class="cards"><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>' : `<div class="tabs">${shownKinds.map(card).join('')}</div>`}
+    ${D && filter ? `<div class="cards">${a.length ? a.map(li).join('') : '<p class="no">Nothing to check</p>'}</div>${w.length ? `<h2>In Unicommerce (${w.length})</h2><div class="cards">${w.map(li).join('')}</div>` : ''}
+    <p class="old"><a href="${{ p: '../ITC-Purchase/', s: '../ITC-Purchase/?sale=1', r: '../Returns-Verifier/#history' }[filter]}">Finished: ${KINDS[filter]}</a></p>` : ''}`;
   $('ls').scrollTop = top; if (!cur) empty();
 }
 function empty() {
   document.body.classList.remove('open');
-  $('de').innerHTML = `<div class="emp">${D && !todo().length ? '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.500l2.700 2.700L16 9.500"/></svg><b>All done</b><p>New sheets come here by themselves.</p>' : D ? '<p>Choose a sheet from the list</p>' : ''}</div>`;
+  $('de').innerHTML = `<div class="emp">${D && !todo().length ? '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.500l2.700 2.700L16 9.500"/></svg><b>All done</b><p>New sheets come here by themselves.</p>' : D ? `<p>${todo().some(inView) ? 'Choose a sheet from the list' : 'Nothing to check in ' + KINDS[filter] + '. Choose another card.'}</p>` : ''}</div>`;
 }
 const frame = () => $('de').querySelector('iframe');
 // false = the person stays on the opened sheet
@@ -344,7 +354,10 @@ addEventListener('message', async e => {
 });
 $('ls').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
-  if ('f' in b.dataset) { filter = b.dataset.f; drawList(); } else if (b.dataset.o !== cur && mayLeave()) open(b.dataset.o);
+  if ('f' in b.dataset) {
+    if (b.dataset.f === filter || !mayLeave()) return;
+    filter = b.dataset.f; cur = ''; drawList(); $('ls').scrollTop = 0; if (wide.matches) next();   // PC: its first sheet opens too
+  } else if (b.dataset.o !== cur && mayLeave()) open(b.dataset.o);
 });
 $('ls').addEventListener('click', e => { if (e.target.closest('a') && !mayLeave()) e.preventDefault(); });
 $('de').addEventListener('click', e => { if (e.target.closest('[data-b]') && mayLeave()) close(); });
