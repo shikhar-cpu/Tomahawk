@@ -829,57 +829,95 @@ async function taskGroupSend(env, ts) {
   }
 }
 
-// Putaway pending alert (31-Dec-2026), same group, tags Naimuddin. A return whose PO is made but whose putaway is not
-// done for more than 2 hours: one alert per PO. What is still open next morning comes again in one 10 AM list.
-// 10 AM–8 PM, Monday to Saturday. Only uploaded return slips (Returns Upload and WhatsApp photos), not Create PO in FBA Returns.
-const TASK_RET_TEST_ID = '2026-12-31';   // change + push = one more TEST message on the next */15 tick
+// Uploads that wait (1-Jan-2027, replaces the putaway alert of 31-Dec-2026), same group, tags Naimuddin. Purchase, Sales and
+// Returns sheets with no action for 2 hours, and returns whose PO is made but whose putaway is not done for 2 hours: one message
+// like a small dashboard with everything that is late now. A new late one = a new message; what is still open next morning comes
+// again in one 10 AM message. 10 AM–8 PM, Monday to Saturday. Not Create PO in FBA Returns.
+// Naimuddin chose the PICTURE card: taskCardSvg draws it, SK's bot must be able to send it first. Until then the text goes.
+const TASK_RET_TEST_ID = '2027-01-01';   // change + push = one more TEST message on the next */15 tick
 const TASK_RET_HOURS = 2;
+const TASK_PAGE = 'https://team.tomahawk.tools/Tomahawk/To-Check/';
+const TASK_KINDS = [['p', 'Purchase', '📦'], ['s', 'Sales', '🚚'], ['r', 'Returns', '↩️']];
 const taskMs = t => Date.parse(String(t || '').replace(' ', 'T').replace(/Z?$/, 'Z'));
-// Pure: open slips -> PO made but putaway open, and PO not made yet
-function taskReturnsSplit(slips, drafts) {
-  const putaway = [], noPo = [];
+const taskCap = s => { s = String(s || '').trim(); return s ? s.charAt(0).toUpperCase() + s.slice(1) : ''; };
+function taskAge(t, now) {
+  const m = Math.max(0, Math.floor((now - taskMs(t)) / 60000)), h = Math.floor(m / 60);
+  return m < 60 ? m + ' min' : m < 1440 ? h + ' h ' + String(m % 60).padStart(2, '0') + ' m' : Math.floor(m / 1440) + ' d ' + Math.floor(m % 1440 / 60) + ' h';
+}
+// Pure: rows from D1 in, every open upload out, oldest first: { key, k: p|s|r, no, sub, by, at }
+function taskUploads(buys, sales, slips, drafts) {
+  const out = [], pcs = j => { try { return JSON.parse(j || '[]').reduce((a, l) => a + (+l.qty || 0), 0); } catch (e) { return 0; } };
+  const say = (...a) => a.filter(Boolean).join(', ');
+  for (const [k, rows] of [['p', buys], ['s', sales]]) for (const r of rows) {
+    const n = pcs(r.lines_json);
+    out.push({ key: k + r.id, k, no: r.order_no ? 'Order No. ' + r.order_no : 'Order sheet', sub: say(k === 'p' ? 'Purchase' : 'Sales', n && n + ' pcs', r.status !== 'draft' && 'problem'), by: taskCap(r.created_by), at: r.created_at });
+  }
   for (const s of slips) {
     let st = null; try { st = JSON.parse(s.uc_steps_json || 'null'); } catch (e) {}
-    const x = { no: s.return_no || 'RTN-' + String(s.id).padStart(5, '0'), qty: s.total_qty };
-    if (s.uc_status === 'partial' || (st && st.po === 'done')) putaway.push({ ...x, at: s.uc_pushed_at || s.created_at });
-    else if (s.uc_status !== 'pushed') noPo.push({ ...x, at: s.created_at });
+    const no = s.return_no || 'RTN-' + String(s.id).padStart(5, '0'), put = s.uc_status === 'partial' || (st && st.po === 'done');
+    // key = the number for a putaway, as in the alert before, so nothing is told twice
+    if (put) out.push({ key: no, k: 'r', no, sub: say('Putaway pending', s.total_qty && s.total_qty + ' pcs'), by: taskCap(s.created_by), at: s.uc_pushed_at || s.created_at });
+    else out.push({ key: 'n' + s.id, k: 'r', no, sub: say('Returns', 'PO not made', s.total_qty && s.total_qty + ' pcs'), by: taskCap(s.created_by), at: s.created_at });
   }
-  for (const d of drafts) noPo.push({ no: d.return_no || 'Photo ' + d.id, at: d.created_at });
-  const old = (a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : a.no < b.no ? -1 : 1;
-  return { putaway: putaway.sort(old), noPo: noPo.sort(old) };
+  for (const d of drafts) out.push({ key: 'd' + d.id, k: 'r', no: d.return_no || 'Returns slip', sub: say('Returns slip', d.line_count && d.line_count + (+d.line_count === 1 ? ' line' : ' lines')), by: taskCap(d.sender), at: d.created_at });
+  return out.sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : a.key < b.key ? -1 : 1);
 }
-function taskReturnsPart(label, a, now) {
-  const age = t => { const m = Math.max(0, Math.floor((now - taskMs(t)) / 60000)); return m < 60 ? m + ' min' : m < 2880 ? Math.floor(m / 60) + ' h' : Math.floor(m / 1440) + ' days'; };
-  const l = a.map(x => x.no + ' - ' + (x.qty ? x.qty + ' pcs, ' : '') + age(x.at));
-  return ['*' + label + ' : ' + a.length + '*'].concat(l.length > 5 ? l.slice(0, 3).concat('+' + (l.length - 3) + ' more') : l).join('\n');
+const TASK_SHOW = 6;   // longer lists end with "+N more"
+function taskCardText(late, when, now) {
+  // No "@" in the text, see taskText
+  const row = '━━━━━━━━━━━━━', more = late.length - TASK_SHOW;
+  return ['📋 *PENDING FOR YOU*', when, row]
+    .concat(TASK_KINDS.map(([k, name, ic]) => { const n = late.filter(x => x.k === k).length; return ic + ' ' + name + ': *' + n + '* ' + (n ? '🔴' : '🟢'); }))
+    .concat([row, '*Waiting more than ' + TASK_RET_HOURS + ' hours*'])
+    .concat(late.slice(0, TASK_SHOW).map(x => '\n' + (now - taskMs(x.at) > 2 * TASK_RET_HOURS * 3600000 ? '🔴' : '🟠') + ' *' + x.no + '*  ⏱ ' + taskAge(x.at, now) + '\n' + [x.sub, x.by].filter(Boolean).join(', ')))
+    .concat(more > 0 ? ['\n+' + more + ' more'] : []).concat(['\n👉 Verify now:', TASK_PAGE]).join('\n');
+}
+// The same as a picture, 720 wide. Only shapes and text, no outside files, so any converter can draw it.
+function taskCardSvg(late, when, now) {
+  const esc = s => String(s).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';'), cut = (s, n) => s.length > n ? s.slice(0, n - 1) + '…' : s;
+  const list = late.slice(0, TASK_SHOW), more = late.length - list.length, H = 246 + list.length * 88 + (more > 0 ? 44 : 0) + 8;
+  const t = (x, y, size, weight, fill, s, end) => `<text x="${x}" y="${y}" font-size="${size}" font-weight="${weight}" fill="${fill}"${end ? ` text-anchor="${end}"` : ''}>${esc(s)}</text>`;
+  const box = (x, y, w, h, fill, line) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="14" fill="${fill}" stroke="${line}" stroke-width="2"/>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="720" height="${H}" viewBox="0 0 720 ${H}" font-family="Manrope, 'Noto Sans', 'DejaVu Sans', Arial, sans-serif"><rect width="720" height="${H}" fill="#FAFAF7"/><rect width="720" height="76" fill="#181818"/>` +
+    t(28, 49, 29, 700, '#FFFFFF', 'Pending for you') + t(692, 47, 21, 700, '#F7A600', when, 'end') +
+    TASK_KINDS.map(([k, name], i) => { const n = late.filter(x => x.k === k).length, x = 24 + i * 228, c = n ? '#C8331A' : '#181818';
+      return box(x, 98, 216, 126, n ? '#FCE6E1' : '#FFFFFF', n ? '#C8331A' : '#E4E4DE') + t(x + 108, 165, 56, 700, c, n, 'middle') + t(x + 108, 203, 23, 600, '#6E6E68', name, 'middle'); }).join('') +
+    list.map((x, i) => { const y = 242 + i * 88;
+      return box(24, y, 672, 78, '#FFFFFF', '#E4E4DE') + t(44, y + 34, 25, 700, '#181818', cut(x.no, 30)) + t(44, y + 62, 20, 500, '#6E6E68', cut(x.sub + (x.by ? ', by ' + x.by : ''), 56)) + t(676, y + 36, 25, 700, '#C8331A', taskAge(x.at, now), 'end'); }).join('') +
+    (more > 0 ? t(360, H - 20, 22, 700, '#6E6E68', '+' + more + ' more', 'middle') : '') + '</svg>';
 }
 async function taskReturnsSend(env, ts) {
   const DB = env.DB, now = ts || Date.now(), ist = new Date(now + 5.5 * 3600 * 1000), h = ist.getUTCHours();
   if (!TASK_GROUP_ON || !env.TEAM_PASSWORD || !env.ALERT_KEY || h < TASK_SEND_H || h >= 20) return;
-  await ensureRotpTables(DB); await ensureReturnsSlipsTable(DB); await ensureReturnsDraftsTable(DB);
+  await ensureRotpTables(DB); await ensureReturnsSlipsTable(DB); await ensureReturnsDraftsTable(DB); await ensureItcTables(DB); await ensureSalesTable(DB);
   const q = s => DB.prepare(s).all().then(r => r.results || []);
-  const slips = await q("SELECT id, return_no, total_qty, created_at, uc_pushed_at, COALESCE(uc_status, 'pending') AS uc_status, uc_steps_json FROM returns_slips WHERE COALESCE(uc_status, 'pending') <> 'pushed' AND COALESCE(source, '') NOT LIKE 'fba:%'");
+  // Queued or being pushed = someone acted already. A slip that waits for its putaway stays in the list while Unicommerce checks it.
+  const open = taskUploads(...await Promise.all([
+    q("SELECT id, status, order_no, lines_json, created_by, created_at FROM itc_purchases WHERE status IN ('draft', 'failed')"),
+    q("SELECT id, status, order_no, lines_json, created_by, created_at FROM itc_sales WHERE status IN ('draft', 'failed', 'unsure')"),
+    q("SELECT id, return_no, total_qty, created_by, created_at, uc_pushed_at, COALESCE(uc_status, 'pending') AS uc_status, uc_steps_json FROM returns_slips WHERE COALESCE(uc_status, 'pending') <> 'pushed' AND (COALESCE(uc_status, 'pending') NOT IN ('queued', 'pushing') OR uc_steps_json IS NOT NULL) AND COALESCE(source, '') NOT LIKE 'fba:%'"),
+    q("SELECT id, return_no, sender, line_count, created_at FROM returns_slip_drafts WHERE status IN ('unread', 'ready')")
+  ]));
+  const time = ist.toLocaleString('en-IN', { timeZone: 'UTC', hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase(), when = rotpDateLabel() + ', ' + time;
   const post = async (text, note) => {
     try { await rotpGroupPost(env, text, TASK_GROUP_NAME, ['Naimuddin']); await rotpLog(DB, '', '', 'group-sent', note); return true; }
     catch (e) { await rotpLog(DB, '', '', 'group-failed', note + ': ' + e.message); return false; }
   };
   if ((await saGetSetting(DB, 'task_ret_test')) !== TASK_RET_TEST_ID) {
-    const L = taskReturnsSplit(slips, await q("SELECT id, return_no, created_at FROM returns_slip_drafts WHERE status IN ('unread', 'ready')"));
-    if (!L.putaway.length) L.putaway.push({ no: 'SAMPLE, not real: RTN/0000/000', qty: 50, at: new Date(now - 3 * 3600000).toISOString() });
-    if (await post('TEST MESSAGE\nReturns pending, ' + rotpDateLabel() + '\n\n' + taskReturnsPart('PO made, putaway not done', L.putaway, now) + '\n\n' +
-      taskReturnsPart('Slip uploaded, PO not made', L.noPo, now), 'TEST returns pending')) await saSetSetting(DB, 'task_ret_test', TASK_RET_TEST_ID);
+    const L = open.length ? open : [{ k: 'p', no: 'SAMPLE, not real', sub: 'Purchase, 30 pcs', by: 'Vijay', at: new Date(now - 3 * 3600000).toISOString() }];
+    if (await post('TEST MESSAGE, with everything open now\n\n' + taskCardText(L, when, now), 'TEST uploads waiting')) await saSetSetting(DB, 'task_ret_test', TASK_RET_TEST_ID);
   }
   if (ist.getUTCDay() === 0) return;
-  // { return number: { at: first time its PO was seen (a failed putaway check must not restart the clock), sent } }
+  // { key: { at: first time it was seen (a failed putaway check must not restart the clock), sent } }
   let seen = {}; const was = await saGetSetting(DB, 'task_ret_seen');
   try { seen = JSON.parse(was || '{}') || {}; } catch (e) {}
-  const open = taskReturnsSplit(slips, []).putaway, next = {};
-  for (const x of open) { next[x.no] = seen[x.no] || { at: x.at }; x.at = next[x.no].at; }
+  const next = {};
+  for (const x of open) { next[x.key] = seen[x.key] || { at: x.at }; x.at = next[x.key].at; }
   const late = open.filter(x => now - taskMs(x.at) > TASK_RET_HOURS * 3600000);
   const morning = (await saGetSetting(DB, 'task_ret_morning')) !== rotpTodayIST();
-  const due = morning ? late : late.filter(x => !next[x.no].sent);
-  const ok = !due.length || await post('Returns, ' + rotpDateLabel() + '\n\n' + taskReturnsPart('Putaway pending more than ' + TASK_RET_HOURS + ' hours', due, now), 'putaway pending: ' + due.map(x => x.no).join(', ').slice(0, 300));
-  if (ok) { for (const x of due) next[x.no].sent = 1; if (morning) await saSetSetting(DB, 'task_ret_morning', rotpTodayIST()); }
+  const due = morning ? late : late.filter(x => !next[x.key].sent);
+  const ok = !due.length || await post(taskCardText(late, when, now), 'uploads waiting: ' + late.map(x => x.no).join(', ').slice(0, 300));
+  if (ok) { for (const x of late) next[x.key].sent = 1; if (morning) await saSetSetting(DB, 'task_ret_morning', rotpTodayIST()); }
   if (JSON.stringify(next) !== (was || '{}')) await saSetSetting(DB, 'task_ret_seen', JSON.stringify(next));
 }
 
