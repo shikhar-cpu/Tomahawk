@@ -1119,6 +1119,32 @@ html .site-header { background: var(--tmh-bg); }
         </div>
       </a>
 
+      <!-- To check (/To-Check/, 1-Jan-2027): one page to verify Purchase, Sales and Returns. Admin + Manager (MANAGER_EXTRA_APPS) -->
+      <a href="./To-Check/" data-app-slug="To-Check" class="app-card"
+         style="--card-color:var(--accent);--card-color-dim:var(--accent-dim);--card-color-border:var(--accent-border);">
+        <div class="card-corner-glow"></div>
+        <div class="card-top">
+          <div class="card-icon">
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+              <circle cx="10" cy="10" r="7.5" stroke="var(--accent)" stroke-width="1.5"/>
+              <path d="M6.7 10.3l2.2 2.2 4.4-4.6" stroke="var(--accent)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <span class="card-badge">New</span>
+        </div>
+        <div class="card-name">To check</div>
+        <div class="card-version">Purchase · Sales · Returns</div>
+        <div class="card-desc">Compare each sheet with its photo and click OK · makes the PO and GRN or the gatepass in Unicommerce</div>
+        <div class="card-chips">
+          <span class="chip chip-colored">Staff app photos</span>
+          <span class="chip chip-colored">Unicommerce</span>
+        </div>
+        <div class="card-footer">
+          <span class="card-open-label">Open app</span>
+          <div class="card-open-arrow">→</div>
+        </div>
+      </a>
+
       <!-- Card 4b: Returns Upload (/Returns-Verifier/) — 3 tabs: Upload
            (handwritten slip → enabled UC SKU check → D1), Push (was the
            separate UC Push Panel card) and History. Same team visibility
@@ -1594,6 +1620,7 @@ html .site-header { background: var(--tmh-bg); }
     { slug: 'Order-Processing', name: 'Order Processing' },
     { slug: 'Inward-Label-Generator', name: 'Inward Label Generator' },
     { slug: 'Returns-Verifier', name: 'Returns Upload' },
+    { slug: 'To-Check', name: 'To check' },
     { slug: 'UC-Push-Panel', name: 'Returns Upload · Push tab' },
     { slug: 'FBA-Returns', name: 'FBA Returns' },
     { slug: 'Stock-Alert', name: 'Stock Alert' },
@@ -1694,6 +1721,18 @@ html .site-header { background: var(--tmh-bg); }
   // "1 Pending" on the Field Operations card: open work of all its roles together (parcels to scan, repairs to send, FBA boxes to
   // count). Shown only when both answers came, so the number is never too small.
   // Loads on opening and each time the person comes back to this page.
+  // "3 to check" on the To check card
+  async function updateToCheck() {
+    var card = document.querySelector('.app-card[data-app-slug="To-Check"]');
+    if (!card || card.hidden || !gate.hidden) return;
+    try {
+      var ask = { method: 'POST' }, r = await Promise.all([api('itcList', ask), api('salList', ask), api('rsv_listDrafts')]);
+      if (!r[0].ok || !r[1].ok || !r[2].ok) return;
+      var open = function (x) { return x.can_confirm ? x.list.filter(function (i) { return ['draft', 'failed', 'unsure'].indexOf(i.status) !== -1; }).length : 0; };
+      card.querySelector('.card-badge').textContent = (open(r[0]) + open(r[1]) + r[2].drafts.length) + ' to check';
+    } catch (e) { /* badge stays as-is */ }
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) updateToCheck(); });
   async function updateScanPending() {
     var card = document.querySelector('.app-card[data-app-slug="Team-App"]');
     if (!card || card.hidden || !gate.hidden) return;
@@ -1727,6 +1766,7 @@ html .site-header { background: var(--tmh-bg); }
     applyAppVisibility(user);
     updateUcPushAlert(user);
     updateScanPending();
+    updateToCheck();
     updateGreetingWithName(label.split(' ')[0]);
   }
 
@@ -1745,6 +1785,7 @@ html .site-header { background: var(--tmh-bg); }
 
   // Extra apps shown to Managers only, on top of TEAM_VISIBLE_APPS.
   var MANAGER_EXTRA_APPS = [
+    'To-Check',
     'G4-Stock',
     'Listing-Control'
   ];

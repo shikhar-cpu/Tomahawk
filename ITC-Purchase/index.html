@@ -18,6 +18,7 @@
   Staff (role "Sales & Purchase" in the staff app: Field Operations and Raju) takes a photo of the order sheet of Industrial Tools Corporation and gets the carton labels.
   The office opens it from Returns Upload, compares the sheet with the photo and clicks OK. Then SK's script makes PO + GRN in E3.
   ?sale=1 = the Sales card (1-Jan-2027): the same sheet for goods going OUT to ITC. No labels; the office OK makes the gatepass at once (handleItcSales, sal* actions).
+  ?embed=1&id=N = only the check screen, shown inside the page /To-Check/ (1-Jan-2027).
   Worker: handleItcPurchase (itc* actions). The label = the Factory label of the Inward Label Generator, 150 x 100 mm, turned on the 4 x 6 inch roll. -->
 <style>
 @font-face{font-family:Manrope;src:url('/Tomahawk/assets/fonts/Manrope-var.woff2') format('woff2');font-weight:200 800;font-display:swap}
@@ -101,6 +102,7 @@ h2{font-size:16px;font-weight:700;margin:24px 0 12px}
 @media(min-width:700px){.f3{grid-template-columns:1fr 1fr 1fr!important}.pon{grid-column:auto;display:flex;flex-direction:column}.pon .po{flex:1;display:flex;align-items:center}}
 @media(min-width:900px){.photo{max-height:calc(100vh - 210px);position:sticky;top:84px}.big1{padding-top:3vh}}
 #cam:after{display:none}#cam video{object-fit:contain}.toast{bottom:calc(110px + env(safe-area-inset-bottom))}
+.emb header,.emb [data-a=list]{display:none}.emb main{padding-top:16px}.emb .photo{top:16px;max-height:calc(100vh - 110px)}@media(max-width:899px){.emb .photo{max-height:46vh}}
 </style>
 </head>
 <body>
@@ -134,11 +136,15 @@ const ic = (k, c) => `<svg class="i ${c || ''}" viewBox="0 0 24 24" aria-hidden=
 // The Sales card uses this page too: same photo, same check screen, other actions. S: what only Sales shows
 const SALE = new URLSearchParams(location.search).get('sale') === '1', AC = n => (SALE ? 'sal' : 'itc') + n, NAME = SALE ? 'Sales' : 'ITC Purchase';
 document.title = NAME + ' · Tomahawk';
+// Inside /To-Check/: that page has the list. tcOut = finished here, tcDirty / tcBusy are read by it before it opens another sheet
+const EMB = window !== parent && new URLSearchParams(location.search).get('embed') === '1', tcOut = (msg, err) => parent.postMessage({ tc: 'next', msg, err }, location.origin);
+if (EMB) { root.classList.add('emb'); window.tcBusy = () => busy; for (const t of ['input', 'click']) addEventListener(t, e => { if (t === 'input' || (e.target.closest && e.target.closest('[data-del],[data-s],[data-a=add]'))) window.tcDirty = true; }, true); }
 let free = {}, asking = false;   // free pieces in E3 by SKU, null = could not be asked
 
 // side: raju | office. view: home | item (raju) and list | check (office)
 let side = '', view = '', D = null, cur = null, E = null, prods = [], failed = '', busy = false, leaving = false, over = false, tm, lost = null, seenLabels = {};
-const say = m => { $('toast').textContent = m; $('toast').classList.add('on'); clearTimeout(tm); tm = setTimeout(() => $('toast').classList.remove('on'), 4000); };
+let said = '';
+const say = m => { said = m; $('toast').textContent = m; $('toast').classList.add('on'); clearTimeout(tm); tm = setTimeout(() => $('toast').classList.remove('on'), 4000); };
 const hold = t => { $('wait').hidden = !t; $('wait-t').textContent = t || ''; };
 const NET = () => T('No connection. Try again.', 'कनेक्शन नहीं है। फिर कोशिश करें।');
 const nap = ms => new Promise(ok => setTimeout(ok, ms));
@@ -168,6 +174,7 @@ const title = it => it.order_no ? 'Order No. ' + it.order_no : T('Order sheet', 
 
 let loadNo = 0;
 async function load() {
+  if (EMB) return;
   const my = ++loadNo, r = await api(side === 'raju' ? AC('Mine') : AC('List'), {}); if (my !== loadNo) return;
   if (r.ok) { D = r.list; failed = ''; } else failed = r.error || NET();
   if (view === 'home' || view === 'list') draw();
@@ -343,7 +350,7 @@ async function askStock(skus) {
 }
 async function openCheck(id) {
   if (busy) return; busy = true; hold('Opening the sheet'); const r = await api(AC('Get'), { id }); busy = false; hold('');
-  if (!r.ok) { say(r.error || NET()); if (view !== 'list') go('list'); return load(); }
+  if (!r.ok) { say(r.error || NET()); if (EMB) return tcOut(said, 1); if (view !== 'list') go('list'); return load(); }
   const old = (D || []).find(x => x.id === id) || {}; cur = { ...r.item, can: r.can_confirm, stuck: r.item.stuck || old.stuck }; free = {}; prods = r.products; failed = '';
   E = { no: cur.order_no || '', date: cur.sheet_date || '', lines: cur.lines.map(l => ({ ...l, qty: l.qty == null ? '' : l.qty, ctns: l.ctns == null || (SALE && !l.ctns) ? '' : l.ctns, pcs: l.pcs == null || (SALE && !l.pcs) ? '' : l.pcs, loose: l.loose || '', hasLoose: SALE || !!l.loose || (l.qty || 0) > (l.ctns || 0) * (l.pcs || 0), sugg: l.sugg || [], why: l.why || [] })) };
   if (!E.lines.length) E.lines.push(blank());
@@ -396,12 +403,12 @@ function draw() {
   if (view === 'item' && $('lab')) { const it = cur; getLabels(it).then(x => { if (cur === it && $('lab')) { if (!x.src) x.src = x.draw(x.labels[0]).toDataURL('image/png'); $('lab').src = x.src; } }).catch(e => { if (cur === it && $('lab')) $('lab').remove(); }); }
 }
 // One step above the first page, so the phone's Back button returns there and does not close the app
-const enter = () => { if (!over) { history.pushState({ itc: 1 }, ''); over = true; } };
+const enter = () => { if (!over && !EMB) { history.pushState({ itc: 1 }, ''); over = true; } };
 // MMYY of the upload day in Indian time, as the Worker makes it (itcPo)
 const upMonth = t => { const d = new Date(Date.parse(t.replace(' ', 'T') + 'Z') + 19800000).toISOString(); return d.slice(5, 7) + d.slice(2, 4); };
 const base = () => side === 'raju' ? 'home' : 'list';
 function go(v) { if (v !== base()) enter(); view = v; draw(); scrollTo(0, 0); }
-function back() { if (over) history.back(); else { failed = ''; view = base(); draw(); } }
+function back() { if (EMB) return setTimeout(() => tcOut(said)); if (over) history.back(); else { failed = ''; view = base(); draw(); } }
 addEventListener('popstate', () => { over = false; camStop(); if (busy) return enter(); failed = ''; view = base(); draw(); scrollTo(0, 0); });
 $('cam-x').onclick = back;
 $('v').addEventListener('click', e => {
@@ -441,7 +448,7 @@ TomahawkAccount.watch(() => idle() && !lost && $('menu').hidden && Date.now() - 
   if (m.net) { $('v').innerHTML = `<div class="full">${ic('warn', 'big w')}<h1>${NET()}</h1></div>`; return; }
   const u = r.user || sess();
   if (!m.ok && u.role !== 'admin' && u.role !== 'manager') { $('v').innerHTML = `<div class="full">${ic('warn', 'big w')}<h1>You do not have access to this page</h1></div>`; return; }
-  side = m.ok ? 'raju' : 'office'; if (side === 'office') { L = 'en'; } head(); view = base(); draw(); load();
+  side = m.ok ? 'raju' : 'office'; if (side === 'office') { L = 'en'; } head(); view = base(); if (EMB) $('v').innerHTML = sk; else draw(); load();
   const id = +new URLSearchParams(location.search).get('id'); if (side === 'office' && id) openCheck(id);
 })();
 })();

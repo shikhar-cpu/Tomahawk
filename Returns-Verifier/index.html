@@ -5,7 +5,9 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%231a1a1a'/%3E%3Ctext x='32' y='48' font-family='Arial Black,sans-serif' font-weight='900' font-size='52' text-anchor='middle' fill='%23F5A800'%3ET%3C/text%3E%3C/svg%3E">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <script>/* Control Room: light by default, dark only when chosen (shared tm_theme key) */
-try { if (localStorage.getItem('tm_theme') !== 'dark') document.documentElement.setAttribute('data-theme', 'light'); } catch (e) {}</script>
+try { if (localStorage.getItem('tm_theme') !== 'dark') document.documentElement.setAttribute('data-theme', 'light'); } catch (e) {}
+/* ?embed=1&draft=N: only the slip, shown inside the page /To-Check/ (1-Jan-2027) */
+if (window !== parent && new URLSearchParams(location.search).get('embed') === '1') document.documentElement.classList.add('emb');</script>
 <link rel="preload" href="/Tomahawk/assets/fonts/Manrope-var.woff2" as="font" type="font/woff2" crossorigin>
 <title>Returns Upload — Tomahawk Operations</title>
 <!--
@@ -409,6 +411,9 @@ html:not([data-theme="light"]) .input { color-scheme: dark; }
   .line-slip { text-overflow: ellipsis; }
   .line-opt > * { flex: none; }
 }
+
+/* — Inside /To-Check/ — */
+.emb .site-header, .emb .page-head, .emb #wa-drafts, .emb #clear-btn, .emb #photo-pick-btn { display: none !important; }
 
 /* — History — */
 .hist-wrap { overflow-x: auto; }
@@ -899,9 +904,8 @@ html .site-header { background: var(--tmh-bg); }
       <h1 class="page-title" id="page-title">Returns slip check</h1>
       <div class="page-sub" id="page-sub">Upload the slip photo, or send it from the staff app or the WhatsApp group All Returns. Check the lines against the photo, then submit.</div>
     </div>
-    <!-- ITC order sheets uploaded by Raju wait here for a check; the page is /ITC-Purchase/ (31-Dec-2026) -->
-    <a class="btn btn-primary itc-wait" id="itc-wait" href="../ITC-Purchase/" hidden></a>
-    <a class="btn btn-primary itc-wait" id="sale-wait" href="../ITC-Purchase/?sale=1" hidden></a>
+    <!-- Purchase and Sales sheets wait for a check on /To-Check/, one page for all three (1-Jan-2027) -->
+    <a class="btn btn-primary itc-wait" id="itc-wait" href="../To-Check/" hidden></a>
     <div class="tabs" role="tablist">
       <button class="tab-btn is-active" id="tab-upload" data-tab="upload" role="tab" aria-selected="true">Upload</button>
       <button class="tab-btn" id="tab-push" data-tab="push" role="tab" aria-selected="false" hidden>Push<span class="count-badge" id="c-push-tab"></span></button>
@@ -963,6 +967,7 @@ html .site-header { background: var(--tmh-bg); }
         <button class="btn btn-sm" id="add-line-btn">+ Add line</button>
         <button class="btn btn-sm" id="clear-btn">Clear slip</button>
         <span class="entry-hint">Type 2–3 letters, pick with <kbd>↑</kbd><kbd>↓</kbd> <kbd>Enter</kbd>. <kbd>Enter</kbd> on Qty adds the next line.</span>
+        <button class="btn btn-sm" id="drop-btn" hidden>Not needed</button>
         <div class="pager" id="pager" hidden></div>
         <button class="btn" id="submit-btn" title="Save now, push later from the Push tab">Submit only</button>
         <button class="btn btn-primary" id="submit-push-btn" hidden>Submit &amp; Push</button>
@@ -1573,6 +1578,7 @@ html .site-header { background: var(--tmh-bg); }
       // Submit only saves — the CSV is still available from History.
       if (pushErr) toast(no + ' is saved, but the push did not start (' + pushErr + '). Click Push to UC in the Push tab.', 'err');
       else toast(no + (push ? ' sent to Unicommerce' : ' submitted') + ' (' + items.length + ' SKUs, ' + items.reduce(function (a, i) { return a + i.qty; }, 0) + ' qty)');
+      if (EMB) { tcOut($('toast').textContent, !!pushErr); return; }
       localStorage.removeItem(DRAFT_KEY);
       setDraft(0);
       lines = [newLine()]; $('slip-date').value = todayISO();
@@ -1865,15 +1871,22 @@ html .site-header { background: var(--tmh-bg); }
       if (res.ok) { drafts = res.drafts || []; renderDrafts(); }
     } catch (e) { /* the normal upload works without the drafts list */ }
   }
-  // ITC order sheets waiting for OK (31-Dec-2026). Only for logins that may confirm them.
-  async function loadItc(sale) {   // sale = the Sales sheets (1-Jan-2027), same page with ?sale=1
+  // Inside /To-Check/ that page has the list: tcOut = finished here, tcDirty / tcBusy are read by it before it opens another sheet.
+  var EMB = document.documentElement.classList.contains('emb');
+  function tcOut(msg, err) { parent.postMessage({ tc: 'next', msg: msg, err: err }, location.origin); }
+  if (EMB) {
+    window.tcBusy = function () { return saving || scanning; };
+    $('entry-panel').addEventListener('input', function () { window.tcDirty = true; });
+    $('entry-panel').addEventListener('click', function (e) { if (e.target.closest('#line-list button, #add-line-btn')) window.tcDirty = true; });
+  }
+  // Purchase and Sales sheets waiting for OK. Only for logins that may confirm them.
+  async function loadItc() {
+    if (EMB) return;
     try {
-      var act = sale ? 'salList' : 'itcList';
-      var res = await fetch(WORKER + '?action=' + act, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: act }) }).then(function (r) { return r.json(); });
-      var l = res.ok && res.can_confirm ? res.list.filter(function (x) { return x.status === 'draft' || x.status === 'failed' || x.status === 'unsure'; }) : [], a = $(sale ? 'sale-wait' : 'itc-wait');
-      a.hidden = !l.length; if (!l.length) return;
-      a.href = '../ITC-Purchase/' + [sale ? '?sale=1' : '', l.length === 1 ? (sale ? '&' : '?') + 'id=' + l[0].id : ''].join('');
-      a.textContent = (sale ? 'Sales: ' : 'ITC Purchase: ') + l.length + ' to check';
+      var n = (await Promise.all(['itcList', 'salList'].map(function (act) {
+        return fetch(WORKER + '?action=' + act, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: act }) }).then(function (r) { return r.json(); });
+      }))).reduce(function (a, res) { return a + (res.ok && res.can_confirm ? res.list.filter(function (x) { return ['draft', 'failed', 'unsure'].indexOf(x.status) !== -1; }).length : 0); }, 0);
+      $('itc-wait').hidden = !n; $('itc-wait').textContent = 'Purchase and Sales: ' + n + ' to check';
     } catch (e) { /* the page works without it */ }
   }
   async function openDraft(id) {
@@ -1889,10 +1902,19 @@ html .site-header { background: var(--tmh-bg); }
       img.src = res.data_url;
       $('photo-name').textContent = (res.return_no ? res.return_no + ' · ' : '') + (res.from_app ? 'Staff app' : 'WhatsApp') + (res.sender ? ' · ' + res.sender : '');
       lines = [newLine()]; $('slip-date').value = todayISO();
-      setDraft(res.id);
+      setDraft(res.id); window.tcDirty = false; $('drop-btn').hidden = !EMB || !canSubmit;
       if (res.lines.length) showRead(res); else { renderLines(); toast('This photo was not read. Click Scan slip, or type the lines.', 'err'); }
-    } catch (e) { toast(e.message, 'err'); loadDrafts(); }
+    } catch (e) { if (EMB) return tcOut(e.message, 1); toast(e.message, 'err'); loadDrafts(); }
   }
+  $('drop-btn').addEventListener('click', async function () {
+    if (saving || !confirm('Remove this draft? Nothing is sent to Unicommerce.')) return;
+    this.disabled = true;
+    try {
+      var res = await fetch(WORKER + '?action=rsv_dismissDraft', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'rsv_dismissDraft', id: draftId }) }).then(function (r) { return r.json(); });
+      if (!res.ok) throw new Error(res.error || 'Not removed');
+      tcOut('Draft removed');
+    } catch (err) { this.disabled = false; toast(err.message, 'err'); }
+  });
   $('wa-list').addEventListener('click', async function (e) {
     var open = e.target.closest('[data-draft]'), drop = e.target.closest('[data-drop]');
     if (open) return openDraft(+open.dataset.draft);
@@ -1909,7 +1931,7 @@ html .site-header { background: var(--tmh-bg); }
     loadDrafts();
   });
   // New photos show up without a reload when the person comes back to this page.
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) { loadDrafts(); loadItc(); loadItc(true); } });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { loadDrafts(); loadItc(); } });
 
   // ---- HISTORY -----------------------------------------------------
   var histLoaded = false, histRows = [];
@@ -1979,10 +2001,10 @@ html .site-header { background: var(--tmh-bg); }
     (res.slips || []).forEach(function (r) { slipItems(r).forEach(function (it) { skuUse[it.sku] = (skuUse[it.sku] || 0) + 1; }); });
   }).catch(function () {});
   // The link in the WhatsApp group is …/Returns-Verifier/?draft=<id>
-  loadItc(); loadItc(true);
+  loadItc();
   Promise.all([loadUcList(), useReady, loadDrafts()]).then(function () {
     var id = parseInt(new URLSearchParams(location.search).get('draft'), 10);
-    if (id) { history.replaceState(null, '', location.pathname + '#upload'); openDraft(id); }
+    if (id) { if (!EMB) history.replaceState(null, '', location.pathname + '#upload'); openDraft(id); }
   });
 })();
 </script>
@@ -2366,6 +2388,6 @@ html .site-header { background: var(--tmh-bg); }
 })();
 </script>
 <!-- Team site sidebar (SK 21 Dec 2026: every section has the same sidebar + header). Loads only on team.tomahawk.tools. -->
-<script>if(location.hostname==='team.tomahawk.tools'){var tmkNav=document.createElement('script');tmkNav.src='/assets/nav.js';document.body.appendChild(tmkNav);}</script>
+<script>if(location.hostname==='team.tomahawk.tools'&&!document.documentElement.classList.contains('emb')){var tmkNav=document.createElement('script');tmkNav.src='/assets/nav.js';document.body.appendChild(tmkNav);}</script>
 </body>
 </html>
