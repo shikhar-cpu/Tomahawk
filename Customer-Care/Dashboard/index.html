@@ -6706,7 +6706,7 @@ window.TMSku = (function () {
   function openOne(c, r, from) {
     var key = (r && r.claim_id) || c.claim || c.id;
     var redraw = openKey === key && !modal.hidden;
-    if (!redraw) { perfOpened((r && r.claim_id) || c.claim || caseLead(c).order_id || c.id); navOpen = from; }
+    if (!redraw) { ccTouched = ''; perfOpened((r && r.claim_id) || c.claim || caseLead(c).order_id || c.id); navOpen = from; }
     openKey = key; openCaseId = c ? c.id : null; openReqId = r ? r.claim_id : null;
     var fin = !!r && (r.status === 'closed' || r.status === 'not_covered'), nv = !!r && isNV(r);
     var legs = c ? caseLegs(c) : [], sh = c ? ship(caseLead(c)) : {};
@@ -9859,16 +9859,25 @@ window.TMSku = (function () {
   })();
   document.getElementById('q').addEventListener('input', function () { page = 1; renderTable(); });
   document.getElementById('refresh-btn').addEventListener('click', function () { load(true).then(ccMarkFresh); });
-  window.ccQuiet(function () { return load(false); }).then(ccMarkFresh);   // first load has the skeleton — no overlay
+  // The change number is read before the first list, so a change made while the page opens is seen too (01-Jan-2027)
+  var ccVer = null;
+  window.ccQuiet(function () {
+    return ccWithin(api('ccVersion'), 5000).then(function (r) { if (r && r.ok) ccVer = r.v; }, function () {}).then(function () { return load(false); });
+  }).then(ccMarkFresh);   // first load has the skeleton — no overlay
 
   // ── Auto-refresh (03-Nov-2026) ──
-  // While this tab is on screen: every 15 s ask the Worker "anything changed?"
+  // While this tab is on screen: every 5 s (was 15 s; Naimuddin, 01-Jan-2027: a repair step must show at once) ask the Worker "anything changed?"
   // (ccVersion — one tiny DB read). Reload the lists only when the number moved,
   // or once a minute anyway so "days open" / "x min ago" stay current.
-  // Never runs in a background tab, and never while a popup is open or someone
-  // is typing in a form — it catches up as soon as that's done.
-  var CC_CHECK_MS = 15000, CC_FULL_MS = 60000;
-  var ccVer = null, ccLastFull = Date.now(), ccBusy = false;
+  // Never runs in a background tab, and never while someone is typing in a form or has
+  // started something in a popup — it catches up as soon as that's done. A case popup that
+  // is only being read is refreshed with the list (01-Jan-2027).
+  var CC_CHECK_MS = 5000, CC_FULL_MS = 60000;
+  var ccLastFull = Date.now(), ccBusy = false, ccTouched = '';   // ccTouched = the case popup someone clicked or typed in
+  // An answer that never comes (internet drop, PC asleep) must not stop the auto-refresh for good
+  function ccWithin(p, ms) { return Promise.race([p, new Promise(function (ok, no) { setTimeout(function () { no(new Error('No answer')); }, ms); })]); }
+  ['pointerdown', 'keydown', 'input'].forEach(function (t) { modal.addEventListener(t, function () { ccTouched = openKey; }, true); });
+  function ccReading() { return !modal.hidden && !!openCaseId && ccTouched !== openKey; }
   function ccMarkFresh() { ccLastFull = Date.now(); ccShowAge(); }
   function ccShowAge() {
     var s = Math.round((Date.now() - ccLastFull) / 1000);
@@ -9877,21 +9886,30 @@ window.TMSku = (function () {
   }
   function ccUserBusy() {
     if (TMDispute.isOpen()) return true;
-    if (['case-modal', 'esc-modal', 'rs-modal', 'qry-modal'].some(function (id) { var m = document.getElementById(id); return m && !m.hidden; })) return true;
+    if (['case-modal', 'esc-modal', 'rs-modal', 'qry-modal'].some(function (id) { var m = document.getElementById(id); return m && !m.hidden && !(m === modal && ccReading()); })) return true;
     if (document.querySelector('.rq-lb:not([hidden])')) return true;          // photo viewer
     var a = document.activeElement;                                          // typing in a form (search boxes are fine)
-    return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && ['q', 'req-q', 'qry-q', 'gs-q'].indexOf(a.id) === -1);
+    return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && ['q', 'req-q', 'qry-q', 'gs-q', 'req-sort', 'req-ps'].indexOf(a.id) === -1);
   }
   async function ccTick() {
     ccShowAge();
     if (document.hidden || ccBusy || ccUserBusy()) return;
     ccBusy = true;
     try {
-      var res = await api('ccVersion');
+      var res = await ccWithin(api('ccVersion'), 20000);
       var v = res && res.ok ? res.v : null;
       var changed = v !== null && ccVer !== null && v !== ccVer;
+      if (changed || Date.now() - ccLastFull >= CC_FULL_MS) {   // background — no overlay
+        var was = ordersRaw, key = openKey;
+        await ccWithin(window.ccQuiet(function () { return load(false); }), 60000);
+        if (ordersRaw === was) throw new Error('not loaded');   // the change number stays as it was, so the next check loads again
+        ccMarkFresh();
+        if (changed && openKey === key && ccReading()) {
+          var oc = cases.filter(function (c) { return c.id === openCaseId; })[0];
+          if (oc) window.ccBg(function () { openOne(oc, caseRequest(oc), navOpen); });
+        }
+      }
       if (v !== null) ccVer = v;
-      if (changed || Date.now() - ccLastFull >= CC_FULL_MS) { await window.ccQuiet(function () { return load(false); }); ccMarkFresh(); }   // background — no overlay
     } catch (e) { /* offline for a moment — try again next tick */ }
     ccBusy = false;
   }

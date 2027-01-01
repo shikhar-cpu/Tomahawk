@@ -249,6 +249,12 @@ async function count(){
   fba=f.ok&&typeof f.pending==='number'?f.pending:null;paint();
   const p=mayJob('trade')?await api('itcMine',{count:true}).catch(()=>({})):{};itc=p.ok?p.pending:null;paint();   // labels the office released
 }
+// The Repair Needed and Scan Returns numbers follow the Dashboard within seconds (01-Jan-2027): only a change number is asked, the count when it moved
+let repVer=null,verAt=0;
+setInterval(async()=>{const s=sess();if(document.hidden||counting||leaving||!s||!s.token||Date.now()-verAt<20000)return;verAt=Date.now();
+  try{const v=await api('ccScanToday',{ver:true});
+    if(v.ok&&typeof v.v==='number'&&v.v!==repVer){const r=await api('ccScanToday',{count:true});if(r.ok){repVer=v.v;if(typeof r.pending==='number')pend=r.pending;if(typeof r.repair==='number')fix=r.repair;paint()}}
+  }catch(e){}finally{verAt=0}},5000);
 addEventListener('pageshow',e=>{if(e.persisted)count()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)count()});
 addEventListener('online',check);addEventListener('offline',check);

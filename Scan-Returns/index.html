@@ -1068,6 +1068,15 @@ html.fix-only .fix { background: none; border: 0; padding: 0; } html.fix-only #f
   $('cam-btn').addEventListener('click', () => camOn() ? camStop() : camStart());
   document.addEventListener('visibilitychange', () => { if (document.hidden && camOn()) camStop(); if (document.hidden) shotStop(); if (!document.hidden && coming && $('prob').hidden) loadToday(true); });
   setInterval(() => { if (!document.hidden && coming && $('prob').hidden) loadToday(true); }, 60000);
+  // Repair Needed (01-Jan-2027): a product marked Bad in the Dashboard shows here within seconds. Only a number is asked; the list loads when it moved.
+  let ver = null, verBusy = 0;
+  if (fixOnly) setInterval(async () => {
+    if (document.hidden || !coming || handing || !$('prob').hidden || Date.now() - verBusy < 20000) return;
+    verBusy = Date.now();
+    const r = await api('ccScanToday', { ver: true }).catch(() => ({}));
+    if (r.ok && typeof r.v === 'number' && r.v !== ver) { ver = r.v; await loadToday(true); }
+    verBusy = 0;
+  }, 5000);
   $('header-logout-btn').addEventListener('click', async () => {
     const b = $('header-logout-btn'), t = b.lastChild; b.disabled = true; t.textContent = 'Logging out…';
     if (!await TomahawkAccount.logout()) { b.disabled = false; t.textContent = 'No connection. Try again'; }

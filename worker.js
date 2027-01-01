@@ -2268,7 +2268,7 @@ const ACTION_TIERS = {
   ccFixChoice: 'manager_up',
   ccCaseMark: 'manager_up',   // Customer Care: sent outside the portal (MCF) / move to Technical questions / waiting on… / hold (30-Dec-2026)   // Customer Care: approve with choices (spare part / must come back) + approval mail (30-Dec-2026)
   ccPaymentInfo: 'manager_up', ccPaymentCreate: 'manager_up', ccPaymentVoid: 'manager_up', ccPaymentGet: 'viewer_read', ccPaymentFinal: 'manager_up', ccPaymentSkipRepair: 'manager_up', ccPaymentWaive: 'manager_up', ccCouponGet: 'viewer_read', ccCouponSend: 'manager_up', ccCouponCancel: 'manager_up',
-  ccVersion: 'viewer_read', // Customer Care Dashboard: tiny "anything changed?" check (every 15 s) // Repair payments (Zoho Books)
+  ccVersion: 'viewer_read', // Customer Care Dashboard: tiny "anything changed?" check (every 5 s) // Repair payments (Zoho Books)
   ccLogisticsQuote: 'manager_up', // Out-of-warranty pickup + delivery quote (Delhivery + Ekart rates, Amazon dimensions)
   // Shikhar's Care Desk server — checked by the X-Care-Key header (env.CARE_KEY) inside the handler
   externalPickupRecord: 'public', warrantyRegistrations: 'public',
@@ -9020,6 +9020,8 @@ const portalWorker = {
           return json(out, out.ok ? 200 : out.status || 400);
         }
         if (act === 'ccScanParcel' || act === 'ccScanArrive' || act === 'ccScanToday' || act === 'ccScanRead') {
+          // { ver: true } = only "did anything change?" (one row read), so Repair Needed and the home card follow the Dashboard within seconds (Naimuddin, 01-Jan-2027)
+          if (act === 'ccScanToday' && body.ver) return json({ ok: true, v: await ccVersion(env.DB) });
           await Promise.all([ensureDelhiveryTable(env.DB), ensureShopShipTable(env.DB), ensureCourierComplaints(env.DB)]);
           // { count: true } = only how many customer care parcels are delivered to us but not scanned yet, for "1 Pending" on the
           // home cards (Naimuddin, 30-Dec-2026). Same parcels as "Delivered to us" and "Returned to us" in the Dashboard.
@@ -18295,7 +18297,7 @@ async function srMilestoneEmails(env) {
 }
 
 // ══ CUSTOMER CARE CHANGE COUNTER (03-Nov-2026) ═══════════════════════
-// The Dashboard asks "anything changed?" every 15 s (ccVersion = one row read)
+// The Dashboard asks "anything changed?" every 5 s (ccVersion = one row read)
 // and only reloads its lists when the number moved. SQLite triggers bump the
 // counter on ANY insert/update/delete of requests, shipments or payments —
 // team actions, courier tracking, payment checks, even edits made directly
