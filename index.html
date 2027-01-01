@@ -1118,7 +1118,7 @@ html .site-header { background: var(--tmh-bg); }
         </div>
       </a>
 
-      <!-- To check (/To-Check/, 1-Jan-2027): one page to verify Purchase, Sales and Returns. Admin + Manager (MANAGER_EXTRA_APPS) -->
+      <!-- Document Verification (/To-Check/, 1-Jan-2027): one page to verify Purchase, Sales and Returns. Admin + Manager (MANAGER_EXTRA_APPS) -->
       <a href="./To-Check/" data-app-slug="To-Check" class="app-card"
          style="--card-color:var(--accent);--card-color-dim:var(--accent-dim);--card-color-border:var(--accent-border);">
         <div class="card-corner-glow"></div>
@@ -1131,9 +1131,9 @@ html .site-header { background: var(--tmh-bg); }
           </div>
           <span class="card-badge">New</span>
         </div>
-        <div class="card-name">To check</div>
+        <div class="card-name">Document Verification</div>
         <div class="card-version">Purchase · Sales · Returns</div>
-        <div class="card-desc">Compare each sheet with its photo and click OK · makes the PO and GRN or the gatepass in Unicommerce</div>
+        <div class="card-desc">Verify purchase, sales and return sheets against the photo · then make the PO and GRN or the gatepass in Unicommerce</div>
         <div class="card-chips">
           <span class="chip chip-colored">Staff app photos</span>
           <span class="chip chip-colored">Unicommerce</span>
@@ -1619,7 +1619,7 @@ html .site-header { background: var(--tmh-bg); }
     { slug: 'Order-Processing', name: 'Order Processing' },
     { slug: 'Inward-Label-Generator', name: 'Inward Label Generator' },
     { slug: 'Returns-Verifier', name: 'Returns Upload' },
-    { slug: 'To-Check', name: 'To check' },
+    { slug: 'To-Check', name: 'Document Verification' },
     { slug: 'UC-Push-Panel', name: 'Returns Upload · Push tab' },
     { slug: 'FBA-Returns', name: 'FBA Returns' },
     { slug: 'Stock-Alert', name: 'Stock Alert' },
@@ -1720,7 +1720,7 @@ html .site-header { background: var(--tmh-bg); }
   // "1 Pending" on the Field Operations card: open work of all its roles together (parcels to scan, repairs to send, FBA boxes to
   // count). Shown only when both answers came, so the number is never too small.
   // Loads on opening and each time the person comes back to this page.
-  // "3 to check" on the To check card
+  // "3 to check" on the Document Verification card
   async function updateToCheck() {
     var card = document.querySelector('.app-card[data-app-slug="To-Check"]');
     if (!card || card.hidden || !gate.hidden) return;

@@ -5,13 +5,13 @@
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('tm_theme')==='dark'?'dark':'light'}catch(e){document.documentElement.dataset.theme='light'}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<title>To check · Tomahawk</title>
+<title>Document Verification · Tomahawk</title>
 <meta name="theme-color" content="#181818">
 <script src="/Tomahawk/Team-App/account.js?v=3"></script>
 <link rel="preconnect" href="https://tomahawk-returns.naimuddin.workers.dev" crossorigin>
 <link rel="apple-touch-icon" href="/Tomahawk/Team-App/icon-192.png">
 <link rel="preload" href="/Tomahawk/assets/fonts/Manrope-var.woff2" as="font" type="font/woff2" crossorigin>
-<!-- To check (1-Jan-2027, Naimuddin): one page to verify Purchase, Sales and Returns. Left the list, right the opened sheet.
+<!-- Document Verification (called "To check" until 1 Jan 2027, 10:30 AM; the address stays /To-Check/) (1-Jan-2027, Naimuddin): one page to verify Purchase, Sales and Returns. Left the list, right the opened sheet.
   The sheets are the real check screens, shown in a frame: /ITC-Purchase/?embed=1 (Purchase), ?sale=1&embed=1 (Sales), /Returns-Verifier/?embed=1&draft=N (Returns).
   They tell this page { tc: 'next' } when a sheet is finished. Lists: itcList, salList, rsv_listDrafts. Nothing is saved by this page itself. -->
 <style>
@@ -67,8 +67,8 @@ h2{font-size:14px;font-weight:700;margin:20px 0 8px;color:var(--quiet)}
 .li:focus-visible,.tabs button:focus-visible{outline:2px solid var(--hero);outline-offset:2px}
 @media(max-width:899px){.open .ls,body:not(.open) .de{display:none}body.open{height:100dvh;display:flex;flex-direction:column;overflow:hidden}.open main{flex:1;min-height:0;display:flex;flex-direction:column}.open .de{flex:1}}
 /* PC: both sides fill the screen. The list is narrow up to 1600px, so the returns slip keeps its one-screen layout (it needs 1100px) */
-@media(min-width:900px){body{height:100dvh;display:flex;flex-direction:column;overflow:hidden}main{flex:1;min-height:0;display:grid;grid-template-columns:236px minmax(0,1fr);grid-template-rows:minmax(0,1fr)}.ls{overflow-y:auto;border-right:1px solid var(--line);padding:14px 14px 20px}.tabs{grid-template-columns:1fr 1fr}.cards{grid-template-columns:1fr}.bk{display:none}}
-@media(min-width:1600px){main{grid-template-columns:320px minmax(0,1fr)}}
+@media(min-width:900px){body{height:100dvh;display:flex;flex-direction:column;overflow:hidden}main{flex:1;min-height:0;display:grid;grid-template-columns:236px minmax(0,1fr);grid-template-rows:minmax(0,1fr)}.ls h1{font-size:18px;white-space:nowrap}.ls{overflow-y:auto;border-right:1px solid var(--line);padding:14px 14px 20px}.tabs{grid-template-columns:1fr 1fr}.cards{grid-template-columns:1fr}.bk{display:none}}
+@media(min-width:1600px){main{grid-template-columns:320px minmax(0,1fr)}.ls h1{font-size:23px}}
 </style>
 </head>
 <body>
@@ -140,7 +140,7 @@ const inView = x => !filter || x.k === filter, todo = () => (D || []).filter(x =
 const li = x => `<button class="li ${x.key === cur ? 'on' : ''}" data-o="${x.key}"><span class="k ${x.k}">${KINDS[x.k]}</span>${x.x ? `<span class="k x">${x.x}</span>` : ''}<b>${esc(x.title)}</b><small>${esc(x.sub)}</small><small>${esc([x.by, when(x.at)].filter(Boolean).join(', '))}</small>${x.wait ? `<small>${x.st}</small>` : ''}</button>`;
 function drawList() {
   const n = k => todo().filter(x => !k || x.k === k).length, a = todo().filter(inView), w = (D || []).filter(x => x.wait && inView(x)), top = $('ls').scrollTop;
-  $('ls').innerHTML = `<h1>To check</h1><div class="tabs" role="group" aria-label="Show">${['', ...shownKinds].map(k => `<button type="button" data-f="${k}" aria-pressed="${filter === k}">${k ? KINDS[k] : 'All'}${D ? ' ' + n(k) : ''}</button>`).join('')}</div>
+  $('ls').innerHTML = `<h1>Document Verification</h1><div class="tabs" role="group" aria-label="Show">${['', ...shownKinds].map(k => `<button type="button" data-f="${k}" aria-pressed="${filter === k}">${k ? KINDS[k] : 'All'}${D ? ' ' + n(k) : ''}</button>`).join('')}</div>
     ${failed ? `<div class="err" role="alert">${esc(failed)}</div>` : ''}<div class="cards">${!D ? failed ? '' : '<div class="sk"></div><div class="sk"></div><div class="sk"></div>' : a.length ? a.map(li).join('') : '<p class="no">Nothing to check</p>'}</div>
     ${w.length ? `<h2>In Unicommerce (${w.length})</h2><div class="cards">${w.map(li).join('')}</div>` : ''}
     <p class="old">Finished ones<br>${shownKinds.map(k => `<a href="${{ p: '../ITC-Purchase/', s: '../ITC-Purchase/?sale=1', r: '../Returns-Verifier/#history' }[k]}">${KINDS[k]}</a>`).join('')}</p>`;
