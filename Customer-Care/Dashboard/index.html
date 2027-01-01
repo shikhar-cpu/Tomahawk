@@ -3171,6 +3171,8 @@ window.TMSku = (function () {
     if (e && !e.raised) return '<button class="row-btn rb-red" data-act="esc">' + (e.followup ? 'Re-escalate' : 'Raise ticket') + '</button>';
     if (toVerify(c) && scannedIn(c.reverse || c.forward)) return '<button class="row-btn rb-amber rb-verify" data-act="open">Verify Good/Bad</button>';   // not scanned in yet = Vijay's turn (31-Dec-2026)
     if (c.st.label === 'In Process' && cantRepair(c.reverse)) return '<button class="row-btn rb-amber" data-act="replopen">Replacement Needed</button>';
+    // Repair Done: the popup's own Send back, one click away (user 01-Jan-2027). Same rules: only where the popup has the button
+    if (c.st.label === 'Repair Done' && /data-act="sendback"/.test(nextStepHtml(c))) return '<button class="row-btn rb-amber rb-verify" data-act="sendopen"' + (heldReq(caseRequest(c)) ? ' disabled title="On hold by Shikhar"' : '') + '>Send Back</button>';
     return '';
   }
 
@@ -3582,6 +3584,8 @@ window.TMSku = (function () {
       var ab = tr.querySelector('[data-act="esc"]');
       if (ab) ab.addEventListener('click', function (ev) { ev.stopPropagation(); openEsc(c); });
       if (heldReq(caseRequest(c))) tr.querySelectorAll('[data-act="called"], [data-act="esc"]').forEach(function (b) { b.disabled = true; b.title = 'On hold by Shikhar'; });
+      var so = tr.querySelector('[data-act="sendopen"]');
+      if (so) so.addEventListener('click', function (ev) { ev.stopPropagation(); openSendBack(c); });
       var cb = tr.querySelector('[data-act="called"]');
       if (cb) cb.addEventListener('click', async function (ev) {
         ev.stopPropagation();
@@ -3951,6 +3955,17 @@ window.TMSku = (function () {
     renderSendBack();
   }
 
+  // Send Back in the list: opens the case, waits for its remark to load, then presses the popup's Send back.
+  // Self-ship: only opens, there the choice is "We deliver" or "Customer collects".
+  async function openSendBack(c) {
+    openCase(c);
+    if (isSelfShip(c.reverse)) return;
+    var key = openKey; ccTouched = key;   // no background redraw over the form
+    for (var i = 0; i < 50 && (!resCtx || resCtx.row === undefined); i++) await new Promise(function (ok) { setTimeout(ok, 200); });
+    if (modal.hidden || openKey !== key) return;   // closed or another case opened meanwhile
+    var b = document.querySelector('#cm-main-acts [data-act="sendback"]');
+    if (b && !b.disabled) b.click();
+  }
   async function startSendBack(c, btn) {
     if (c.reverse && !c.reverse.repair_done_at) { alert('Mark "Repair done" first (Step 5).'); return; }
     var lock;
