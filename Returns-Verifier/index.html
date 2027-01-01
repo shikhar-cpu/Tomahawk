@@ -901,6 +901,7 @@ html .site-header { background: var(--tmh-bg); }
     </div>
     <!-- ITC order sheets uploaded by Raju wait here for a check; the page is /ITC-Purchase/ (31-Dec-2026) -->
     <a class="btn btn-primary itc-wait" id="itc-wait" href="../ITC-Purchase/" hidden></a>
+    <a class="btn btn-primary itc-wait" id="sale-wait" href="../ITC-Purchase/?sale=1" hidden></a>
     <div class="tabs" role="tablist">
       <button class="tab-btn is-active" id="tab-upload" data-tab="upload" role="tab" aria-selected="true">Upload</button>
       <button class="tab-btn" id="tab-push" data-tab="push" role="tab" aria-selected="false" hidden>Push<span class="count-badge" id="c-push-tab"></span></button>
@@ -1865,13 +1866,14 @@ html .site-header { background: var(--tmh-bg); }
     } catch (e) { /* the normal upload works without the drafts list */ }
   }
   // ITC order sheets waiting for OK (31-Dec-2026). Only for logins that may confirm them.
-  async function loadItc() {
+  async function loadItc(sale) {   // sale = the Sales sheets (1-Jan-2027), same page with ?sale=1
     try {
-      var res = await fetch(WORKER + '?action=itcList', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'itcList' }) }).then(function (r) { return r.json(); });
-      var l = res.ok && res.can_confirm ? res.list.filter(function (x) { return x.status === 'draft' || x.status === 'failed'; }) : [], a = $('itc-wait');
+      var act = sale ? 'salList' : 'itcList';
+      var res = await fetch(WORKER + '?action=' + act, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: act }) }).then(function (r) { return r.json(); });
+      var l = res.ok && res.can_confirm ? res.list.filter(function (x) { return x.status === 'draft' || x.status === 'failed' || x.status === 'unsure'; }) : [], a = $(sale ? 'sale-wait' : 'itc-wait');
       a.hidden = !l.length; if (!l.length) return;
-      a.href = '../ITC-Purchase/' + (l.length === 1 ? '?id=' + l[0].id : '');
-      a.textContent = 'ITC Purchase: ' + l.length + ' to check';
+      a.href = '../ITC-Purchase/' + [sale ? '?sale=1' : '', l.length === 1 ? (sale ? '&' : '?') + 'id=' + l[0].id : ''].join('');
+      a.textContent = (sale ? 'Sales: ' : 'ITC Purchase: ') + l.length + ' to check';
     } catch (e) { /* the page works without it */ }
   }
   async function openDraft(id) {
@@ -1907,7 +1909,7 @@ html .site-header { background: var(--tmh-bg); }
     loadDrafts();
   });
   // New photos show up without a reload when the person comes back to this page.
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) { loadDrafts(); loadItc(); } });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { loadDrafts(); loadItc(); loadItc(true); } });
 
   // ---- HISTORY -----------------------------------------------------
   var histLoaded = false, histRows = [];
@@ -1977,7 +1979,7 @@ html .site-header { background: var(--tmh-bg); }
     (res.slips || []).forEach(function (r) { slipItems(r).forEach(function (it) { skuUse[it.sku] = (skuUse[it.sku] || 0) + 1; }); });
   }).catch(function () {});
   // The link in the WhatsApp group is …/Returns-Verifier/?draft=<id>
-  loadItc();
+  loadItc(); loadItc(true);
   Promise.all([loadUcList(), useReady, loadDrafts()]).then(function () {
     var id = parseInt(new URLSearchParams(location.search).get('draft'), 10);
     if (id) { history.replaceState(null, '', location.pathname + '#upload'); openDraft(id); }

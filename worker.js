@@ -2541,6 +2541,8 @@ const ACTION_TIERS = {
   rslipUpload: 'scanner_app', rslipMine: 'scanner_app',   // return slip photo from the staff app (31-Dec-2026)
   itcUpload: 'scanner_app', itcMine: 'scanner_app', itcLabels: 'scanner_app', itcPrinted: 'scanner_app',
   itcList: 'manager_up', itcGet: 'manager_up', itcConfirm: 'manager_up', itcStep: 'manager_up',
+  // — Sales card (1-Jan-2027): order sheet photo -> gatepass from E3 to ITC. Who may do what is checked in handleItcSales. —
+  salUpload: 'scanner_app', salMine: 'scanner_app', salList: 'manager_up', salGet: 'manager_up', salStock: 'manager_up', salConfirm: 'manager_up', salStep: 'manager_up',
   itc_ucClaim: 'public', itc_ucReport: 'public',   // SK's script — X-Health-Token checked inside the handler
 
   // — Order-Processing: Flipkart image registry (register-on-first-sight +
@@ -2553,7 +2555,7 @@ const ACTION_TIERS = {
 
 // Actions that need a valid session + role even when enforce_auth = '0'.
 // Only add actions whose frontend already sends X-Tomahawk-Session.
-const ALWAYS_GATED = new Set(['rslipUpload', 'rslipMine', 'itcUpload', 'itcMine', 'itcLabels', 'itcPrinted', 'itcList', 'itcGet', 'itcConfirm', 'itcStep', 'pcDay', 'ccAddressRequest', 'fbrLoad', 'fbrGet', 'fbrField', 'fbrArrive', 'fbrReceive', 'fbrClose', 'fbrReopen', 'fbrTask', 'fbrPutaway', 'fbrPoPlan', 'fbrPoCreate', 'fbrPoCancel', 'fbrSkuSet', 'fbrExtraOk', 'fbrApprove', 'fbrPhotoAdd', 'fbrPhotoDel', 'ccDeliveredDate', 'mailBotList', 'mailBotZohoOpen', 'mailBotThread', 'mailBotRefine', 'mailBotRedraft', 'mailBotLearn', 'mailBotLessons', 'mailBotLessonDelete', 'mailBotRate', 'mailBotTest', 'mailBotSend', 'mailBotTemplates', 'ccNotesList', 'ccNoteAdd', 'ccCallTry', 'ccCallStart', 'ccCallList', 'ccApprovalPending', 'ccApprovalCreate', 'ccApprovalList', 'ccApprovalGet', 'ccApprovalDraftGet', 'ccApprovalDraftSave', 'ccApprovalDraftDelete', 'ccResolutionGet', 'ccResolutionSave', 'ccRemarkDraft', 'ccSlipPrints', 'ccSlipPrinted', 'otherCourierCreate', 'otherCourierUpdate', 'ccDrnToWrn', 'ccClaimsList', 'ccClaimGet', 'ccSentList', 'ccClaimFiles', 'ccCaseInterpret', 'ccCaseSummary', 'ccInvoiceRead', 'ccClaimAction', 'ccMcfInfo', 'ccMcfLookup', 'ccMcfRequest', 'ccMcfCancel', 'ccMcfStart', 'ccMcfResult', 'ccMcfStock', 'ccReopenInbound', 'ccReopenBeat', 'ccMcfDead', 'ccFixChoice', 'ccCaseMark', 'ccInvoiceRequest', 'ccMediaRequest', 'ccCloseRequest', 'ccAnalyticsData',
+const ALWAYS_GATED = new Set(['salUpload', 'salMine', 'salList', 'salGet', 'salStock', 'salConfirm', 'salStep', 'rslipUpload', 'rslipMine', 'itcUpload', 'itcMine', 'itcLabels', 'itcPrinted', 'itcList', 'itcGet', 'itcConfirm', 'itcStep', 'pcDay', 'ccAddressRequest', 'fbrLoad', 'fbrGet', 'fbrField', 'fbrArrive', 'fbrReceive', 'fbrClose', 'fbrReopen', 'fbrTask', 'fbrPutaway', 'fbrPoPlan', 'fbrPoCreate', 'fbrPoCancel', 'fbrSkuSet', 'fbrExtraOk', 'fbrApprove', 'fbrPhotoAdd', 'fbrPhotoDel', 'ccDeliveredDate', 'mailBotList', 'mailBotZohoOpen', 'mailBotThread', 'mailBotRefine', 'mailBotRedraft', 'mailBotLearn', 'mailBotLessons', 'mailBotLessonDelete', 'mailBotRate', 'mailBotTest', 'mailBotSend', 'mailBotTemplates', 'ccNotesList', 'ccNoteAdd', 'ccCallTry', 'ccCallStart', 'ccCallList', 'ccApprovalPending', 'ccApprovalCreate', 'ccApprovalList', 'ccApprovalGet', 'ccApprovalDraftGet', 'ccApprovalDraftSave', 'ccApprovalDraftDelete', 'ccResolutionGet', 'ccResolutionSave', 'ccRemarkDraft', 'ccSlipPrints', 'ccSlipPrinted', 'otherCourierCreate', 'otherCourierUpdate', 'ccDrnToWrn', 'ccClaimsList', 'ccClaimGet', 'ccSentList', 'ccClaimFiles', 'ccCaseInterpret', 'ccCaseSummary', 'ccInvoiceRead', 'ccClaimAction', 'ccMcfInfo', 'ccMcfLookup', 'ccMcfRequest', 'ccMcfCancel', 'ccMcfStart', 'ccMcfResult', 'ccMcfStock', 'ccReopenInbound', 'ccReopenBeat', 'ccMcfDead', 'ccFixChoice', 'ccCaseMark', 'ccInvoiceRequest', 'ccMediaRequest', 'ccCloseRequest', 'ccAnalyticsData',
   'ccPaymentInfo', 'ccPaymentCreate', 'ccPaymentGet', 'ccPaymentVoid', 'ccPaymentFinal', 'ccPaymentSkipRepair', 'ccPaymentWaive', 'ccCouponGet', 'ccCouponSend', 'ccCouponCancel', 'ccLogisticsQuote', 'ccVersion',
   'shopShipList', 'shopShipRefresh', 'shopShipReceived', 'amzClaimList', 'amzClaimSet',
   'dsProducts', 'dsList', 'dsCreate', 'dsCancel', 'dsHandover',
@@ -4647,6 +4649,8 @@ const portalWorker = {
       // ── ITC PURCHASE — order sheet of Industrial Tools Corporation -> PO + GRN in E3 (itc* actions) ──
       const itcResp = await handleItcPurchase(act, body, request, env, authResult.user);
       if (itcResp) return itcResp;
+      const salResp = await handleItcSales(act, body, env, authResult.user);   // Sales card: the same sheet -> gatepass E3 -> ITC
+      if (salResp) return salResp;
 
       // ── FBA TRACKER — auto gatepass (fbaGp* actions) ──
       const fbaGpResp = await handleFbaGatepass(act, body, url, env, authResult.user);
@@ -26737,30 +26741,34 @@ function itcMatch(text, products) {
   return { sku: '', sugg: near.slice(0, 6).map(p => p.sku) };
 }
 // Lines with the reasons why a line is not sure. No reason at all on the sheet = labels may print at once.
-function itcCheck(read, products) {
+// sale = the Sales card: goods going out to ITC, single pieces without cartons are normal there.
+function itcCheck(read, products, sale) {
   const { first, second } = read, why = [], by = new Map(products.map(p => [p.sku, p]));
   const date = itcDate(first.date);
   if (!first.order_no) why.push('The Order No. was not read');
   else if (second && second.order_no !== first.order_no) why.push('The Order No. is not clear');
   if (!date) why.push('The date was not read');
   else if (second && itcDate(second.date) !== date) why.push('The date is not clear');
-  if (!/\bI\.?\s?T\.?\s?H\b|INDUSTRIAL\s+TOOLS\s*(&|AND)\s*HARDWARE/i.test(first.party)) why.push('M/s. is not ITH');
+  const ith = /\bI\.?\s?T\.?\s?H\b|INDUSTRIAL\s+TOOLS\s*(&|AND)\s*HARDWARE/i.test(first.party);
+  if (sale ? ith : !ith) why.push(sale ? ITC_SALE_ITH : 'M/s. is not ITH');
+  else if (sale && !/\bI\.?\s?T\.?\s?C\b|INDUSTRIAL\s+TOOLS\s+CORP/i.test(first.party)) why.push('M/s. is not ITC');
   if (first.skipped) why.push('A line is crossed out');
   if (!first.lines.length) why.push('No line was read');
   if (second && second.lines.length !== first.lines.length) why.push('The number of lines is not clear');
   const pair = second && second.lines.length === first.lines.length ? second.lines : null;
   const lines = first.lines.map((l, i) => {
     const m = itcMatch(l.text, products), w = [], n = { qty: itcInt(l.qty), ctns: itcInt(l.ctns), pcs: itcInt(l.pcs), loose: l.loose ? itcInt(l.loose) : 0 }, p = by.get(m.sku);
+    if (sale && !l.ctns && !l.pcs) { n.ctns = n.pcs = 0; if (!l.loose) n.loose = n.qty; }   // only a Qty on the sheet = single pieces
     if (!m.sku) w.push(m.sugg.length ? 'Choose the right product' : 'Product not found');
-    else if (!p.pcs) w.push('Pcs per carton is not in our list');
-    else if (p.pcs !== n.pcs) w.push('Our list says ' + p.pcs + ' pcs per carton');
+    else if (!p.pcs) { if (!sale) w.push('Pcs per carton is not in our list'); }
+    else if (p.pcs !== n.pcs && !(sale && !n.ctns)) w.push('Our list says ' + p.pcs + ' pcs per carton');
     if (n.qty === null || n.ctns === null || n.pcs === null || n.loose === null) w.push('A number was not read');
     else if (!n.qty || n.ctns * n.pcs + n.loose !== n.qty) w.push('Cartons x pcs is not equal to Qty');
-    if (n.loose) w.push('Loose pieces');
-    if (pair) { const o = pair[i]; if (itcMatch(o.text, products).sku !== m.sku || ['qty', 'ctns', 'pcs'].some(k => itcInt(o[k]) !== n[k]) || (o.loose ? itcInt(o.loose) : 0) !== n.loose) w.push('The writing is not clear'); }
+    if (n.loose && !sale) w.push('Loose pieces');
+    if (pair) { const o = pair[i]; if (itcMatch(o.text, products).sku !== m.sku || ['qty', 'ctns', 'pcs'].some(k => itcInt(o[k]) !== itcInt(l[k])) || (o.loose ? itcInt(o.loose) : 0) !== (l.loose ? itcInt(l.loose) : 0)) w.push('The writing is not clear'); }
     return { text: l.text, sku: m.sku, sugg: m.sugg, ...n, why: w };
   });
-  if (lines.reduce((a, l) => a + (l.ctns || 0), 0) > ITC_MAX_LABELS) why.push('More than ' + ITC_MAX_LABELS + ' cartons');
+  if (!sale && lines.reduce((a, l) => a + (l.ctns || 0), 0) > ITC_MAX_LABELS) why.push('More than ' + ITC_MAX_LABELS + ' cartons');
   return { order_no: first.order_no || null, date, lines, why, sure: !why.length && lines.every(l => !l.why.length) };
 }
 
@@ -26941,4 +26949,185 @@ async function handleItcPurchase(act, body, request, env, user) {
     return json({ ok: true, po_no: itcPo(r.created_at, no), new_labels: labels ? labels.length : 0, relabel: !!(labels && old) });
   }
   return bad('Unknown action', 404);
+}
+
+// ══════════════════════════════════════════════════════════════════
+// SALES CARD (1-Jan-2027, Naimuddin) — /ITC-Purchase/?sale=1
+// The same printed "Sale Order Form", but for goods going OUT to Industrial Tools Corporation: it becomes a gatepass.
+//   1. Staff take the photo (salUpload). The same two AI readers read it (itcRead), it is saved as a draft. No labels.
+//   2. Someone else in the office compares it with the photo and clicks OK (salConfirm). Only then ONE call goes to SK's gatepass
+//      link, the one of the FBA gatepasses: party ITC, NON_RETURNABLE, price 100. SK checks the live stock again.
+//   3. The gatepass stays open. The team picks the goods and closes it in Uniware.
+// Number = GP-ITC-<MMYY of the upload day, Indian time>-<Order No.>. One Order No. can be used only once.
+// status: reading | draft | pushing | made | failed (nothing was made, can be changed) | unsure (may exist in Uniware: only the same
+// call again, SK answers with the same gatepass for the same externalRef) | removed | not_sheet
+// ══════════════════════════════════════════════════════════════════
+const ITC_SALE_ITH = 'M/s. is ITH. This looks like a purchase sheet';
+const SAL_FACILITY = 'E3';   // G4 later = one more key of FBA_GP_FACILITY and a choice on the check screen
+
+const ensureSalesTable = onceEnsure('itc_sales', async function (DB) {
+  await DB.batch([
+    DB.prepare(`CREATE TABLE IF NOT EXISTS itc_sales (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      upload_id TEXT NOT NULL UNIQUE,            -- made on the phone: one photo can never be saved twice
+      status TEXT NOT NULL DEFAULT 'reading',
+      order_no TEXT, sheet_date TEXT, facility TEXT NOT NULL DEFAULT 'E3',
+      read_json TEXT, lines_json TEXT, why_json TEXT, photo_b64 TEXT, busy_until TEXT,
+      created_user TEXT, created_by TEXT, created_at TEXT DEFAULT (datetime('now')),
+      gp_ref TEXT, gp_code TEXT, uc_message TEXT, uc_requested_by TEXT, uc_requested_at TEXT, uc_pushed_at TEXT
+    )`),
+    DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS itc_sales_once ON itc_sales(order_no) WHERE order_no IS NOT NULL AND status NOT IN ('removed', 'not_sheet')")
+  ]);
+});
+
+const salRef = (uploadedUtc, no) => 'GP-' + itcPo(uploadedUtc, no).replace(/\//g, '-');
+
+// The one call to SK's link. made: { code }. Else { error, unsure }: unsure = the gatepass may exist in Uniware.
+async function salPush(env, r, lines) {
+  const sum = new Map(); lines.forEach(l => sum.set(l.sku, (sum.get(l.sku) || 0) + l.qty));
+  let res;
+  try {
+    res = await fetch(skPushUrl(env), { method: 'POST', signal: AbortSignal.timeout(90000),
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + env.SK_UC_API_KEY },
+      body: JSON.stringify({ facility: FBA_GP_FACILITY[r.facility], type: 'NON_RETURNABLE', toPartyCode: 'ITC', reference: 'ITC Order No. ' + r.order_no, purpose: 'ITC Order No. ' + r.order_no, externalRef: r.gp_ref,
+        items: [...sum].map(([skuCode, quantity]) => ({ skuCode, quantity, inventoryType: 'GOOD_INVENTORY', unitPrice: ITC_PRICE })) }) });
+  } catch (e) { return { error: 'No answer from Unicommerce. The gatepass may be made already.', unsure: true }; }
+  const d = await res.json().catch(() => null), code = d && (d.gatepassCode || d.gatePassCode || d.code);
+  if (res.ok && d && d.ok !== false && code) return { code: String(code) };
+  let error = String((d && (d.error || d.message)) || ('HTTP ' + res.status));
+  if (/toPartyCode must be/i.test(error)) error = 'Shikhar\'s side has not opened gatepasses for ITC yet. Nothing was made.';
+  const short = d && (d.shortfall || d.shortfalls || d.short || d.details);
+  if (short) error += ': ' + (typeof short === 'string' ? short : JSON.stringify(short));
+  return { error: error.slice(0, 800), unsure: !!code || !d || res.status >= 500 || /time[d ]*\s?out/i.test(error) };
+}
+
+async function handleItcSales(act, body, env, user) {
+  if (!act || !/^sal[A-Z]/.test(act)) return null;
+  const DB = env.DB, b = body || {}, bad = (error, code = 400, more) => json({ ok: false, error, ...more }, code);
+  if (!user) return bad('Login required', 401);
+  await ensureSalesTable(DB);
+  const J = s => JSON.parse(s || 'null'), id = parseInt(b.id, 10) || 0;
+  const login = String(user.username || '').toLowerCase(), who = capName(user.display_name || user.username), uploader = ITC_UPLOADERS.includes(login) || user.role === 'picker_packer';
+  const head = "id, status, order_no, sheet_date, facility, gp_ref, gp_code, lines_json, why_json, created_by, created_at, uc_requested_by, uc_requested_at, uc_message, (status = 'pushing' AND uc_requested_at < datetime('now', '-3 minutes')) AS stuck";
+  const row = r => { const o = { ...r, lines: J(r.lines_json) || [], why: J(r.why_json) || [] }; delete o.lines_json; delete o.why_json; return o; };
+  const usedNo = (no, not) => DB.prepare("SELECT 1 FROM itc_sales WHERE order_no = ? AND id != ? AND status NOT IN ('removed', 'not_sheet')").bind(no, not).first();
+
+  // ── Staff side ──
+  if ((act === 'salUpload' || act === 'salMine') && !uploader) return bad('Sales is not open for this login', 403);
+  if (act === 'salMine') {
+    if (b.count) return json({ ok: true, pending: 0 });
+    const r = await DB.prepare(`SELECT ${head} FROM itc_sales WHERE created_user = ? AND status NOT IN ('reading', 'removed', 'not_sheet') AND (status != 'made' OR uc_pushed_at > datetime('now', '-3 days')) ORDER BY id DESC LIMIT 30`).bind(login).all();
+    return json({ ok: true, list: (r.results || []).map(row) });
+  }
+  if (act === 'salUpload') {
+    if (!env.AI) return bad('The reader is not set up', 500);
+    const up = String(b.upload_id || ''), b64 = String(b.photo || '').replace(/^data:image\/jpeg;base64,/, '');
+    if (!/^[\w-]{16,60}$/.test(up)) return bad('upload_id required');
+    if (b64.length > 1500000 || !/^\/9j\/[A-Za-z0-9+/]+=*$/.test(b64)) return bad('The photo could not be used. Please take it again.');
+    await DB.prepare('INSERT OR IGNORE INTO itc_sales (upload_id, facility, photo_b64, created_user, created_by) VALUES (?, ?, ?, ?, ?)').bind(up, SAL_FACILITY, b64, login, who).run();
+    const take = await DB.prepare("UPDATE itc_sales SET busy_until = datetime('now', '+3 minutes') WHERE upload_id = ? AND created_user = ? AND status = 'reading' AND (busy_until IS NULL OR busy_until < datetime('now'))").bind(up, login).run();
+    const me = await DB.prepare(`SELECT ${head} FROM itc_sales WHERE upload_id = ? AND created_user = ?`).bind(up, login).first();
+    if (!me) return bad('This photo belongs to another login', 403);
+    if (!take.meta.changes) return me.status === 'reading' ? bad('Still reading', 503, { wait: 1 }) : me.status === 'not_sheet' ? json({ ok: true, not_sheet: 1 }) : json({ ok: true, item: row(me) });
+    let read, products;
+    try { [read, products] = await Promise.all([itcRead(env, b64), itcProducts(env)]); }
+    catch (e) {
+      console.error('sales read:', e.message);
+      if (!b.last) { await DB.prepare("UPDATE itc_sales SET busy_until = NULL WHERE id = ? AND status = 'reading'").bind(me.id).run(); return bad('The sheet could not be read', 502, { again: 1 }); }
+      read = null;   // tried enough: saved with the photo only, the office types it
+    }
+    if (read && !read.first.is_sheet) {
+      await DB.prepare("UPDATE itc_sales SET status = 'not_sheet', photo_b64 = NULL WHERE id = ? AND status = 'reading'").bind(me.id).run();
+      return json({ ok: true, not_sheet: 1 });
+    }
+    const c = read ? itcCheck(read, products, true) : { order_no: null, date: '', lines: [], why: ['The sheet was not read'] };
+    const used = () => { c.why.push('Order No. ' + c.order_no + ' was already used for a sale'); c.order_no = null; };
+    if (c.order_no && await usedNo(c.order_no, me.id)) used();
+    const save = () => DB.prepare("UPDATE itc_sales SET status = 'draft', busy_until = NULL, order_no = ?, sheet_date = ?, read_json = ?, lines_json = ?, why_json = ? WHERE id = ? AND status = 'reading'")
+      .bind(c.order_no, c.date || null, read ? JSON.stringify(read) : null, JSON.stringify(c.lines), JSON.stringify(c.why), me.id).run();
+    try { await save(); } catch (e) { if (!/UNIQUE/i.test(e.message)) throw e; used(); await save(); }   // two photos of one sheet at the same moment
+    return json({ ok: true, item: row(await DB.prepare(`SELECT ${head} FROM itc_sales WHERE id = ?`).bind(me.id).first()) });
+  }
+
+  // ── Office side ──
+  if (act === 'salList') {
+    const r = await DB.prepare(`SELECT ${head} FROM itc_sales WHERE status IN ('draft', 'pushing', 'failed', 'unsure') OR (status = 'made' AND uc_pushed_at > datetime('now', '-30 days')) ORDER BY id DESC LIMIT 100`).all();
+    return json({ ok: true, list: (r.results || []).map(row), can_confirm: !uploader });
+  }
+  if (act === 'salGet') {
+    const r = await DB.prepare(`SELECT ${head}, photo_b64 FROM itc_sales WHERE id = ? AND status NOT IN ('reading', 'removed', 'not_sheet')`).bind(id).first();
+    if (!r) return bad('This sheet was removed', 404);
+    const o = row(r); o.photo = 'data:image/jpeg;base64,' + (o.photo_b64 || ''); delete o.photo_b64;
+    return json({ ok: true, item: o, products: await itcProducts(env), can_confirm: !uploader });
+  }
+  // Free pieces right now, straight from Unicommerce. null = could not be asked
+  if (act === 'salStock') {
+    const skus = [...new Set((Array.isArray(b.skus) ? b.skus : []).map(x => String(x || '').slice(0, 120)).filter(Boolean))].slice(0, 50), live = await ucInventoryLive(env, skus), free = {};
+    skus.forEach(s => { const x = live && live.map.get(s); free[s] = x ? x[SAL_FACILITY] : null; });
+    return json({ ok: true, free });
+  }
+  if (act !== 'salConfirm' && act !== 'salStep') return bad('Unknown action', 404);
+
+  if (uploader) return bad('Someone else must check a sheet you uploaded', 403);
+  const r = await DB.prepare('SELECT * FROM itc_sales WHERE id = ?').bind(id).first(), changed = 'Someone else just changed this. Please refresh.';
+  if (!r) return bad('Not found', 404);
+  // Sends the saved sheet (status is already 'pushing' and ours) and saves the answer
+  const send = async () => {
+    const x = await DB.prepare('SELECT * FROM itc_sales WHERE id = ?').bind(id).first(), a = await salPush(env, x, J(x.lines_json));
+    await DB.prepare("UPDATE itc_sales SET status = ?1, gp_code = ?2, uc_message = ?3, uc_pushed_at = CASE WHEN ?1 = 'made' THEN datetime('now') END WHERE id = ?4 AND status = 'pushing'")
+      .bind(a.code ? 'made' : a.unsure ? 'unsure' : 'failed', a.code || null, a.error || null, id).run();
+    return a.code ? json({ ok: true, gp_code: a.code }) : json({ ok: false, error: a.error, saved: a.unsure ? 'unsure' : 'failed' });
+  };
+  if (act === 'salStep') {
+    if (b.step === 'remove') {
+      const u = await DB.prepare("UPDATE itc_sales SET status = 'removed' WHERE id = ? AND status IN ('draft', 'failed')").bind(id).run();
+      return u.meta.changes ? json({ ok: true }) : bad(changed, 409);
+    }
+    // The same call again: SK gives back the same gatepass or finishes a half-made one
+    if (b.step === 'retry') {
+      if (!skPushUrl(env) || !env.SK_UC_API_KEY) return bad('The gatepass link is not set up', 500);
+      const u = await DB.prepare("UPDATE itc_sales SET status = 'pushing', uc_requested_by = ?, uc_requested_at = datetime('now') WHERE id = ? AND (status = 'unsure' OR (status = 'pushing' AND uc_requested_at < datetime('now', '-3 minutes')))").bind(who, id).run();
+      return u.meta.changes ? send() : bad(changed, 409);
+    }
+    // The gatepass was discarded in Uniware: only then the Order No. is free again
+    if (b.step === 'discarded') {
+      if (r.status !== 'made') return bad(changed, 409);
+      let g; try { const d = await g4gpSkFetch(env, r.gp_code); g = d && (d.gatepasses || []).find(x => String(x.code).toUpperCase() === r.gp_code.toUpperCase()); } catch (e) { g = null; }
+      if (!g) return bad('Unicommerce could not be asked. Please try again.', 502);
+      if (!/^(DISCARDED|CANCELLED)$/i.test(g.status || '')) return bad(r.gp_code + ' is not discarded in Uniware. Its status is ' + (g.status || 'not known') + '.', 409);
+      const u = await DB.prepare("UPDATE itc_sales SET status = 'removed' WHERE id = ? AND status = 'made'").bind(id).run();
+      return u.meta.changes ? json({ ok: true }) : bad(changed, 409);
+    }
+    return bad('Unknown step');
+  }
+
+  if (r.status !== 'draft' && r.status !== 'failed') return bad(changed, 409);
+  if (!skPushUrl(env) || !env.SK_UC_API_KEY) return bad('The gatepass link is not set up', 500);
+  const no = String(b.order_no || '').trim(), date = String(b.sheet_date || ''), n0 = v => itcInt(v === '' || v == null ? 0 : v);
+  if (!/^\d{1,8}$/.test(no)) return bad('Type the Order No. printed on the sheet');
+  if (!itcDateOk(date)) return bad('Check the date of the sheet');
+  if ((J(r.why_json) || []).includes(ITC_SALE_ITH) && !b.ith_ok) return bad(ITC_SALE_ITH, 409, { ask_ith: 1 });
+  const known = new Set((await itcProducts(env)).map(p => p.sku));
+  const lines = (Array.isArray(b.lines) ? b.lines : []).slice(0, 60).map(l => ({ text: String((l && l.text) || '').slice(0, 80), sku: String((l && l.sku) || ''), qty: itcInt(l && l.qty), ctns: n0(l && l.ctns), pcs: n0(l && l.pcs), loose: n0(l && l.loose), sugg: [], why: [] }));
+  if (!lines.length) return bad('Add at least one line');
+  const need = new Map();
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (!known.has(l.sku)) return bad('Line ' + (i + 1) + ': choose the product from the list');
+    if (!l.qty || [l.ctns, l.pcs, l.loose].includes(null) || l.ctns * l.pcs + l.loose !== l.qty) return bad('Line ' + (i + 1) + ': Box x Box Qty + Loose must be equal to Total Qty');
+    need.set(l.sku, (need.get(l.sku) || 0) + l.qty);
+  }
+  const used = 'Order No. ' + no + ' was already used for a sale';
+  if (await usedNo(no, id)) return bad(used, 409);
+  // Our own stock check first, for a clear message. SK's link checks again and refuses a short one without making anything
+  const live = await ucInventoryLive(env, [...need.keys()]);
+  if (live) for (const [sku, q] of need) { const x = live.map.get(sku); if (x && x[r.facility] < q) return bad(sku + ': ' + q + ' needed, only ' + Math.max(0, x[r.facility]) + ' free in ' + r.facility, 409); }
+  // A number whose gatepass was discarded in Uniware is never sent again: -2, -3 ...
+  const base = salRef(r.created_at, no), old = await DB.prepare("SELECT COUNT(*) AS n FROM itc_sales WHERE status = 'removed' AND gp_code IS NOT NULL AND (gp_ref = ?1 OR gp_ref LIKE ?1 || '-%')").bind(base).first();
+  let u;
+  try {
+    u = await DB.prepare("UPDATE itc_sales SET status = 'pushing', order_no = ?1, sheet_date = ?2, lines_json = ?3, why_json = '[]', gp_ref = ?4, uc_message = NULL, uc_requested_by = ?5, uc_requested_at = datetime('now') WHERE id = ?6 AND status = ?7")
+      .bind(no, date, JSON.stringify(lines), base + (old.n ? '-' + (old.n + 1) : ''), who, id, r.status).run();
+  } catch (e) { if (/UNIQUE/i.test(e.message)) return bad(used, 409); throw e; }
+  return u.meta.changes ? send() : bad(changed, 409);
 }
