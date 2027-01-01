@@ -3156,8 +3156,8 @@ window.TMSku = (function () {
     return TMDispute.held([live ? f.waybill : c.reverse && c.reverse.waybill]);
   }
   function toVerify(c) { return c.st.attn === 'verify' || c.st.label === 'Arrived'; }
-  // Order of the In process list: 0 = Verify button, 1 = dispute to raise, 2 = the rest
-  function inProcRank(c) { return /data-act="open"/.test(actionCellHtml(c)) ? 0 : (caseHold(c) || {}).status === 'to_file' ? 1 : 2; }
+  // Order of the In process list: 0 = Send Back button (user 01-Jan-2027), 1 = Verify button, 2 = dispute to raise, 3 = the rest
+  function inProcRank(c) { var h = actionCellHtml(c); return /data-act="sendopen"/.test(h) ? 0 : /data-act="open"/.test(h) ? 1 : (caseHold(c) || {}).status === 'to_file' ? 2 : 3; }
   function actionCellHtml(c) {
     var x = caseHold(c), h = nextActHtml(c);
     if (!x) return h;
@@ -3516,7 +3516,7 @@ window.TMSku = (function () {
     var grouped = tileFilter === 'verify';
     if (grouped) rows.sort(function (a, b) { return attnRank(a) - attnRank(b); });
     // In process (05-Dec-2026): oldest first — the longest-waiting case is at the top
-    // Verify first, then Raise dispute, then the rest, with a thin line under each group (user 31-Dec-2026)
+    // Send Back first, then Verify, then Raise dispute, then the rest, with a thin line under each group (user 31-Dec-2026)
     var inProc = tileFilter === 'inprocess', groupEnd = [];
     if (inProc) {
       rows.sort(function (a, b) { return inProcRank(a) - inProcRank(b) || String(a.created || '').localeCompare(String(b.created || '')); });
