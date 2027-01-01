@@ -360,6 +360,10 @@ html:not([data-theme="light"]) .input { color-scheme: dark; }
 
 /* — One screen on a PC: photo left, 13 lines per page right, the page itself never scrolls — */
 .pager { display: none; }
+.foot-gap { flex: 1; }
+.foot-del { color: #F0664A; border-color: #F0664A80; }
+[data-theme="light"] .foot-del { color: #D93A1B; border-color: #D93A1B80; }
+.foot-del[hidden] { display: none; }
 @media (min-width: 1100px) and (min-height: 560px) {
   .site-body:has(> #view-verify:not([hidden])) { height: calc(100dvh - var(--hdr, 60px)); padding: 10px 16px 12px; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; gap: 10px 16px; box-sizing: border-box; }
   .site-body:has(> #view-verify:not([hidden])) .page-head { grid-area: 1 / 2; margin: 0; }
@@ -407,7 +411,6 @@ html:not([data-theme="light"]) .input { color-scheme: dark; }
   .entry-foot { padding: 8px 16px; gap: 8px; flex-wrap: nowrap; }
   .pager { display: flex; align-items: center; gap: 6px; }
   .pager[hidden], .not-last-page #submit-btn, .not-last-page #submit-push-btn { display: none; }
-  .pg-btn .pg-warn { color: var(--c-orange); } .pg-btn .pg-warn.is-fix { color: #f87171; }
   .pg-btn[aria-current="page"] { border-color: var(--accent); }
   .tally-item.is-check, .tally-item.is-warn { cursor: pointer; }
 }
@@ -988,10 +991,10 @@ html .site-header { background: var(--tmh-bg); }
       </div>
 
       <div class="entry-foot">
-        <button class="btn btn-sm" id="add-line-btn">+ Add line</button>
+        <button class="btn btn-sm foot-del" id="drop-btn" hidden>Delete</button>
         <button class="btn btn-sm" id="clear-btn">Clear slip</button>
-        <span class="entry-hint">Type 2–3 letters, pick with <kbd>↑</kbd><kbd>↓</kbd> <kbd>Enter</kbd>. <kbd>Enter</kbd> on Qty adds the next line.</span>
-        <button class="btn btn-sm" id="drop-btn" hidden>Not needed</button>
+        <span class="foot-gap"></span>
+        <button class="btn btn-sm" id="add-line-btn">+ Add line</button>
         <div class="pager" id="pager" hidden></div>
         <button class="btn" id="submit-btn" title="Save now, push later from the Push tab">Submit only</button>
         <button class="btn btn-primary" id="submit-push-btn" hidden>Submit &amp; Push</button>
@@ -1241,16 +1244,11 @@ html .site-header { background: var(--tmh-bg); }
   function pageCount() { return wide.matches ? Math.max(1, Math.ceil(lines.length / PER_PAGE)) : 1; }
   function needs(l) { return l.skip ? (l.check ? 'check' : '') : !(l.sku.trim() || String(l.qty).trim()) ? '' : (lineStatus(l) === 'bad' || lineStatus(l) === 'empty' || !(parseInt(l.qty, 10) > 0)) ? 'fix' : (l.check || lineStatus(l) === 'noe3') ? 'check' : ''; }
   function renderPager() {
-    var n = pageCount(), no = lineNos(), h = '';
+    var n = pageCount(), h = '';
     page = Math.min(page, n - 1);
     Array.prototype.forEach.call(document.querySelectorAll('.line-row'), function (row, i) { row.classList.toggle('off-page', n > 1 && Math.floor(i / PER_PAGE) !== page); });
-    for (var p = 0; p < n; p++) {
-      var part = lines.slice(p * PER_PAGE, (p + 1) * PER_PAGE), fix = 0, chk = 0;
-      part.forEach(function (l) { var x = needs(l); if (x === 'fix') fix++; if (x === 'check') chk++; });
-      h += '<button class="btn btn-sm pg-btn" data-page="' + p + '"' + (p === page ? ' aria-current="page"' : '') + '>Lines ' + no[p * PER_PAGE] + '–' + no[p * PER_PAGE + part.length - 1] +
-        (fix ? ' <span class="pg-warn is-fix">' + fix + ' to fix</span>' : '') + (chk ? ' <span class="pg-warn">' + chk + ' to check</span>' : '') + '</button>';
-    }
-    if (page > 0) h = '<button class="btn" data-page="' + (page - 1) + '">‹ Back</button>' + h;
+    // One button that turns around: Next page, and Previous page on the last one (user, 1-Jan-2027). Both only in the middle of 3 pages.
+    if (page > 0) h += '<button class="btn" data-page="' + (page - 1) + '">‹ Previous page</button>';
     if (page < n - 1) h += '<button class="btn btn-primary" data-page="' + (page + 1) + '">Next page ›</button>';
     $('pager').hidden = n < 2;
     if ($('pager').innerHTML !== h) $('pager').innerHTML = h;
@@ -1906,6 +1904,7 @@ html .site-header { background: var(--tmh-bg); }
   // Purchase and Sales sheets waiting for OK. Only for logins that may confirm them.
   // Test mode of the Worker (TEST_PUSH): a bar, so nobody thinks that it went to Unicommerce
   function testBar(on) {
+    if (EMB) return;   // Document Verification shows the bar; a second one pushed the buttons off the screen
     let e = document.getElementById('tm-test'); if (!on) { if (e) e.remove(); return; } if (e) return;
     e = document.createElement('div'); e.id = 'tm-test'; e.textContent = 'TEST MODE: nothing is sent to Unicommerce'; e.style.cssText = 'background:#1D4E89;color:#fff;font-weight:700;font-size:14px;text-align:center;padding:8px 12px;flex:none';
     const m = document.querySelector('.site-body'); m.parentNode.insertBefore(e, m);
