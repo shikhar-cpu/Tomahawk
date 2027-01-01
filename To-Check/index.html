@@ -37,31 +37,31 @@ svg.i{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:2;stroke
 :root{--bad:#C8331A;--bads:#FCE6E1;--oks:#E2F3EA;--pu:#1D4E89;--pus:#DDE9F8}[data-theme=dark]{--bad:#F0664A;--bads:#3A1E18;--oks:#1B3227;--pu:#9CC4F2;--pus:#1B2B40}
 [hidden]{display:none!important}
 main{padding:0}.toast{z-index:70}.toast.bad{background:var(--bad);color:#fff}
-.ls{padding:16px var(--pad) 28px}.ls h1{font-size:20px}
-.tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin:0 0 16px}
+.ls{padding:12px var(--pad) 24px}.ls h1{font-size:20px}
+.tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:6px;margin:0 0 10px}
 /* the three cards: Purchase, Sales, Returns, each with the number that waits. The open one shows its list below */
-.tabs button{display:flex;align-items:center;gap:12px;min-height:68px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card);text-align:left}
+.tabs button{display:flex;align-items:center;gap:10px;min-height:48px;padding:6px 10px;border:1px solid var(--line);border-radius:12px;background:var(--card);text-align:left}
 .tabs button[aria-pressed=true]{border-color:var(--hero);background:var(--soft)}
-.tabs .ic{width:40px;height:40px;border-radius:10px;display:grid;place-items:center;flex:none;background:var(--soft);color:var(--icon)}.tabs [aria-pressed=true] .ic{background:var(--hero);color:#181818}
-.tabs svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-.tabs .tx{flex:1;min-width:0}.tabs b{display:block;font-size:16px;font-weight:700}.tabs small{display:block;font-size:12.5px;color:var(--quiet)}
-.tabs .n{min-width:34px;height:34px;padding:0 9px;border-radius:999px;display:grid;place-items:center;background:var(--hero);color:#181818;font-size:16px;font-weight:800;flex:none}.tabs .n.z{background:none;color:var(--quiet);border:1px solid var(--line)}
-h2{font-size:14px;font-weight:700;margin:20px 0 8px;color:var(--quiet)}
-.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:8px}
-.li{display:block;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
-.li.on{border-color:var(--hero);box-shadow:inset 4px 0 0 var(--hero)}.li .k{margin-bottom:6px}.li b{display:block;font-size:16px;overflow-wrap:anywhere}.li small{display:block;color:var(--quiet);font-size:13px;margin-top:2px}
+.tabs .ic{width:32px;height:32px;border-radius:8px;display:grid;place-items:center;flex:none;background:var(--soft);color:var(--icon)}.tabs [aria-pressed=true] .ic{background:var(--hero);color:#181818}
+.tabs svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.tabs .tx{flex:1;min-width:0}.tabs b{display:block;font-size:14.5px;line-height:1.25;font-weight:700}.tabs small{display:block;font-size:12px;line-height:1.25;color:var(--quiet)}
+.tabs .n{min-width:28px;height:28px;padding:0 7px;border-radius:999px;display:grid;place-items:center;background:var(--hero);color:#181818;font-size:14px;font-weight:800;flex:none}.tabs .n.z{background:none;color:var(--quiet);border:1px solid var(--line)}
+h2{font-size:14px;font-weight:700;margin:14px 0 6px;color:var(--quiet)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:6px}
+.li{display:block;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+.li.on{border-color:var(--hero);box-shadow:inset 4px 0 0 var(--hero)}.li .k{margin-bottom:4px}.li .r1{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;column-gap:8px}.li b{font-size:14.5px;overflow-wrap:anywhere}.li small{display:block;color:var(--quiet);font-size:12.5px}
 .k{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;background:var(--soft);color:var(--icon)}.k.x{background:var(--bads);color:var(--bad)}
-.old{margin-top:22px;font-size:13px;color:var(--quiet)}.old a{color:var(--ink);font-weight:700;display:inline-block;padding:10px 12px 10px 0}
+.old{margin-top:8px;font-size:13px;color:var(--quiet)}.old a{color:var(--ink);font-weight:700;display:inline-block;padding:10px 12px 10px 0}
 .no{color:var(--quiet);padding:8px 0}.err{background:var(--bads);color:var(--bad);border-radius:12px;padding:12px 14px;font-weight:700;margin-bottom:12px}
-.sk{height:84px;border-radius:12px;background:var(--line);opacity:.6;animation:p 1s infinite alternate}@keyframes p{to{opacity:.25}}@media(prefers-reduced-motion:reduce){.sk{animation:none}}
+.sk{height:48px;border-radius:12px;background:var(--line);opacity:.6;animation:p 1s infinite alternate}@keyframes p{to{opacity:.25}}@media(prefers-reduced-motion:reduce){.sk{animation:none}}
 .de{min-width:0;min-height:0;display:flex;flex-direction:column}.de iframe{flex:1;width:100%;min-height:0;border:0;display:block;background:var(--ground)}
 .bk{display:flex;align-items:center;gap:10px;padding:8px var(--pad);border-bottom:1px solid var(--line);background:var(--card);font-weight:700;font-size:16px}
 .emp{flex:1;display:grid;place-content:center;justify-items:center;gap:10px;text-align:center;color:var(--quiet);padding:24px}.emp svg{width:56px;height:56px;color:var(--ok);stroke-width:1.6}
 .li:focus-visible,.tabs button:focus-visible{outline:2px solid var(--hero);outline-offset:2px}
 @media(max-width:899px){.open .ls,body:not(.open) .de{display:none}body.open{height:100dvh;display:flex;flex-direction:column;overflow:hidden}.open main{flex:1;min-height:0;display:flex;flex-direction:column}.open .de{flex:1}}
 /* PC: both sides fill the screen. The list is narrow up to 1600px, so the returns slip keeps its one-screen layout (it needs 1100px) */
-@media(min-width:900px){body{height:100dvh;display:flex;flex-direction:column;overflow:hidden}main{flex:1;min-height:0;display:grid;grid-template-columns:236px minmax(0,1fr);grid-template-rows:minmax(0,1fr)}.ls{overflow-y:auto;border-right:1px solid var(--line);padding:14px 14px 20px}.tabs{grid-template-columns:1fr}.cards{grid-template-columns:1fr}.bk{display:none}}
-@media(min-width:1600px){main{grid-template-columns:320px minmax(0,1fr)}}
+@media(min-width:900px){body{height:100dvh;display:flex;flex-direction:column;overflow:hidden}main{flex:1;min-height:0;display:grid;grid-template-columns:236px minmax(0,1fr);grid-template-rows:minmax(0,1fr)}.ls{overflow-y:auto;border-right:1px solid var(--line);padding:12px 12px 16px}.tabs{grid-template-columns:1fr}.cards{grid-template-columns:1fr}.bk{display:none}}
+@media(min-width:1600px){main{grid-template-columns:300px minmax(0,1fr)}}
 </style>
 <style id="tm-std-header">
 /* ═══════════════════════════════════════════════════════════════════
@@ -308,7 +308,7 @@ async function load() {
   if (!cur && wide.matches && !leftAlone) next();
 }
 const inView = x => x.k === filter, todo = () => (D || []).filter(x => !x.wait);
-const li = x => `<button class="li ${x.key === cur ? 'on' : ''}" data-o="${x.key}">${x.x ? `<span class="k x">${x.x}</span>` : ''}<b>${esc(x.title)}</b><small>${esc(x.sub)}</small><small>${esc([x.by, when(x.at)].filter(Boolean).join(', '))}</small>${x.wait ? `<small>${x.st}</small>` : ''}</button>`;
+const li = x => `<button class="li ${x.key === cur ? 'on' : ''}" data-o="${x.key}">${x.x ? `<span class="k x">${x.x}</span>` : ''}<span class="r1"><b>${esc(x.title)}</b><small>${esc(x.sub)}</small></span><small>${esc([x.by, when(x.at)].filter(Boolean).join(', '))}</small>${x.wait ? `<small>${x.st}</small>` : ''}</button>`;
 function drawList() {
   const a = todo().filter(inView), w = (D || []).filter(x => x.wait && inView(x)), top = $('ls').scrollTop;
   const card = k => { const n = todo().filter(x => x.k === k).length;
