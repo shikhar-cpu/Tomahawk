@@ -541,7 +541,7 @@ function poRow(p) {
   const [text, btn] = p.stuck ? ['No answer from Unicommerce for 15 minutes', again]
     : w === 'queued' || w === 'pushing' ? st ? ['Checking the putaway in Unicommerce'] : w === 'queued' ? ['Waiting, starts in about a minute', cancel] : ['Making the PO and GRN in Unicommerce']
     : w === 'partial' && made ? ['PO and GRN are ready. Finish QC and putaway in Uniware, then press Putaway done.' + (p.uc_message ? ' Unicommerce: ' + p.uc_message : ''), b('podone', 'ok', 'Putaway done', 'y')]
-    : w === 'partial' ? ['Some items need work by hand. ' + (f.map(x => x.sku + ' x ' + x.qty + (x.error ? ': ' + x.error : '')).join('. ') || p.uc_message || ''), '<a class="btn" href="../Returns-Verifier/index.html">Open Returns Upload</a>']
+    : w === 'partial' ? ['Some items need work by hand. ' + (f.map(x => x.sku + ' x ' + x.qty + (x.error ? ': ' + x.error : '')).join('. ') || p.uc_message || ''), '<a class="btn" href="../To-Check/?ret=' + p.id + '">Open Document Verification</a>']
     : w === 'failed' ? ['PO was not made. ' + (p.uc_message || ''), again + cancel] : ['Not sent yet', again + cancel];
   return `<div class="po"><b>PO ${esc(p.return_no)}</b>${n(p.total_qty)} units<span>${esc(text)}</span>${btn || ''}</div>`;
 }

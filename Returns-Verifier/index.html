@@ -8,9 +8,21 @@
 try { if (localStorage.getItem('tm_theme') !== 'dark') document.documentElement.setAttribute('data-theme', 'light'); } catch (e) {}
 /* ?embed=1&draft=N: only the slip, shown inside the page /To-Check/ (1-Jan-2027). Also ?embed=1#history and ?embed=1&ret=N#push (that return opened) */
 if (window !== parent && new URLSearchParams(location.search).get('embed') === '1') document.documentElement.classList.add('emb');
-if (new URLSearchParams(location.search).get('ret')) document.documentElement.classList.add('one');</script>
+if (new URLSearchParams(location.search).get('ret')) document.documentElement.classList.add('one');
+/* "Returns Upload" is removed (1-Jan-2027, Naimuddin: "remove this if we dont need, just remember the logic"). Slips come from the staff app
+   (Upload-Returns/) or WhatsApp and are checked in /To-Check/, which shows this page in a frame. Opened by itself it sends Admin and Manager
+   there; an old link ?draft=N opens that slip. Who has no To-Check (Viewer) sees only History. ?full=1: the page itself, used by To-Check when
+   a frame is not possible. To bring the old page back: UPLOAD_OLD = true here (Upload, Push and History tabs, photo upload, drop, Ctrl+V). */
+var UPLOAD_OLD = false;
+var RSV_FULL = UPLOAD_OLD || document.documentElement.classList.contains('emb') || new URLSearchParams(location.search).get('full') === '1';
+function rsvMove(u) {
+  if (RSV_FULL || !u || !(u.role === 'admin' || (u.role === 'manager' && !u.allowedApps))) return;
+  var d = parseInt(new URLSearchParams(location.search).get('draft'), 10);
+  location.replace('../To-Check/' + (d ? '?draft=' + d : location.hash === '#history' ? '?show=history' : '?show=returns'));
+}
+try { rsvMove(JSON.parse(localStorage.getItem('tm_session_v1') || 'null')); } catch (e) {}</script>
 <link rel="preload" href="/Tomahawk/assets/fonts/Manrope-var.woff2" as="font" type="font/woff2" crossorigin>
-<title>Returns Upload — Tomahawk Operations</title>
+<title>Returns History — Tomahawk Operations</title>
 <!--
   Returns Upload v2.0 — /Returns-Verifier/  (v2.0: Returns Verifier + UC Push Panel
   merged into one app with 3 tabs: Upload · Push · History. Open a tab
@@ -335,8 +347,6 @@ html:not([data-theme="light"]) .input { color-scheme: dark; }
 /* — Drafts from WhatsApp — */
 .wa-drafts { margin-bottom: 14px; }
 .wa-drafts[hidden] { display: none; }
-.itc-wait { text-decoration: none; white-space: nowrap; }
-.itc-wait[hidden] { display: none; }
 .wa-head { padding: 12px 16px 8px; font-weight: 700; font-size: 14px; }
 .wa-head .count-badge { margin-left: 8px; }
 .wa-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 10px; padding: 4px 12px 12px; }
@@ -770,7 +780,7 @@ html .site-header { background: var(--tmh-bg); }
         <path d="M7160.73 529.99c52.95,0 95.89,42.94 95.89,95.95 0,52.95 -42.94,95.89 -95.89,95.89 -53,0 -95.97,-42.94 -95.97,-95.89 0,-53.01 42.97,-95.95 95.97,-95.95zm-42.35 149.95l0 -110.28 46.91 0c11.77,0 20.35,1.01 25.65,3.01 5.34,1.97 9.65,5.52 12.86,10.57 3.22,5.05 4.8,10.81 4.8,17.39 0,8.2 -2.44,15.09 -7.3,20.45 -4.85,5.38 -12.16,8.8 -21.83,10.2 4.84,2.81 8.84,5.9 11.95,9.27 3.13,3.36 7.34,9.3 12.66,17.89l13.46 21.5 -26.6 0 -16.09 -23.99c-5.74,-8.56 -9.67,-13.99 -11.76,-16.2 -2.1,-2.26 -4.33,-3.73 -6.7,-4.58 -2.37,-0.83 -6.08,-1.25 -11.2,-1.25l-4.5 0 0 46.02 -22.31 0zm22.31 -63.65l16.45 0c10.69,0 17.35,-0.44 20.02,-1.32 2.65,-0.87 4.74,-2.48 6.23,-4.68 1.53,-2.18 2.3,-4.96 2.3,-8.25 0,-3.76 -1.01,-6.69 -3,-8.99 -1.97,-2.32 -4.75,-3.73 -8.39,-4.34 -1.8,-0.25 -7.21,-0.37 -16.25,-0.37l-17.36 0 0 27.95zm20.04 -72.89c45.53,0 82.45,36.94 82.45,82.54 0,45.52 -36.92,82.49 -82.45,82.49 -45.59,0 -82.53,-36.97 -82.53,-82.49 0,-45.6 36.94,-82.54 82.53,-82.54z"/>
       </svg></a>
     <div class="logo-divider"></div>
-    <span class="logo-tagline">Returns Upload</span>
+    <span class="logo-tagline">Returns History</span>
   </div>
 
   <div class="header-right">
@@ -920,8 +930,6 @@ html .site-header { background: var(--tmh-bg); }
       <h1 class="page-title" id="page-title">Returns slip check</h1>
       <div class="page-sub" id="page-sub">Upload the slip photo, or send it from the staff app or the WhatsApp group All Returns. Check the lines against the photo, then submit.</div>
     </div>
-    <!-- Purchase and Sales sheets wait for a check on /To-Check/, one page for all three (1-Jan-2027) -->
-    <a class="btn btn-primary itc-wait" id="itc-wait" href="../To-Check/" hidden></a>
     <div class="tabs" role="tablist">
       <button class="tab-btn is-active" id="tab-upload" data-tab="upload" role="tab" aria-selected="true">Upload</button>
       <button class="tab-btn" id="tab-push" data-tab="push" role="tab" aria-selected="false" hidden>Push<span class="count-badge" id="c-push-tab"></span></button>
@@ -1902,15 +1910,6 @@ html .site-header { background: var(--tmh-bg); }
     e = document.createElement('div'); e.id = 'tm-test'; e.textContent = 'TEST MODE: nothing is sent to Unicommerce'; e.style.cssText = 'background:#1D4E89;color:#fff;font-weight:700;font-size:14px;text-align:center;padding:8px 12px;flex:none';
     const m = document.querySelector('.site-body'); m.parentNode.insertBefore(e, m);
   }
-  async function loadItc() {
-    if (EMB) return;
-    try {
-      var n = (await Promise.all(['itcList', 'salList'].map(function (act) {
-        return fetch(WORKER + '?action=' + act, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: act }) }).then(function (r) { return r.json(); });
-      }))).reduce(function (a, res) { return a + (res.ok && res.can_confirm ? res.list.filter(function (x) { return ['draft', 'failed', 'unsure'].indexOf(x.status) !== -1; }).length : 0); }, 0);
-      $('itc-wait').hidden = !n; $('itc-wait').textContent = 'Purchase and Sales: ' + n + ' to check';
-    } catch (e) { /* the page works without it */ }
-  }
   async function openDraft(id) {
     if (scanning || saving) return;
     var typed = lines.some(function (l) { return l.sku.trim() || String(l.qty).trim(); });
@@ -1953,7 +1952,7 @@ html .site-header { background: var(--tmh-bg); }
     loadDrafts();
   });
   // New photos show up without a reload when the person comes back to this page.
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) { loadDrafts(); loadItc(); } });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { loadDrafts(); } });
 
   // ---- HISTORY -----------------------------------------------------
   var histLoaded = false, histRows = [];
@@ -2023,7 +2022,6 @@ html .site-header { background: var(--tmh-bg); }
     (res.slips || []).forEach(function (r) { slipItems(r).forEach(function (it) { skuUse[it.sku] = (skuUse[it.sku] || 0) + 1; }); });
   }).catch(function () {});
   // The link in the WhatsApp group is …/Returns-Verifier/?draft=<id>
-  loadItc();
   Promise.all([loadUcList(), useReady, loadDrafts()]).then(function () {
     var id = parseInt(new URLSearchParams(location.search).get('draft'), 10);
     if (id) { if (!EMB) history.replaceState(null, '', location.pathname + '#upload'); openDraft(id); }
@@ -2365,6 +2363,7 @@ html .site-header { background: var(--tmh-bg); }
     // A Custom account with only UC-Push-Panel ticked sees just the Push tab.
     var onlyPush = !!(u && u.allowedApps && allowed.push && u.allowedApps.indexOf('Returns-Verifier') === -1);
     allowed.upload = allowed.history = !onlyPush;
+    if (!RSV_FULL) { allowed.upload = allowed.push = false; allowed.history = true; }   // Returns Upload is removed, see the top of this file
     Object.keys(TABS).forEach(function (k) { document.getElementById('tab-' + k).hidden = !allowed[k]; });
   }
 
@@ -2396,6 +2395,7 @@ html .site-header { background: var(--tmh-bg); }
 
   // Called by the AUTH script once the session is checked (and again if it changes).
   window.rsvOnUser = function (u) {
+    rsvMove(u);
     if (window.rsvVerifyRole) window.rsvVerifyRole(u.role);
     if (window.rsvPush) window.rsvPush.setRole(u.role);
     applyAccess(u);
@@ -2408,7 +2408,7 @@ html .site-header { background: var(--tmh-bg); }
 
   // First paint: AUTH already ran its optimistic render from the cached session.
   if (window.TM_USER) window.rsvOnUser(window.TM_USER);
-  else showTab(fromHash() || 'upload', !fromHash());
+  else showTab(RSV_FULL ? fromHash() || 'upload' : 'history', !fromHash());
 })();
 </script>
 <!-- Team site sidebar (SK 21 Dec 2026: every section has the same sidebar + header). Loads only on team.tomahawk.tools. -->

@@ -1145,7 +1145,8 @@ html .site-header { background: var(--tmh-bg); }
         </div>
       </a>
 
-      <!-- Card 4b: Returns Upload (/Returns-Verifier/) — 3 tabs: Upload
+      <!-- Card 4b: Returns History. Returns Upload was removed 1-Jan-2027; this card is only for who has no
+           Document Verification card (Viewer). Before: 3 tabs: Upload
            (handwritten slip → enabled UC SKU check → D1), Push (was the
            separate UC Push Panel card) and History. Same team visibility
            as Returns Manager; the Push tab itself is shown only to admins,
@@ -1161,14 +1162,13 @@ html .site-header { background: var(--tmh-bg); }
               <path d="M7 13.5l2 2 4-4" stroke="var(--c-green)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
           </div>
-          <span class="card-badge">New</span>
+          
         </div>
-        <div class="card-name">Returns Upload</div>
-        <div class="card-version">Upload · Push · History</div>
-        <div class="card-desc">Upload a handwritten returns slip and check it against enabled UC SKUs · push verified returns into Unicommerce · full history with CSV</div>
+        <div class="card-name">Returns History</div>
+        <div class="card-version">Submitted slips</div>
+        <div class="card-desc">Every submitted returns slip with its SKUs and Unicommerce status · CSV download</div>
         <div class="card-chips">
           <span class="chip chip-colored">Enabled UC SKUs</span>
-          <span class="chip chip-colored">Unicommerce push</span>
           <span class="chip">History</span>
         </div>
         <div class="card-footer">
@@ -1619,9 +1619,8 @@ html .site-header { background: var(--tmh-bg); }
   const APP_LIST = [
     { slug: 'Order-Processing', name: 'Order Processing' },
     { slug: 'Inward-Label-Generator', name: 'Inward Label Generator' },
-    { slug: 'Returns-Verifier', name: 'Returns Upload' },
+    { slug: 'Returns-Verifier', name: 'Returns History' },
     { slug: 'To-Check', name: 'Document Verification' },
-    { slug: 'UC-Push-Panel', name: 'Returns Upload · Push tab' },
     { slug: 'FBA-Returns', name: 'FBA Returns' },
     { slug: 'Stock-Alert', name: 'Stock Alert' },
     { slug: 'G4-Stock', name: 'G4 Stock' },
@@ -1670,7 +1669,7 @@ html .site-header { background: var(--tmh-bg); }
   // also shown on their hub even if it isn't in TEAM_VISIBLE_APPS.
   // Key = username or display name, lowercase.
   var USER_DEFAULT_APP = {
-    shikhar: { slug: 'Returns-Verifier', url: './Returns-Verifier/#push', push: true }
+    shikhar: { slug: 'To-Check', url: './To-Check/?show=returns' }
   };
   function defaultAppFor(user) {
     return USER_DEFAULT_APP[String(user.username || '').toLowerCase()] ||
@@ -1686,36 +1685,6 @@ html .site-header { background: var(--tmh-bg); }
       sessionStorage.setItem('tm_default_app_done', '1');
     } catch (e) {}
     window.location.href = d.url;
-  }
-
-  // Push alert on the Returns Upload card (admins, Shikhar, and Custom
-  // users with the Push tab): counts returns where some/all SKUs failed in
-  // UC and must be added by hand. Turns the card badge red: "2 need manual fix".
-  var ucAlertLoaded = false;
-  async function updateUcPushAlert(user) {
-    var own = defaultAppFor(user);
-    var pushTab = user.allowedApps && user.allowedApps.indexOf('UC-Push-Panel') !== -1;
-    if (user.role !== 'admin' && !(own && own.push) && !pushTab) return;
-    if (ucAlertLoaded) return;
-    ucAlertLoaded = true;
-    var card = document.querySelector('.app-card[data-app-slug="Returns-Verifier"]');
-    if (!card) return;
-    card.setAttribute('href', './Returns-Verifier/#push');   // badge is about pushing → open that tab
-    try {
-      var res = await api('listReturnsSlips');
-      if (!res.ok) return;
-      var slips = res.slips || [];
-      var fix = slips.filter(function (r) { return r.uc_status === 'partial' || r.uc_status === 'failed'; }).length;
-      var waiting = slips.filter(function (r) { return !r.uc_status || r.uc_status === 'pending'; }).length;
-      var badge = card.querySelector('.card-badge');
-      if (!badge) return;
-      if (fix) {
-        badge.textContent = fix + ' need manual fix';
-        badge.style.cssText = 'color:#f87171;border-color:#f8717166;background:#f8717114;';
-      } else if (waiting) {
-        badge.textContent = waiting + ' to push';
-      }
-    } catch (e) { /* badge stays as-is */ }
   }
 
   // "1 Pending" on the Field Operations card: open work of all its roles together (parcels to scan, repairs to send, FBA boxes to
@@ -1765,10 +1734,9 @@ html .site-header { background: var(--tmh-bg); }
     if (refreshSkuBtn) refreshSkuBtn.hidden = user.role !== 'admin';
     applyRoleCardVisibility(user);
     applyAppVisibility(user);
-    // Returns are checked and finished in Document Verification (1-Jan-2027): who has that card does not need Returns Upload too. Its address and the WhatsApp links keep working.
+    // Returns are checked and finished in Document Verification (1-Jan-2027): who has that card does not need Returns History too. Old links go there by themselves.
     var tc = document.querySelector('.app-card[data-app-slug="To-Check"]'), ru = document.querySelector('.app-card[data-app-slug="Returns-Verifier"]');
-    if (tc && ru && !tc.hidden && !defaultAppFor(user)) ru.hidden = true;
-    updateUcPushAlert(user);
+    if (tc && ru && !tc.hidden) ru.hidden = true;
     updateScanPending();
     updateToCheck();
     updateGreetingWithName(label.split(' ')[0]);
@@ -1831,8 +1799,6 @@ html .site-header { background: var(--tmh-bg); }
     document.querySelectorAll('.app-card[data-app-slug]').forEach(function (card) {
       if (!allowed) { return; } // no restriction — leave existing hidden state as-is
       var slug = card.getAttribute('data-app-slug');
-      // Returns Upload card also counts as allowed via its Push tab tick.
-      if (slug === 'Returns-Verifier' && allowed.indexOf('UC-Push-Panel') !== -1) return;
       if (allowed.indexOf(slug) === -1) card.hidden = true;
     });
   }
