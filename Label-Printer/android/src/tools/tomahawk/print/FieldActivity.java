@@ -112,7 +112,7 @@ public class FieldActivity extends Activity {
                     String was = job == null || job.isEmpty() || reprint ? "" : jobs.state(job);
                     if (was.equals("done")) { answer(id, true, true, true, "Already printed"); return; }
                     if (was.equals("began")) { answer(id, false, false, false, "This label may have come out already. Check the printer before printing it again."); return; }
-                    if (ip.isEmpty()) throw new Tsc.Trouble("The label printer is not set up on this phone yet. Open Printers on the home page.");
+                    if (ip.isEmpty()) throw new Tsc.Trouble("The label printer is not set up on this phone yet. Tap the profile icon on the home page, then Printers.");
                     if (MainActivity.wifi(FieldActivity.this) == null) throw new Tsc.Trouble("This phone is not on the Wi-Fi. Nothing was printed.");
                     FileOutputStream o = new FileOutputStream(f); try { o.write(Base64.decode(base64, Base64.DEFAULT)); } finally { o.close(); }
                     began = true; if (job != null && !job.isEmpty()) jobs.put(job, "began");      // written down before printing, so a lost connection cannot print it twice

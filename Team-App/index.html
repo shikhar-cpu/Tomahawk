@@ -90,16 +90,16 @@ h2{font-size:16px;font-weight:700;margin:24px 0 12px}
 .tiles .n{position:absolute;right:16px;top:16px;min-height:32px;padding:0 12px;display:flex;align-items:center;border-radius:999px;background:var(--soft);color:var(--icon);font-size:13px;font-weight:700;white-space:nowrap}
 .tiles .n[hidden]{display:none}.tiles .main .n{background:#181818;color:#fff}
 .tiles .go{position:absolute;right:16px;bottom:18px}
-.tiles #lp,.tiles #fix{grid-column:1/-1;min-height:130px}.tiles .op:not(.main) .n{right:10px;padding:0 9px;font-size:12px}
+.tiles #fix{grid-column:1/-1;min-height:130px}.tiles .op:not(.main) .n{right:10px;padding:0 9px;font-size:12px}
 @media(min-width:700px){.hero{padding:28px}.hero h1{font-size:30px}.tiles{gap:16px}.tiles .op{min-height:180px;padding:20px}}
-@media(min-width:1100px){.tiles{grid-template-columns:2fr 1fr 1fr}.tiles .main{grid-column:auto}.tiles #lp{grid-column:auto}.tiles #fix{grid-column:2/-1;min-height:180px}}
-.menu .net{display:flex;gap:16px;margin:0;padding:0 16px;min-height:44px;border:0;background:none;font-size:15px}
+@media(min-width:1100px){.tiles{grid-template-columns:2fr 1fr 1fr}.tiles .main{grid-column:auto}.tiles #fix{grid-column:2/-1;min-height:180px}}
+.menu button[hidden]{display:none}.menu .net{display:flex;gap:16px;margin:0;padding:0 16px;min-height:44px;border:0;background:none;font-size:15px}
 .net[hidden]{display:none}
 @media(max-width:359px){.tiles .op{grid-column:1/-1;min-height:140px}}
 .ver{display:block;margin:28px auto 0;min-height:44px;padding:0 16px;border:0;border-radius:10px;background:none;color:var(--quiet);font-size:12.5px;text-align:center}
 .ver.new{background:var(--soft);color:var(--icon);font-weight:700}
 .wk{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:18px 0 10px}.wk h2{margin:0}.wk button{min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:999px;background:var(--card);font-weight:700;font-size:13.5px}
-.tiles.one .op:not([hidden]):not(#lp){grid-column:1/-1}
+.tiles.one .op:not([hidden]){grid-column:1/-1}
 #pick{position:fixed;inset:0;z-index:20;background:var(--ground);overflow:auto;padding:28px var(--pad);padding-top:calc(28px + env(safe-area-inset-top))}#pick[hidden]{display:none}#pick p{color:var(--quiet);margin:6px 0 20px;font-size:15px}
 .jobs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:14px}.jobs button{position:relative;display:block;text-align:left;border:2px solid var(--line);border-radius:16px;background:var(--card);padding:20px;min-height:170px}.jobs button[aria-pressed=true]{border-color:var(--hero);background:var(--soft)}
 .jobs .ic svg{width:28px;height:28px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}.jobs b{display:block;font-size:20px;margin:14px 0 4px}.jobs small{font-size:14px;color:var(--quiet)}.jobs .pend{position:absolute;right:16px;top:20px}.jobs .pend[hidden],.jobs button[hidden]{display:none}
@@ -115,6 +115,7 @@ h2{font-size:16px;font-weight:700;margin:24px 0 12px}
 <div class="menu" id="menu" hidden><div class="who"><b id="who"></b><small id="role"></small></div>
 <p class="net" id="net" role="status"><i></i><span></span></p>
 <button id="job" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4"/></svg><span></span></button>
+<button id="lp" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V4h10v5M7 17H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2M7 14h10v6H7z"/></svg><span data-en="Printers" data-hi="प्रिंटर"></span></button>
 <button id="lang" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg><span></span></button>
 <button id="theme" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg><span></span></button>
 <button id="out" class="out" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 20H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4M16 16.500l4-4.500-4-4.500M20 12H10"/></svg><span></span></button></div></div></header>
@@ -128,7 +129,6 @@ h2{font-size:16px;font-weight:700;margin:24px 0 12px}
 <a class="op" id="ret" href="/Tomahawk/Upload-Returns/"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg></span><span class="tx"><b data-en="Returns" data-hi="रिटर्न"></b><small data-en="Photo of the returns slip" data-hi="रिटर्न स्लिप की फोटो"></small></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
 <a class="op" id="itc" href="/Tomahawk/ITC-Purchase/"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM15 3v4h4M9 12h7M9 16h7"/></svg></span><span class="tx"><b data-en="Purchase" data-hi="परचेज"></b><small data-en="ITC order sheet photo, carton labels" data-hi="ITC ऑर्डर शीट की फोटो, कार्टन के लेबल"></small></span><span class="n" id="itc-n" hidden></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
 <a class="op" id="sale" href="/Tomahawk/ITC-Purchase/?sale=1"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span><span class="tx"><b data-en="Sales" data-hi="सेल्स"></b><small data-en="ITC order sheet photo, gatepass" data-hi="ITC ऑर्डर शीट की फोटो, गेटपास"></small></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
-<a class="op" id="lp" href="#" hidden><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V4h10v5M7 17H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2M7 14h10v6H7z"/></svg></span><span class="tx"><b data-en="Printers" data-hi="प्रिंटर"></b><small data-en="Label printer, office printer, PDF labels" data-hi="लेबल प्रिंटर, ऑफिस प्रिंटर, PDF लेबल"></small></span><svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
 </div>
 <button class="ver" id="ver" type="button"></button>
 </main>
@@ -209,8 +209,8 @@ async function check(){
     state=r.status===401||r.status===403||r.redirected?'login':r.ok?'ok':'off'}catch(e){state='off'}finally{clearTimeout(t)}
   paint();
 }
-// Only inside our Android app (Label-Printer/android), which can reach the TSC printer (31-Dec-2026).
-if(window.TomahawkPrinter){$('lp').hidden=false;$('lp').onclick=e=>{e.preventDefault();window.TomahawkPrinter.settings()}}
+// Choose the printers: in the profile menu, not on the home page (Naimuddin, 01-Jan-2027). Only inside our Android app, which can reach them.
+if(window.TomahawkPrinter){$('lp').hidden=false;$('lp').onclick=()=>{menu(false);window.TomahawkPrinter.settings()}}
 $('scan').onclick=e=>{if(!navigator.onLine){e.preventDefault();toast(T('No internet. Scan Returns needs internet.','इंटरनेट नहीं है। स्कैन के लिए इंटरनेट चाहिए।'))}};
 $('fba').onclick=e=>{if(!navigator.onLine){e.preventDefault();toast(T('No internet. FBA Returns needs internet.','इंटरनेट नहीं है। FBA रिटर्न के लिए इंटरनेट चाहिए।'))}};
 $('itc').onclick=e=>{if(!navigator.onLine){e.preventDefault();toast(T('No internet. Purchase needs internet.','इंटरनेट नहीं है। परचेज के लिए इंटरनेट चाहिए।'))}};
