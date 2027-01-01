@@ -2219,6 +2219,7 @@ function parseCSVRow(row) {
 // ══════════════════════════════════════════════════════════════════
 
 const ACTION_TIERS = {
+  hubPins: 'any_role', hubPinsSave: 'any_role',   // portal home: own pinned cards
   // — Public: no session needed —
   pcPair: 'public', pcPush: 'public', // Team Day PC tracker — one-time code / X-PC-Key, checked in the handler (30-Dec-2026)
   lpPair: 'public', lpPoll: 'public', lpFile: 'public', lpDone: 'public', // Label Printer PC program — one-time code / X-PC-Key, checked in the handler (31-Dec-2026)
@@ -2841,6 +2842,14 @@ function onceEnsure(key, fn) {
     ENSURED.set(key, true);
   };
 }
+
+const ensureHubPins = onceEnsure('ensureHubPins', async function ensureHubPins_run(DB) {
+  await DB.prepare(`CREATE TABLE IF NOT EXISTS tm_hub_pins (
+    user_id    INTEGER PRIMARY KEY,
+    pins       TEXT NOT NULL DEFAULT '[]',
+    updated_at TEXT DEFAULT (datetime('now'))
+  )`).run();
+});
 
 const ensureAuthTables = onceEnsure('ensureAuthTables', async function ensureAuthTables_run(DB) {
   await DB.batch([
@@ -4952,6 +4961,22 @@ const portalWorker = {
         const sessionUser = await resolveSession(request, env.DB);
         if (!sessionUser) return json({ ok: false, error: 'Invalid or expired session' }, 401);
         return json({ ok: true, user: sessionUser });
+      }
+
+      // Pinned cards on the portal home (1-Jan-2027): each person's own list, in pin order. Always the caller's own row.
+      if ((request.method === 'GET' && action === 'hubPins') || (request.method === 'POST' && act === 'hubPinsSave')) {
+        const u = await resolveSession(request, env.DB);
+        if (!u) return json({ ok: false, error: 'Login required' }, 401);
+        await ensureHubPins(env.DB);
+        if (request.method === 'GET') {
+          const row = await env.DB.prepare('SELECT pins FROM tm_hub_pins WHERE user_id = ?').bind(u.id).first();
+          return json({ ok: true, pins: row ? JSON.parse(row.pins) : [] });
+        }
+        if (!body || !Array.isArray(body.pins)) return json({ ok: false, error: 'pins must be a list' }, 400);
+        const pins = [...new Set(body.pins.filter(k => typeof k === 'string' && /^[A-Za-z0-9-]{1,60}$/.test(k)))].slice(0, 50);
+        await env.DB.prepare(`INSERT INTO tm_hub_pins (user_id, pins) VALUES (?, ?)
+          ON CONFLICT(user_id) DO UPDATE SET pins = excluded.pins, updated_at = datetime('now')`).bind(u.id, JSON.stringify(pins)).run();
+        return json({ ok: true, pins });
       }
 
       if (request.method === 'GET' && action === 'authStatus') {

@@ -433,6 +433,23 @@ html[data-theme="light"]       .icon-moon { display: none; }
 }
 .placeholder-label { font-size: 11px; color: var(--text-faint); text-align: center; line-height: 1.5; }
 
+/* ── PIN: each person pins the cards they use most; pinned cards sit in their own row on top ── */
+.pinned-wrap { margin-bottom: 22px; }
+.pinned-wrap[hidden], .card-pin[hidden] { display: none; }
+.card-pin {
+  width: 32px; height: 32px; margin: -4px -6px 0 0; order: 2;
+  border: 1px solid transparent; border-radius: var(--radius-md);
+  background: none; color: var(--text-muted); cursor: pointer; padding: 0;
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  position: relative; z-index: 1;
+}
+.card-top .card-icon { margin-right: auto; }
+.card-top .card-badge { order: 1; margin-right: 12px; }
+.card-pin:hover { background: var(--card-color-dim); color: var(--card-color); }
+.card-pin:focus-visible { outline: 2px solid var(--card-color); outline-offset: 1px; }
+.card-pin[aria-pressed=true] { background: var(--hero, #F7A600); color: #181818; }
+@media (pointer: coarse), (max-width: 640px) { .card-pin { width: 40px; height: 40px; margin: -4px -4px 0 0; } }
+
 /* ── MOBILE: app cards ── */
 @media (max-width: 640px) {
   .apps-grid {
@@ -975,12 +992,18 @@ html .site-header { background: var(--tmh-bg); }
   <!-- App Cards -->
   <section class="apps-section">
 
+    <!-- Pinned cards: filled by the pin script from this person's own list, hidden when nothing is pinned -->
+    <div class="pinned-wrap" id="pinned-wrap" hidden>
+      <div class="apps-section-header"><span class="section-label">Pinned</span></div>
+      <div class="apps-grid" id="pinned-grid"></div>
+    </div>
+
     <div class="apps-section-header">
       <span class="section-label">Apps</span>
       <span class="section-meta">8 tools · Bhiwandi, MH</span>
     </div>
 
-    <div class="apps-grid">
+    <div class="apps-grid" id="apps-grid">
 
       <!-- Card 1: Order Processing (formerly Picklist Generator) — FEATURED -->
       <a href="./Order-Processing/" data-app-slug="Order-Processing" class="app-card is-featured"
@@ -1737,6 +1760,7 @@ html .site-header { background: var(--tmh-bg); }
     // Returns are checked and finished in Document Verification (1-Jan-2027): who has that card does not need Returns History too. Old links go there by themselves.
     var tc = document.querySelector('.app-card[data-app-slug="To-Check"]'), ru = document.querySelector('.app-card[data-app-slug="Returns-Verifier"]');
     if (tc && ru && !tc.hidden) ru.hidden = true;
+    loadPins();
     updateScanPending();
     updateToCheck();
     updateGreetingWithName(label.split(' ')[0]);
@@ -1801,6 +1825,57 @@ html .site-header { background: var(--tmh-bg); }
       var slug = card.getAttribute('data-app-slug');
       if (allowed.indexOf(slug) === -1) card.hidden = true;
     });
+  }
+
+  // ── Pinned cards (per login, saved in the Worker so phone and PC show the same) ──
+  var PIN_SVG = '<svg width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M7 2.8h6M8 2.8v5L5.2 11v1.4h9.6V11L12 7.8v-5M10 12.4v5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  var pins = [], pinsReady = false, pinSeq = 0, pinSaves = Promise.resolve();   // no pin buttons until the saved list is here, so it is never overwritten
+  var pinGrid = document.getElementById('pinned-grid'), appGrid = document.getElementById('apps-grid');
+  var pinCards = Array.prototype.slice.call(appGrid.querySelectorAll('.app-card'));   // the normal order
+  function pinKey(card) { return card.getAttribute('data-app-slug') || 'Manage-Users'; }
+  pinCards.forEach(function (card) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'card-pin'; b.innerHTML = PIN_SVG;
+    b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); togglePin(card); });
+    card.querySelector('.card-top').appendChild(b);
+  });
+  function drawPins() {
+    var usable = pinCards.filter(function (c) { return !c.hidden; }), shown = 0;
+    pinCards.forEach(function (card) {
+      var on = pins.indexOf(pinKey(card)) !== -1, b = card.querySelector('.card-pin'), name = card.querySelector('.card-name').textContent;
+      b.hidden = !pinsReady || usable.length < 2;
+      b.setAttribute('aria-pressed', String(on));
+      b.title = on ? 'Unpin' : 'Pin to top';
+      b.setAttribute('aria-label', (on ? 'Unpin ' : 'Pin ') + name);
+      if (!on) appGrid.appendChild(card);
+    });
+    pins.forEach(function (k) {
+      var card = pinCards.filter(function (c) { return pinKey(c) === k; })[0];
+      if (card) { pinGrid.appendChild(card); if (!card.hidden) shown++; }
+    });
+    document.getElementById('pinned-wrap').hidden = !shown;
+  }
+  async function togglePin(card) {
+    var k = pinKey(card), i = pins.indexOf(k), name = card.querySelector('.card-name').textContent;
+    if (i === -1) pins.push(k); else pins.splice(i, 1);
+    pinSeq++;
+    drawPins();
+    hubToast(name + (i === -1 ? ' pinned to the top' : ' unpinned'));
+    var list = pins.slice();
+    pinSaves = pinSaves.then(async function () {   // one after the other, so the last tap is what stays saved
+      try {
+        var r = await api('hubPinsSave', { method: 'POST', body: { pins: list } });
+        if (!r.ok) throw new Error(r.error);
+      } catch (e) { hubToast('Could not save the pin. Please try again.', true); await loadPins(); }
+    });
+  }
+  async function loadPins() {
+    var seq = pinSeq;
+    try {
+      var r = await api('hubPins');
+      if (r.ok && seq === pinSeq) { pins = r.pins; pinsReady = true; }   // a tap made meanwhile wins
+    } catch (e) { /* cards stay in the normal order */ }
+    drawPins();
   }
 
   function capitalizeFirst(s) {
