@@ -1720,15 +1720,16 @@ html .site-header { background: var(--tmh-bg); }
   // "1 Pending" on the Field Operations card: open work of all its roles together (parcels to scan, repairs to send, FBA boxes to
   // count). Shown only when both answers came, so the number is never too small.
   // Loads on opening and each time the person comes back to this page.
-  // "3 to check" on the Document Verification card
+  // "3 Pending" on the Document Verification card
   async function updateToCheck() {
     var card = document.querySelector('.app-card[data-app-slug="To-Check"]');
     if (!card || card.hidden || !gate.hidden) return;
     try {
-      var ask = { method: 'POST' }, r = await Promise.all([api('itcList', ask), api('salList', ask), api('rsv_listDrafts')]);
-      if (!r[0].ok || !r[1].ok || !r[2].ok) return;
+      var ask = { method: 'POST' }, r = await Promise.all([api('itcList', ask), api('salList', ask), api('rsv_listDrafts'), api('listReturnsSlips')]);
+      if (!r[0].ok || !r[1].ok || !r[2].ok || !r[3].ok) return;
+      var ret = r[3].slips.filter(function (x) { return ['pushed', 'queued', 'pushing'].indexOf(x.uc_status) === -1; }).length;   // putaway pending or needs a look
       var open = function (x) { return x.can_confirm ? x.list.filter(function (i) { return ['draft', 'failed', 'unsure'].indexOf(i.status) !== -1; }).length : 0; };
-      card.querySelector('.card-badge').textContent = (open(r[0]) + open(r[1]) + r[2].drafts.length) + ' to check';
+      card.querySelector('.card-badge').textContent = (open(r[0]) + open(r[1]) + r[2].drafts.length + ret) + ' Pending';
     } catch (e) { /* badge stays as-is */ }
   }
   document.addEventListener('visibilitychange', function () { if (!document.hidden) updateToCheck(); });
@@ -1763,6 +1764,9 @@ html .site-header { background: var(--tmh-bg); }
     if (refreshSkuBtn) refreshSkuBtn.hidden = user.role !== 'admin';
     applyRoleCardVisibility(user);
     applyAppVisibility(user);
+    // Returns are checked and finished in Document Verification (1-Jan-2027): who has that card does not need Returns Upload too. Its address and the WhatsApp links keep working.
+    var tc = document.querySelector('.app-card[data-app-slug="To-Check"]'), ru = document.querySelector('.app-card[data-app-slug="Returns-Verifier"]');
+    if (tc && ru && !tc.hidden && !defaultAppFor(user)) ru.hidden = true;
     updateUcPushAlert(user);
     updateScanPending();
     updateToCheck();

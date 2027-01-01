@@ -6,8 +6,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <script>/* Control Room: light by default, dark only when chosen (shared tm_theme key) */
 try { if (localStorage.getItem('tm_theme') !== 'dark') document.documentElement.setAttribute('data-theme', 'light'); } catch (e) {}
-/* ?embed=1&draft=N: only the slip, shown inside the page /To-Check/ (1-Jan-2027) */
-if (window !== parent && new URLSearchParams(location.search).get('embed') === '1') document.documentElement.classList.add('emb');</script>
+/* ?embed=1&draft=N: only the slip, shown inside the page /To-Check/ (1-Jan-2027). Also ?embed=1#history and ?embed=1&ret=N#push (that return opened) */
+if (window !== parent && new URLSearchParams(location.search).get('embed') === '1') document.documentElement.classList.add('emb');
+if (new URLSearchParams(location.search).get('ret')) document.documentElement.classList.add('one');</script>
 <link rel="preload" href="/Tomahawk/assets/fonts/Manrope-var.woff2" as="font" type="font/woff2" crossorigin>
 <title>Returns Upload — Tomahawk Operations</title>
 <!--
@@ -414,6 +415,20 @@ html:not([data-theme="light"]) .input { color-scheme: dark; }
 
 /* — Inside /To-Check/ — */
 .emb .site-header, .emb .page-head, .emb #wa-drafts, .emb #clear-btn, .emb #photo-pick-btn { display: none !important; }
+
+/* One return from /To-Check/ (?ret=N): no list bar, and on a phone the button goes below the numbers */
+.emb.one #view-push .filter-bar { display: none; }
+@media (max-width: 640px) {
+  .emb.one .push-table, .emb.one .push-table tbody { display: block; min-width: 0; }
+  .emb.one .push-table > thead { display: none; }
+  .emb.one .push-table > tbody > tr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px 14px; }
+  .emb.one .push-table > tbody > tr > td { padding: 0 !important; border: 0 !important; }
+  .emb.one .push-table > tbody > tr > td:first-child:not([colspan]), .emb.one .push-table > tbody > tr > td:empty { display: none; }
+  .emb.one .push-table > tbody > tr > td[colspan] { flex: 1 1 100%; min-width: 0; white-space: normal; }
+  .emb.one .hist-row > td:nth-child(3)::after { content: ' SKUs'; }
+  .emb.one .hist-row > td:nth-child(4)::after { content: ' pcs'; }
+  .emb.one .hist-row > td:nth-child(5) { flex: 1 1 100%; text-align: left; }
+}
 
 /* — History — */
 .hist-wrap { overflow-x: auto; }
@@ -2047,6 +2062,7 @@ html .site-header { background: var(--tmh-bg); }
   function toast(msg, type) {
     var t = $('toast'); t.textContent = msg;
     t.className = 'toast is-show' + (type === 'err' ? ' is-err' : '');
+    if (document.documentElement.classList.contains('emb')) parent.postMessage({ tc: 'load' }, location.origin);   // its list is read again
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { t.className = 'toast'; }, type === 'err' ? 5000 : 3000);
   }
@@ -2054,12 +2070,13 @@ html .site-header { background: var(--tmh-bg); }
   var canPush = true;
   function setRole(role) { canPush = (role === 'admin' || role === 'manager'); render(); }
 
-  var rows = [], filter = 'pending', openId = null;
+  var rows = [], filter = 'pending', only = +new URLSearchParams(location.search).get('ret') || 0, openId = only || null;   // ret: only this return, opened from /To-Check/
   function items(r) { try { return JSON.parse(r.items_json || '[]'); } catch (e) { return []; } }
   // Two tabs only: Pushed = successfully in UC; Pending push = everything
   // else (not pushed yet, waiting for the push, or failed with an error).
   function inFilter(r) {
     var pushed = (r.uc_status === 'pushed');
+    if (only) return r.id === only;
     return filter === 'pushed' ? pushed : !pushed;
   }
 
@@ -2348,7 +2365,7 @@ html .site-header { background: var(--tmh-bg); }
   function firstAllowed() { return ['upload', 'push', 'history'].filter(function (k) { return allowed[k]; })[0]; }
 
   function showTab(which, keepHash) {
-    if (!allowed[which]) which = firstAllowed();
+    if (!allowed[which]) which = which === 'push' && document.documentElement.classList.contains('emb') && allowed.history ? 'history' : firstAllowed();
     var prev = current; current = which;
     Object.keys(TABS).forEach(function (k) {
       var on = k === which;
@@ -2377,7 +2394,7 @@ html .site-header { background: var(--tmh-bg); }
     applyAccess(u);
     if (window.rsvVerifyPush) window.rsvVerifyPush(allowed.push && (u.role === 'admin' || u.role === 'manager'));
     var want = fromHash() || current || 'upload';
-    if (!allowed[want]) want = firstAllowed();
+    if (!allowed[want] && !(want === 'push' && document.documentElement.classList.contains('emb'))) want = firstAllowed();
     if (want !== current) showTab(want, !fromHash() && want === 'upload');
     else if (!allowed[current]) showTab(firstAllowed());
   };
