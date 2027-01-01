@@ -56,9 +56,14 @@ h2{font-size:14px;font-weight:700;margin:14px 0 6px;color:var(--quiet)}
 .sk{height:48px;border-radius:12px;background:var(--line);opacity:.6;animation:p 1s infinite alternate}@keyframes p{to{opacity:.25}}@media(prefers-reduced-motion:reduce){.sk{animation:none}}
 .de{min-width:0;min-height:0;display:flex;flex-direction:column}.de iframe{flex:1;width:100%;min-height:0;border:0;display:block;background:var(--ground)}
 .bk{display:flex;align-items:center;gap:10px;padding:8px var(--pad);border-bottom:1px solid var(--line);background:var(--card);font-weight:700;font-size:16px}
+/* Returns that are in Unicommerce but not finished there: one chip each, with the RTN number */
+.rp{display:flex;flex-wrap:wrap;gap:6px}
+.rp button{min-height:34px;padding:0 12px;border:1px solid var(--hero);border-radius:999px;background:var(--soft);color:var(--icon);font-size:13px;font-weight:700;white-space:nowrap}.rp .q{border-color:var(--line);background:var(--card);color:var(--quiet)}.rp .r{border-color:var(--bad);background:var(--bads);color:var(--bad)}
+dialog{margin:auto;width:min(440px,calc(100vw - 32px));padding:18px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink)}dialog::backdrop{background:rgba(0,0,0,.45)}dialog h2{margin:0;font-size:19px;color:var(--ink)}dialog p{margin:8px 0 0;color:var(--quiet)}
+.ac{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}.ac>*{flex:1 1 120px;min-height:44px;display:grid;place-items:center;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font-weight:700;text-decoration:none;text-align:center}.ac .y{background:var(--hero);border-color:var(--hero);color:#181818}.ac button:disabled{opacity:.6}
 .emp{flex:1;display:grid;place-content:center;justify-items:center;gap:10px;text-align:center;color:var(--quiet);padding:24px}.emp svg{width:56px;height:56px;color:var(--ok);stroke-width:1.6}
 .li:focus-visible,.tabs button:focus-visible{outline:2px solid var(--hero);outline-offset:2px}
-@media(max-width:899px){.open .ls,body:not(.open) .de{display:none}body.open{height:100dvh;display:flex;flex-direction:column;overflow:hidden}.open main{flex:1;min-height:0;display:flex;flex-direction:column}.open .de{flex:1}}
+@media(max-width:899px){.open .ls,body:not(.open) .de{display:none}body.open{height:100dvh;display:flex;flex-direction:column;overflow:hidden}.open main{flex:1;min-height:0;display:flex;flex-direction:column}.open .de{flex:1}.rp button{min-height:40px}}
 /* PC: both sides fill the screen. The list is narrow up to 1600px, so the returns slip keeps its one-screen layout (it needs 1100px) */
 @media(min-width:900px){body{height:100dvh;display:flex;flex-direction:column;overflow:hidden}main{flex:1;min-height:0;display:grid;grid-template-columns:236px minmax(0,1fr);grid-template-rows:minmax(0,1fr)}.ls{overflow-y:auto;border-right:1px solid var(--line);padding:12px 12px 16px}.tabs{grid-template-columns:1fr}.cards{grid-template-columns:1fr}.bk{display:none}}
 @media(min-width:1600px){main{grid-template-columns:300px minmax(0,1fr)}}
@@ -248,6 +253,7 @@ html[data-theme="light"]{--tmh-bg: #FFFFFF; --tmh-raised: #F3F3EE; --tmh-hover: 
   </div>
 </header>
 <main><div class="ls" id="ls"></div><div class="de" id="de"></div></main>
+<dialog id="dlg" aria-labelledby="dlg-h"></dialog>
 <div class="toast" id="toast" role="status"></div>
 <script>
 (function () {
@@ -266,6 +272,7 @@ const SRC = { p: id => '../ITC-Purchase/?v=2&embed=1&id=' + id, s: id => '../ITC
 const FULL = { p: id => '../ITC-Purchase/?id=' + id, s: id => '../ITC-Purchase/?sale=1&id=' + id, r: id => '../Returns-Verifier/?draft=' + id };
 // filter: the open card (p, s or r), '' = none yet. D: every open sheet. wait = in Unicommerce, nothing to check now. cur = key of the opened one, like "p12"
 let D = null, cur = '', filter = '', failed = '', shownKinds = ['p', 's', 'r'], over = false, leaving = false, tm, loadNo = 0, leftAlone = false;
+let RP = [];   // returns already sent to Unicommerce, but QC or putaway is still open there
 
 const say = (m, bad) => { $('toast').textContent = m; $('toast').className = 'toast on' + (bad ? ' bad' : ''); clearTimeout(tm); tm = setTimeout(() => $('toast').classList.remove('on'), bad ? 7000 : 4000); };
 // With a body = POST, without = GET (validateSession and rsv_listDrafts answer only to GET)
@@ -292,7 +299,34 @@ async function signIn() {
 const when = s => { const d = new Date(String(s || '').replace(' ', 'T') + 'Z'); return isNaN(d) ? '' : d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }).replace(/ (am|pm)$/i, m => m.toUpperCase()); };
 const many = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
 
+const js = t => { try { return JSON.parse(t || 'null'); } catch (e) { return null; } };
+// 'y' = finish it in Uniware, 'q' = Unicommerce is busy with it, 'r' = needs a look in the Push tab
+function rpKind(x) {
+  const t = js(x.uc_steps_json), old = x.uc_status === 'pushing' && Date.now() - new Date(String(x.uc_claimed_at).replace(' ', 'T') + 'Z') > 9e5;
+  if (x.uc_status === 'queued' || (x.uc_status === 'pushing' && !old)) return 'q';
+  return x.uc_status === 'partial' && t && t.po === 'done' && t.grn === 'done' && t.putaway !== 'done' && !(js(x.uc_failed_json) || []).length ? 'y' : 'r';
+}
+async function loadRp() {
+  const a = await api('listReturnsSlips&limit=300'); if (!a.ok) return;   // the chips on the screen stay
+  RP = a.slips.filter(x => x.uc_status !== 'pushed').map(x => ({ id: x.id, no: x.return_no || 'Return ' + x.id, qty: x.total_qty, by: x.created_by, at: x.created_at, msg: x.uc_message || '', c: rpKind(x) })).sort((x, y) => x.no.localeCompare(y.no)); if (D) drawList();
+}
+const chips = () => `<h2>Putaway pending (${RP.length})</h2><div class="rp">${RP.map(x => `<button type="button" class="${x.c}" data-r="${x.id}" title="${{ y: 'QC and putaway pending in Uniware', q: 'Unicommerce is working on it', r: 'Needs a look in the Push tab' }[x.c]}">${esc(x.no)}</button>`).join('')}</div>`;
+function openRp(id) {
+  const x = RP.find(y => y.id === id); if (!x) return;
+  $('dlg').innerHTML = `<h2 id="dlg-h">${esc(x.no)}</h2><p>${esc(x.qty + ' pcs, ' + TomahawkAccount.nice(x.by) + ', ' + when(x.at))}</p><p>${x.c === 'y' ? 'The PO and GRN are in Unicommerce. Mark QC Complete and finish the putaway in Uniware, then click Putaway done.' : x.c === 'q' ? 'Unicommerce is working on it. The chip goes away when it is finished.' : esc(x.msg || 'Not sent to Unicommerce yet.')}</p>
+    <div class="ac"><button type="button" data-c>Close</button><a href="../Returns-Verifier/#push">Open Push tab</a>${x.c === 'y' ? `<button type="button" class="y" data-p="${x.id}">Putaway done</button>` : ''}</div>`;
+  $('dlg').showModal();
+}
+$('dlg').addEventListener('click', async e => {
+  if (e.target === $('dlg') || e.target.closest('[data-c]')) return $('dlg').close();
+  if (e.target.closest('a') && !mayLeave()) return e.preventDefault();
+  const b = e.target.closest('[data-p]'); if (!b || b.disabled) return;
+  b.disabled = true; b.textContent = 'Sending…';
+  const x = RP.find(y => y.id === +b.dataset.p), a = await api('rsv_grnVerified', { id: +b.dataset.p });
+  $('dlg').close(); say(a.ok ? x.no + ': checking the putaway in Unicommerce' : a.error || NET, !a.ok); loadRp();
+});
 async function load() {
+  loadRp();
   const my = ++loadNo, [p, s, r] = await Promise.all([api('itcList', {}), api('salList', {}), api('rsv_listDrafts')]); if (my !== loadNo) return;
   const bad = [p, s, r].find(x => !x.ok); failed = bad ? bad.error || NET : '';
   if (bad && D) return drawList();   // the list on the screen stays, with the message
@@ -312,16 +346,16 @@ const inView = x => x.k === filter, todo = () => (D || []).filter(x => !x.wait);
 const li = x => `<button class="li ${x.key === cur ? 'on' : ''}" data-o="${x.key}">${x.x ? `<span class="k x">${x.x}</span>` : ''}<span class="r1"><b>${esc(x.title)}</b><small>${esc(x.sub)}</small></span><small>${esc([x.by, when(x.at)].filter(Boolean).join(', '))}</small>${x.wait ? `<small>${x.st}</small>` : ''}</button>`;
 function drawList() {
   const a = todo().filter(inView), w = (D || []).filter(x => x.wait && inView(x)), top = $('ls').scrollTop;
-  const card = k => { const n = todo().filter(x => x.k === k).length;
+  const card = k => { const n = todo().filter(x => x.k === k).length + (k === 'r' ? RP.filter(x => x.c !== 'q').length : 0);
     return `<button type="button" data-f="${k}" aria-pressed="${filter === k}"><span class="ic">${ICON[k]}</span><span class="tx"><b>${KINDS[k]}</b><small>Pending</small></span>${D ? `<span class="n${n ? '' : ' z'}" aria-label="${n} pending">${n}</span>` : ''}</button>`; };
   $('ls').innerHTML = `${failed ? `<div class="err" role="alert">${esc(failed)}</div>` : ''}${!D ? failed ? '' : '<div class="cards"><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>' : `<div class="tabs">${shownKinds.map(card).join('')}</div>`}
-    ${D && filter ? `<div class="cards">${a.length ? a.map(li).join('') : '<p class="no">Nothing to check</p>'}</div>${w.length ? `<h2>In Unicommerce (${w.length})</h2><div class="cards">${w.map(li).join('')}</div>` : ''}
+    ${D && filter ? `${a.length ? `<div class="cards">${a.map(li).join('')}</div>` : filter === 'r' && RP.length ? '' : '<p class="no">Nothing to check</p>'}${filter === 'r' && RP.length ? chips() : ''}${w.length ? `<h2>In Unicommerce (${w.length})</h2><div class="cards">${w.map(li).join('')}</div>` : ''}
     <p class="old"><a href="${{ p: '../ITC-Purchase/', s: '../ITC-Purchase/?sale=1', r: '../Returns-Verifier/#history' }[filter]}">Finished: ${KINDS[filter]}</a></p>` : ''}`;
   $('ls').scrollTop = top; if (!cur) empty();
 }
 function empty() {
   document.body.classList.remove('open');
-  $('de').innerHTML = `<div class="emp">${D && !todo().length ? '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.500l2.700 2.700L16 9.500"/></svg><b>All done</b><p>New sheets come here by themselves.</p>' : D ? `<p>${todo().some(inView) ? 'Choose a sheet from the list' : 'Nothing to check in ' + KINDS[filter] + '. Choose another card.'}</p>` : ''}</div>`;
+  $('de').innerHTML = `<div class="emp">${D && !todo().length && !RP.length ? '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.500l2.700 2.700L16 9.500"/></svg><b>All done</b><p>New sheets come here by themselves.</p>' : D ? `<p>${todo().some(inView) ? 'Choose a sheet from the list' : filter === 'r' && RP.length ? 'No slip to check. Click a return in the list when its putaway is finished.' : 'Nothing to check in ' + KINDS[filter] + '. Choose another card.'}</p>` : ''}</div>`;
 }
 const frame = () => $('de').querySelector('iframe');
 // false = the person stays on the opened sheet
@@ -355,6 +389,7 @@ addEventListener('message', async e => {
 });
 $('ls').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.r) return openRp(+b.dataset.r);
   if ('f' in b.dataset) {
     if (b.dataset.f === filter || !mayLeave()) return;
     filter = b.dataset.f; cur = ''; drawList(); $('ls').scrollTop = 0; if (wide.matches) next();   // PC: its first sheet opens too
