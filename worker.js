@@ -673,14 +673,15 @@ function rotpGroupText(dateLabel, data) {
 }
 
 // Posts one text to the group through SK's bot. Throws if the bot refuses it.
-async function rotpGroupPost(env, text, group, mentions) {
+async function rotpGroupPost(env, text, group, mentions, svg) {
   const res = await fetch(ROTP_GROUP_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Authorization': 'Basic ' + btoa('naimuddin:' + env.TEAM_PASSWORD), 'X-Alert-Key': env.ALERT_KEY },
-    body: JSON.stringify({ group: group || ROTP_GROUP_NAME, text, ...(mentions ? { mentions } : {}) })
+    body: JSON.stringify({ group: group || ROTP_GROUP_NAME, text, ...(mentions ? { mentions } : {}), ...(svg ? { svg } : {}) })
   });
   const out = await res.json().catch(() => ({}));
   if (!res.ok || out.ok !== true) throw new Error('SK bot ' + res.status + ': ' + String(out.error || out.message || 'send failed').slice(0, 200));
+  return out;
 }
 
 // Cron (*/15, 9 AM–8 PM IST): sends each location's OTP once, as soon as it is
@@ -744,7 +745,10 @@ async function rotpGroupTest(env) {
 const TASK_GROUP_NAME = 'All Task Dashboard';   // needs Shikhar's OK on SK's side
 const TASK_GROUP_ON = true;                     // allowed by Shikhar 30-Dec-2026 (card 1227); false = nothing is sent
 const TASK_SEND_H = 10;                         // IST hour; a failed send is retried on the */15 ticks of this hour and the next
-const TASK_TEST_ID = '2026-12-30';              // change + push = one TEST message on the next */15 tick (9 AM–8 PM)
+// Every alert of this group is a PICTURE, no text (Naimuddin, 1-Jan-2027). SK's bot must be able to send it first (SK request 347, card 1249).
+// false until then: the 10 AM lists of Nitesh and Faique stay text, so they miss no day; the alert for waiting uploads is not sent at all.
+const TASK_PIC_ON = false;
+const TASK_TEST_ID = TASK_PIC_ON ? 'picture-1' : '2026-12-30';              // change + push = one TEST message on the next */15 tick (9 AM–8 PM)
 
 // Pure: rows from D1 in, lists of request numbers (oldest first) out.
 function taskLists(claims, orders, pays) {
@@ -797,6 +801,13 @@ function taskText(person, lists, when) {
     return ['*' + label + ' : ' + a.length + '*'].concat(show).join('\n');
   }).join('\n\n');
 }
+// The same as a picture: three counts, the request numbers below each
+function taskPersonSvg(person, lists, when) {
+  const cols = person.parts.map(([label, k]) => [label, lists[k].length, lists[k].length > 5 ? lists[k].slice(0, 3).concat('+' + (lists[k].length - 3) + ' more') : lists[k]]);
+  const most = Math.max(1, ...cols.map(c => c[2].length)), H = 244 + most * 46 + 22;
+  return taskSvg('Pending for ' + person.name, when, H, cols.map(c => [c[0], c[1]]), t => cols.map(([, n, a], i) =>
+    (a.length ? a : ['Nothing']).map((id, j) => t(132 + i * 228, 274 + j * 46, 22, 700, n && !/^\+/.test(id) ? '#181818' : '#6E6E68', id, 'middle')).join('')).join(''));
+}
 async function taskLoad(DB) {
   const q = s => DB.prepare(s).all().then(r => r.results || []);
   const [claims, orders, pays] = await Promise.all([
@@ -821,7 +832,9 @@ async function taskGroupSend(env, ts) {
   const lists = await taskLoad(DB);
   for (const [p, key, val, head] of jobs) {
     try {
-      await rotpGroupPost(env, head + taskText(p, lists, rotpDateLabel()), TASK_GROUP_NAME, [p.name]);
+      const n = p.parts.reduce((a, [, k]) => a + lists[k].length, 0);
+      if (TASK_PIC_ON) await rotpGroupPost(env, head + n + (n === 1 ? ' case is' : ' cases are') + ' pending today.', TASK_GROUP_NAME, [p.name], taskPersonSvg(p, lists, rotpDateLabel()));
+      else await rotpGroupPost(env, head + taskText(p, lists, rotpDateLabel()), TASK_GROUP_NAME, [p.name]);
       await saSetSetting(DB, key, val);
       if (!head) await saSetSetting(DB, 'task_test_' + p.name, TASK_TEST_ID);   // a real message went: no test needed any more
       await rotpLog(DB, '', '', 'group-sent', (head ? 'TEST ' : '') + 'pending cases: ' + p.name);
@@ -833,11 +846,11 @@ async function taskGroupSend(env, ts) {
 // Returns sheets with no action for 2 hours, and returns whose PO is made but whose putaway is not done for 2 hours: one message
 // like a small dashboard with everything that is late now. A new late one = a new message; what is still open next morning comes
 // again in one 10 AM message. 10 AM–8 PM, Monday to Saturday. Not Create PO in FBA Returns.
-// Naimuddin chose the PICTURE card: taskCardSvg draws it, SK's bot must be able to send it first. Until then the text goes.
-const TASK_RET_TEST_ID = '2027-01-01';   // change + push = one more TEST message on the next */15 tick
+// Sent only as a picture (TASK_PIC_ON).
+const TASK_RET_TEST_ID = 'picture-1';   // change + push = one more TEST message on the next */15 tick
 const TASK_RET_HOURS = 2;
 const TASK_PAGE = 'https://team.tomahawk.tools/Tomahawk/To-Check/';
-const TASK_KINDS = [['p', 'Purchase', '📦'], ['s', 'Sales', '🚚'], ['r', 'Returns', '↩️']];
+const TASK_KINDS = [['p', 'Purchase'], ['s', 'Sales'], ['r', 'Returns']];
 const taskMs = t => Date.parse(String(t || '').replace(' ', 'T').replace(/Z?$/, 'Z'));
 const taskCap = s => { s = String(s || '').trim(); return s ? s.charAt(0).toUpperCase() + s.slice(1) : ''; };
 function taskAge(t, now) {
@@ -863,32 +876,29 @@ function taskUploads(buys, sales, slips, drafts) {
   return out.sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : a.key < b.key ? -1 : 1);
 }
 const TASK_SHOW = 6;   // longer lists end with "+N more"
-function taskCardText(late, when, now) {
-  // No "@" in the text, see taskText
-  const row = '━━━━━━━━━━━━━', more = late.length - TASK_SHOW;
-  return ['📋 *PENDING FOR YOU*', when, row]
-    .concat(TASK_KINDS.map(([k, name, ic]) => { const n = late.filter(x => x.k === k).length; return ic + ' ' + name + ': *' + n + '* ' + (n ? '🔴' : '🟢'); }))
-    .concat([row, '*Waiting more than ' + TASK_RET_HOURS + ' hours*'])
-    .concat(late.slice(0, TASK_SHOW).map(x => '\n' + (now - taskMs(x.at) > 2 * TASK_RET_HOURS * 3600000 ? '🔴' : '🟠') + ' *' + x.no + '*  ⏱ ' + taskAge(x.at, now) + '\n' + [x.sub, x.by].filter(Boolean).join(', ')))
-    .concat(more > 0 ? ['\n+' + more + ' more'] : []).concat(['\n👉 Verify now:', TASK_PAGE]).join('\n');
-}
-// The same as a picture, 720 wide. Only shapes and text, no outside files, so any converter can draw it.
-function taskCardSvg(late, when, now) {
-  const esc = s => String(s).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';'), cut = (s, n) => s.length > n ? s.slice(0, n - 1) + '…' : s;
-  const list = late.slice(0, TASK_SHOW), more = late.length - list.length, H = 246 + list.length * 88 + (more > 0 ? 44 : 0) + 8;
+// The frame of every card, 720 wide: black title bar, count boxes [label, n], then body(t, box). Only shapes and text, no outside files.
+function taskSvg(title, when, H, boxes, body) {
+  const esc = s => String(s).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';');
   const t = (x, y, size, weight, fill, s, end) => `<text x="${x}" y="${y}" font-size="${size}" font-weight="${weight}" fill="${fill}"${end ? ` text-anchor="${end}"` : ''}>${esc(s)}</text>`;
   const box = (x, y, w, h, fill, line) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="14" fill="${fill}" stroke="${line}" stroke-width="2"/>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="720" height="${H}" viewBox="0 0 720 ${H}" font-family="Manrope, 'Noto Sans', 'DejaVu Sans', Arial, sans-serif"><rect width="720" height="${H}" fill="#FAFAF7"/><rect width="720" height="76" fill="#181818"/>` +
-    t(28, 49, 29, 700, '#FFFFFF', 'Pending for you') + t(692, 47, 21, 700, '#F7A600', when, 'end') +
-    TASK_KINDS.map(([k, name], i) => { const n = late.filter(x => x.k === k).length, x = 24 + i * 228, c = n ? '#C8331A' : '#181818';
-      return box(x, 98, 216, 126, n ? '#FCE6E1' : '#FFFFFF', n ? '#C8331A' : '#E4E4DE') + t(x + 108, 165, 56, 700, c, n, 'middle') + t(x + 108, 203, 23, 600, '#6E6E68', name, 'middle'); }).join('') +
+    t(28, 49, 29, 700, '#FFFFFF', title) + t(692, 47, 21, 700, '#F7A600', when, 'end') +
+    boxes.map(([name, n], i) => { const x = 24 + i * 228;
+      return box(x, 98, 216, 126, n ? '#FCE6E1' : '#FFFFFF', n ? '#C8331A' : '#E4E4DE') + t(x + 108, 165, 56, 700, n ? '#C8331A' : '#181818', n, 'middle') + t(x + 108, 203, name.length > 14 ? 19 : 23, 600, '#6E6E68', name, 'middle'); }).join('') + body(t, box) + '</svg>';
+}
+function taskCardSvg(late, when, now) {
+  const cut = (s, n) => s.length > n ? s.slice(0, n - 1) + '…' : s;
+  const list = late.slice(0, TASK_SHOW), more = late.length - list.length, H = 246 + list.length * 88 + (more > 0 ? 44 : 0) + 8;
+  return taskSvg('Pending for you', when, H, TASK_KINDS.map(([k, name]) => [name, late.filter(x => x.k === k).length]), (t, box) =>
     list.map((x, i) => { const y = 242 + i * 88;
       return box(24, y, 672, 78, '#FFFFFF', '#E4E4DE') + t(44, y + 34, 25, 700, '#181818', cut(x.no, 30)) + t(44, y + 62, 20, 500, '#6E6E68', cut(x.sub + (x.by ? ', by ' + x.by : ''), 56)) + t(676, y + 36, 25, 700, '#C8331A', taskAge(x.at, now), 'end'); }).join('') +
-    (more > 0 ? t(360, H - 20, 22, 700, '#6E6E68', '+' + more + ' more', 'middle') : '') + '</svg>';
+    (more > 0 ? t(360, H - 20, 22, 700, '#6E6E68', '+' + more + ' more', 'middle') : ''));
 }
+// The line below the picture. No "@" in it, see taskText
+const taskCaption = n => n + (n === 1 ? ' upload waits' : ' uploads wait') + ' for more than ' + TASK_RET_HOURS + ' hours.\nVerify now: ' + TASK_PAGE;
 async function taskReturnsSend(env, ts) {
   const DB = env.DB, now = ts || Date.now(), ist = new Date(now + 5.5 * 3600 * 1000), h = ist.getUTCHours();
-  if (!TASK_GROUP_ON || !env.TEAM_PASSWORD || !env.ALERT_KEY || h < TASK_SEND_H || h >= 20) return;
+  if (!TASK_GROUP_ON || !TASK_PIC_ON || !env.TEAM_PASSWORD || !env.ALERT_KEY || h < TASK_SEND_H || h >= 20) return;
   await ensureRotpTables(DB); await ensureReturnsSlipsTable(DB); await ensureReturnsDraftsTable(DB); await ensureItcTables(DB); await ensureSalesTable(DB);
   const q = s => DB.prepare(s).all().then(r => r.results || []);
   // Queued or being pushed = someone acted already. A slip that waits for its putaway stays in the list while Unicommerce checks it.
@@ -899,13 +909,13 @@ async function taskReturnsSend(env, ts) {
     q("SELECT id, return_no, sender, line_count, created_at FROM returns_slip_drafts WHERE status IN ('unread', 'ready')")
   ]));
   const time = ist.toLocaleString('en-IN', { timeZone: 'UTC', hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase(), when = rotpDateLabel() + ', ' + time;
-  const post = async (text, note) => {
-    try { await rotpGroupPost(env, text, TASK_GROUP_NAME, ['Naimuddin']); await rotpLog(DB, '', '', 'group-sent', note); return true; }
+  const post = async (text, late, note) => {
+    try { const o = await rotpGroupPost(env, text, TASK_GROUP_NAME, ['Naimuddin'], taskCardSvg(late, when, now)); await rotpLog(DB, '', '', 'group-sent', note + (o.picture === false ? ' (no picture, text only)' : '')); return true; }
     catch (e) { await rotpLog(DB, '', '', 'group-failed', note + ': ' + e.message); return false; }
   };
   if ((await saGetSetting(DB, 'task_ret_test')) !== TASK_RET_TEST_ID) {
     const L = open.length ? open : [{ k: 'p', no: 'SAMPLE, not real', sub: 'Purchase, 30 pcs', by: 'Vijay', at: new Date(now - 3 * 3600000).toISOString() }];
-    if (await post('TEST MESSAGE, with everything open now\n\n' + taskCardText(L, when, now), 'TEST uploads waiting')) await saSetSetting(DB, 'task_ret_test', TASK_RET_TEST_ID);
+    if (await post('TEST MESSAGE, with everything that is open now', L, 'TEST uploads waiting')) await saSetSetting(DB, 'task_ret_test', TASK_RET_TEST_ID);
   }
   if (ist.getUTCDay() === 0) return;
   // { key: { at: first time it was seen (a failed putaway check must not restart the clock), sent } }
@@ -916,7 +926,7 @@ async function taskReturnsSend(env, ts) {
   const late = open.filter(x => now - taskMs(x.at) > TASK_RET_HOURS * 3600000);
   const morning = (await saGetSetting(DB, 'task_ret_morning')) !== rotpTodayIST();
   const due = morning ? late : late.filter(x => !next[x.key].sent);
-  const ok = !due.length || await post(taskCardText(late, when, now), 'uploads waiting: ' + late.map(x => x.no).join(', ').slice(0, 300));
+  const ok = !due.length || await post(taskCaption(late.length), late, 'uploads waiting: ' + late.map(x => x.no).join(', ').slice(0, 300));
   if (ok) { for (const x of late) next[x.key].sent = 1; if (morning) await saSetSetting(DB, 'task_ret_morning', rotpTodayIST()); }
   if (JSON.stringify(next) !== (was || '{}')) await saSetSetting(DB, 'task_ret_seen', JSON.stringify(next));
 }
