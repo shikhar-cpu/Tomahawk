@@ -20,8 +20,8 @@ if (new URLSearchParams(location.search).get('ret')) document.documentElement.cl
   Photo of a handwritten Returns Slip on the left, manual line entry on
   the right. SKU boxes only accept enabled UC SKUs (uc_sku_cache in D1,
   refreshed by admin via the hub). Submit saves the slip to D1
-  (returns_slips via saveReturnsSlip) and downloads "UC SKU,Qty" CSV with
-  repeated SKUs merged. History tab lists past slips (listReturnsSlips).
+  (returns_slips via saveReturnsSlip), with
+  repeated SKUs merged. History lists past slips (listReturnsSlips); a click opens the slip photo beside its entries (1-Jan-2027).
 -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -442,6 +442,43 @@ html:not([data-theme="light"]) .input { color-scheme: dark; }
 .hist-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 4px 20px; font-size: 12.5px; }
 .hist-items span b { font-variant-numeric: tabular-nums; margin-left: 6px; color: var(--accent); }
 .hist-empty { padding: 40px 16px; text-align: center; color: var(--text-secondary); font-size: 13px; }
+
+/* — Slip popup — */
+.rtn-open { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.no-slip { font-size: 12px; color: var(--text-secondary); }
+.slip-pop { width: calc(100vw - 32px); height: calc(100dvh - 32px); max-width: none; max-height: none; margin: auto; padding: 0; border: 1px solid var(--border-default); border-radius: var(--radius-lg); background: var(--bg-surface); color: var(--text-primary); overflow: hidden; }
+.slip-pop[open] { display: flex; flex-direction: column; }
+.slip-pop::backdrop { background: rgba(0,0,0,.55); }
+.slip-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border-default); }
+.slip-name { flex: 1; min-width: 0; }
+.slip-name b { font-size: 16px; margin-right: 10px; }
+.slip-name span { font-size: 12.5px; color: var(--text-secondary); }
+.slip-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.slip-photo { min-height: 0; overflow: auto; background: var(--bg-base); display: grid; border-right: 1px solid var(--border-default); }
+.slip-photo img { display: block; margin: auto; max-width: 100%; max-height: 100%; min-height: 0; cursor: zoom-in; }
+.slip-photo.is-zoom { display: block; }
+.slip-photo.is-zoom img { width: 200%; max-width: none; max-height: none; cursor: zoom-out; }
+.slip-photo .sk-block { width: 100%; height: 100%; }
+.slip-photo .ph-msg { margin: auto; padding: 24px 16px; text-align: center; color: var(--text-secondary); font-size: 13px; }
+.slip-side { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.slip-tot { padding: 8px 14px; font-size: 13px; color: var(--text-secondary); }
+.slip-tot b { font-size: 17px; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.slip-tot b + b { margin-left: 14px; }
+.slip-note { padding: 0 14px 8px; font-size: 12.5px; color: var(--text-secondary); }
+.slip-list { flex: 1; min-height: 0; overflow: auto; }
+.slip-list table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.slip-list th { position: sticky; top: 0; background: var(--bg-raised); font-size: 12px; font-weight: 600; color: var(--text-secondary); text-align: left; padding: 6px 14px; }
+.slip-list td { padding: 5px 14px; border-bottom: 1px solid var(--border-subtle); overflow-wrap: anywhere; }
+.slip-list tbody tr:nth-child(5n) td { border-bottom: 2px solid var(--border-strong); }
+.slip-list th:first-child, .slip-list td:first-child { width: 48px; text-align: right; color: var(--text-secondary); }
+.slip-list th:last-child, .slip-list td:last-child { width: 72px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+@media (max-width: 700px) {
+  .slip-pop { width: 100vw; height: 100dvh; border: 0; border-radius: 0; }
+  .slip-name b, .slip-name span { display: block; margin: 0; }
+  .slip-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+  .slip-photo { border-right: 0; border-bottom: 1px solid var(--border-default); }
+  .slip-photo img { max-height: none; }
+}
 
 /* — Toast — */
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px); opacity: 0; pointer-events: none; background: var(--bg-surface); border: 1px solid var(--border-default); border-left: 4px solid var(--c-green); color: var(--text-primary); padding: 11px 16px; border-radius: var(--radius-md); font-size: 13px; box-shadow: 0 10px 30px rgba(0,0,0,.35); transition: opacity .2s, transform .2s; z-index: 400; max-width: calc(100vw - 32px); }
@@ -1024,6 +1061,23 @@ html .site-header { background: var(--tmh-bg); }
 
 </div>
 
+<!-- One finished return: slip photo beside the entries, to compare them (opens from History) -->
+<dialog class="slip-pop" id="slip-pop" aria-labelledby="slip-title">
+  <div class="slip-head">
+    <div class="slip-name"><b id="slip-title"></b><span id="slip-meta"></span></div>
+    <button class="btn btn-sm" id="slip-dl">Download return slip</button>
+    <button class="icon-btn" id="slip-x" aria-label="Close">×</button>
+  </div>
+  <div class="slip-body">
+    <div class="slip-photo" id="slip-photo"></div>
+    <div class="slip-side">
+      <div class="slip-tot" id="slip-tot"></div>
+      <div class="slip-note" id="slip-note" hidden>The same product on two rows of the slip is added together here.</div>
+      <div class="slip-list" id="slip-list"><table><thead><tr><th>#</th><th>UC SKU</th><th>Qty</th></tr></thead><tbody id="slip-lines"></tbody></table></div>
+    </div>
+  </div>
+</dialog>
+
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <!-- ============================================================
@@ -1319,7 +1373,7 @@ html .site-header { background: var(--tmh-bg); }
       if (st === 'bad') note = ucSkus.length ? 'Not an enabled simple UC SKU (bundles aren\'t allowed) — pick one from the list' : 'UC SKU list not loaded';
       else if (st === 'noe3') note = 'E3 has no record of this SKU yet — UC may not accept it in the push. Use E3\'s SKU if it is the same product, or use this one anyway:';
       else if (accepted) note = 'New to E3 — if the push can\'t add this line, add it by hand in UC';
-      if (dupOf && dupOf.length && (!note || accepted)) note += (note ? ' · ' : '') + 'Also on line ' + dupOf.join(', ') + ' — will be merged in the CSV';
+      if (dupOf && dupOf.length && (!note || accepted)) note += (note ? ' · ' : '') + 'Also on line ' + dupOf.join(', ') + ' — will be added together';
       // Twin chips + "Use anyway" (rebuilt only when the SKU or its state changes)
       var tw = row.querySelector('.e3-sugg'), twFor = st === 'noe3' ? l.sku : '';
       if (tw && (tw.dataset.for || '') !== twFor) {
@@ -1533,7 +1587,6 @@ html .site-header { background: var(--tmh-bg); }
   });
   $('slip-date').addEventListener('change', saveDraft);
 
-  // ---- CSV ---------------------------------------------------------
   // Repeated SKUs are merged here (qty summed), in first-seen order.
   function mergedItems(src) {
     var map = {}, order = [];
@@ -1545,18 +1598,8 @@ html .site-header { background: var(--tmh-bg); }
     });
     return order.map(function (s) { return { sku: s, qty: map[s] }; });
   }
-  function csvCell(v) { v = String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
-  function downloadCsv(items, slipDate, id) {
-    var rows = ['UC SKU,Qty'].concat(items.map(function (it) { return csvCell(it.sku) + ',' + it.qty; }));
-    var blob = new Blob([rows.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
-    var a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = (id ? String(id).replace(/\//g, '-') + '_' : 'Returns_Slip_') + fmtDate(slipDate) + '.csv';
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
-  }
 
-  // ---- SUBMIT: save to D1, then download the CSV -------------------
+  // ---- SUBMIT: save to D1 ------------------------------------------
   // push = true: "Submit & Push" — save, then queue the same return for Unicommerce.
   var saving = false;
   async function submitSlip(push) {
@@ -1590,7 +1633,7 @@ html .site-header { background: var(--tmh-bg); }
           if (!pr.ok) pushErr = pr.error || 'Push failed';
         } catch (e) { pushErr = e.message; }
       }
-      // Submit only saves — the CSV is still available from History.
+      // Submit only saves — the slip stays in History.
       if (pushErr) toast(no + ' is saved, but the push did not start (' + pushErr + '). Click Push to UC in the Push tab.', 'err');
       else toast(no + (push ? ' sent to Unicommerce' : ' submitted') + ' (' + items.length + ' SKUs, ' + items.reduce(function (a, i) { return a + i.qty; }, 0) + ' qty)');
       if (EMB) { tcOut($('toast').textContent, !!pushErr); return; }
@@ -1978,31 +2021,70 @@ html .site-header { background: var(--tmh-bg); }
     if (!histRows.length) { body.innerHTML = '<tr><td colspan="7" class="hist-empty">No slips submitted yet. Submitted slips show up here.</td></tr>'; return; }
     body.innerHTML = histRows.map(function (r) {
       return '<tr class="hist-row" data-id="' + r.id + '">' +
-        '<td style="font-weight:700">' + esc(retNo(r)) + '</td>' +
+        '<td style="font-weight:700"><button type="button" class="rtn-open" aria-haspopup="dialog">' + esc(retNo(r)) + '</button></td>' +
         '<td>' + esc(fmtDate(r.slip_date)) + '</td>' +
         '<td class="num">' + slipItems(r).length + '</td>' +
         '<td class="num">' + esc(r.total_qty) + '</td>' +
         '<td>' + esc(r.created_by || '—') + '</td>' +
         '<td>' + esc(fmtDateTime(r.created_at)) + '</td>' +
         '<td>' + ({ queued: 'Waiting', pushing: 'Pushing', pushed: 'Pushed', partial: 'Partly pushed', failed: 'Failed' }[r.uc_status] || 'Not pushed') + '</td>' +
-        '<td class="num"><button class="btn btn-sm" data-csv="' + r.id + '">Download CSV</button></td>' +
+        '<td class="num">' + (r.has_photo ? '<button class="btn btn-sm" data-dl="' + r.id + '">Download return slip</button>' : '<span class="no-slip">No slip photo</span>') + '</td>' +
       '</tr>';
     }).join('');
   }
 
   $('hist-body').addEventListener('click', function (e) {
-    var csvBtn = e.target.closest('[data-csv]');
     var row = e.target.closest('.hist-row');
     if (!row) return;
     var r = histRows.filter(function (x) { return String(x.id) === row.dataset.id; })[0]; if (!r) return;
-    if (csvBtn) { e.stopPropagation(); downloadCsv(slipItems(r), r.slip_date, retNo(r)); return; }
-    // Toggle an inline detail row listing the slip's SKUs
-    var next = row.nextElementSibling;
-    if (next && next.classList.contains('hist-detail')) { next.remove(); return; }
-    var tr = document.createElement('tr');
-    tr.className = 'hist-detail';
-    tr.innerHTML = '<td colspan="7"><div class="hist-items">' + slipItems(r).map(function (it) { return '<span>' + esc(it.sku) + '<b>' + esc(it.qty) + '</b></span>'; }).join('') + '</div></td>';
-    row.after(tr);
+    var dl = e.target.closest('[data-dl]');
+    if (dl) downloadSlip(r, dl); else openSlip(r);
+  });
+
+  // ---- SLIP POPUP (1-Jan-2027): the uploaded slip on one side, every entry on the other ----
+  var slipPhotos = {}, slipOpen = null;
+  async function slipPhoto(r) {
+    if (!slipPhotos[r.id]) {
+      var res = await fetch(WORKER + '?action=rsv_getSlipPhoto&id=' + r.id).then(function (x) { return x.json(); });
+      if (!res.ok) throw new Error(res.error || 'Not found');
+      slipPhotos[r.id] = res.data_url;
+    }
+    return slipPhotos[r.id];
+  }
+  async function downloadSlip(r, btn) {
+    btn.disabled = true;
+    try {
+      var url = await slipPhoto(r), blob = await (await fetch(url)).blob(), a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'Return-slip_' + retNo(r).replace(/\//g, '-') + (/png/.test(blob.type) ? '.png' : /webp/.test(blob.type) ? '.webp' : '.jpg');
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+    } catch (e) { toast('Could not download the slip: ' + e.message, 'err'); }
+    btn.disabled = false;
+  }
+  function openSlip(r) {
+    var its = slipItems(r), box = $('slip-photo'), dl = $('slip-dl');
+    slipOpen = r;
+    $('slip-title').textContent = retNo(r);
+    $('slip-meta').textContent = 'Slip date ' + fmtDate(r.slip_date) + ' · ' + (r.created_by || '—') + ', ' + fmtDateTime(r.created_at);
+    $('slip-tot').innerHTML = '<b>' + its.length + '</b> SKUs <b>' + esc(r.total_qty) + '</b> pieces';
+    $('slip-note').hidden = !(r.line_count > its.length);
+    $('slip-lines').innerHTML = its.map(function (it, i) { return '<tr><td>' + (i + 1) + '</td><td>' + esc(it.sku) + '</td><td>' + esc(it.qty) + '</td></tr>'; }).join('');
+    dl.hidden = !r.has_photo; box.classList.remove('is-zoom');
+    box.innerHTML = r.has_photo ? '<div class="sk-block"></div>' : '<div class="ph-msg">No slip photo was saved for this return.</div>';
+    $('slip-pop').showModal(); $('slip-list').scrollTop = 0;
+    if (r.has_photo) slipPhoto(r).then(function (url) {
+      if (slipOpen === r) box.innerHTML = '<img src="' + esc(url) + '" alt="Return slip ' + esc(retNo(r)) + '" title="Click to zoom">';
+    }).catch(function (e) { if (slipOpen === r) box.innerHTML = '<div class="ph-msg">Could not load the slip: ' + esc(e.message) + '</div>'; });
+  }
+  $('slip-x').addEventListener('click', function () { $('slip-pop').close(); });
+  $('slip-pop').addEventListener('close', function () { slipOpen = null; });
+  $('slip-dl').addEventListener('click', function () { if (slipOpen) downloadSlip(slipOpen, this); });
+  // Click on the slip = zoom in at that place, click again = the whole slip
+  $('slip-photo').addEventListener('click', function (e) {
+    if (e.target.tagName !== 'IMG') return;
+    var b = e.target.getBoundingClientRect(), fx = (e.clientX - b.left) / b.width, fy = (e.clientY - b.top) / b.height;
+    if (this.classList.toggle('is-zoom')) this.scrollTo(e.target.offsetWidth * fx - this.clientWidth / 2, e.target.offsetHeight * fy - this.clientHeight / 2);
   });
 
   // Tab switching lives in the TABS script at the bottom of the page.
@@ -2344,7 +2426,7 @@ html .site-header { background: var(--tmh-bg); }
   var TABS = {
     upload:  { view: 'view-verify',  title: 'Returns slip check', sub: 'Upload the slip photo, or send it from the staff app or the WhatsApp group All Returns. Check the lines against the photo, then submit.' },
     push:    { view: 'view-push',    title: 'Verified returns',   sub: 'Returns checked in the Upload tab. Click a row to see its lines, then push it to Unicommerce.' },
-    history: { view: 'view-history', title: 'Submitted slips',    sub: 'Every submitted slip with its UC status. Click a row for its SKUs, or download its CSV.' }
+    history: { view: 'view-history', title: 'Submitted slips',    sub: 'Every submitted slip with its UC status. Click a row to compare the slip with its entries.' }
   };
   var allowed = { upload: true, push: false, history: true };
   var current = null;
