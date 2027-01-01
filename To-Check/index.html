@@ -97,10 +97,11 @@ const FULL = { p: id => '../ITC-Purchase/?id=' + id, s: id => '../ITC-Purchase/?
 let D = null, cur = '', filter = '', failed = '', shownKinds = ['p', 's', 'r'], over = false, leaving = false, tm, loadNo = 0, leftAlone = false;
 
 const say = (m, bad) => { $('toast').textContent = m; $('toast').className = 'toast on' + (bad ? ' bad' : ''); clearTimeout(tm); tm = setTimeout(() => $('toast').classList.remove('on'), bad ? 7000 : 4000); };
+// With a body = POST, without = GET (validateSession and rsv_listDrafts answer only to GET)
 async function api(action, body) {
   const s = sess(), h = { 'Content-Type': 'application/json' }; if (s && s.token) h['X-Tomahawk-Session'] = s.token;
   try {
-    const r = await fetch(API + '?action=' + action, { method: 'POST', headers: h, body: JSON.stringify({ action, ...body }) });
+    const r = await fetch(API + '?action=' + action, body ? { method: 'POST', headers: h, body: JSON.stringify({ action, ...body }) } : { headers: h });
     if (r.status === 401 && action !== 'validateSession') { localStorage.removeItem(KEY); location.reload(); }
     return await r.json();
   } catch (e) { return { ok: false, net: 1, error: NET }; }
@@ -121,7 +122,7 @@ const when = s => { const d = new Date(String(s || '').replace(' ', 'T') + 'Z');
 const many = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
 
 async function load() {
-  const my = ++loadNo, [p, s, r] = await Promise.all([api('itcList'), api('salList'), api('rsv_listDrafts')]); if (my !== loadNo) return;
+  const my = ++loadNo, [p, s, r] = await Promise.all([api('itcList', {}), api('salList', {}), api('rsv_listDrafts')]); if (my !== loadNo) return;
   const bad = [p, s, r].find(x => !x.ok); failed = bad ? bad.error || NET : '';
   if (bad && D) return drawList();   // the list on the screen stays, with the message
   const sheet = (k, l) => l.filter(x => x.status !== 'pushed' && x.status !== 'made').map(x => ({ key: k + x.id, k, id: x.id, at: x.created_at, title: x.order_no ? 'Order No. ' + x.order_no : 'Order sheet',
