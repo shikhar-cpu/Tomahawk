@@ -1883,7 +1883,7 @@ html .site-header { background: var(--tmh-bg); }
   async function loadDrafts() {
     try {
       var res = await fetch(WORKER + '?action=rsv_listDrafts').then(function (r) { return r.json(); });
-      if (res.ok) { drafts = res.drafts || []; renderDrafts(); }
+      if (res.ok) { testBar(res.test_mode); drafts = res.drafts || []; renderDrafts(); }
     } catch (e) { /* the normal upload works without the drafts list */ }
   }
   // Inside /To-Check/ that page has the list: tcOut = finished here, tcDirty / tcBusy are read by it before it opens another sheet.
@@ -1895,6 +1895,12 @@ html .site-header { background: var(--tmh-bg); }
     $('entry-panel').addEventListener('click', function (e) { if (e.target.closest('#line-list button, #add-line-btn')) window.tcDirty = true; });
   }
   // Purchase and Sales sheets waiting for OK. Only for logins that may confirm them.
+  // Test mode of the Worker (TEST_PUSH): a bar, so nobody thinks that it went to Unicommerce
+  function testBar(on) {
+    let e = document.getElementById('tm-test'); if (!on) { if (e) e.remove(); return; } if (e) return;
+    e = document.createElement('div'); e.id = 'tm-test'; e.textContent = 'TEST MODE: nothing is sent to Unicommerce'; e.style.cssText = 'background:#1D4E89;color:#fff;font-weight:700;font-size:14px;text-align:center;padding:8px 12px;flex:none';
+    const m = document.querySelector('.site-body'); m.parentNode.insertBefore(e, m);
+  }
   async function loadItc() {
     if (EMB) return;
     try {

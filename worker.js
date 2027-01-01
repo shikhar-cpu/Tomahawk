@@ -6475,7 +6475,7 @@ const portalWorker = {
           const rows = await env.DB.prepare(
             "SELECT id, return_no, sender, sent_at, caption, status, line_count, created_at, message_id LIKE 'app:%' AS from_app FROM returns_slip_drafts WHERE status IN ('ready', 'unread') ORDER BY id DESC LIMIT 50"
           ).all();
-          return json({ ok: true, drafts: rows.results || [] });
+          return json({ ok: true, drafts: rows.results || [], test_mode: TEST_PUSH });
         }
         if (action === 'rsv_getDraft') {
           await ensureReturnsDraftsTable(env.DB);
@@ -7976,6 +7976,12 @@ const portalWorker = {
           if (!id) return json({ ok: false, error: 'id required' }, 400);
           const sessionUser = await resolveSession(request, env.DB);
           const who = (sessionUser && (sessionUser.display_name || sessionUser.username)) || 'unauthenticated';
+          const t = await env.DB.prepare("SELECT COALESCE(test, 0) AS test, COALESCE(source, '') AS source FROM returns_slips WHERE id = ?").bind(id).first();
+          if (t && t.test) {   // pushed in the test: the putaway is played too
+            const p = await env.DB.prepare("UPDATE returns_slips SET uc_status = 'pushed', uc_requested_by = ?, uc_requested_at = datetime('now'), uc_pushed_at = datetime('now'), uc_steps_json = ?, uc_message = ? WHERE id = ? AND uc_status = 'partial'").bind(who, TEST_STEPS(true), TEST_NOTE, id).run();
+            return p.meta && p.meta.changes ? json({ ok: true, test: true }) : json({ ok: false, error: 'Only a partly pushed PO return can be sent for putaway' }, 409);
+          }
+          if (TEST_PUSH && t && !t.source.startsWith('fba:')) return json({ ok: false, error: 'Test mode is on. This is a real return, please finish it after the test.' }, 409);
           const res = await env.DB.prepare(
             "UPDATE returns_slips SET uc_status = 'queued', uc_requested_by = ?, uc_requested_at = datetime('now'), uc_claimed_at = NULL, " +
             "uc_message = 'GRN verified in Uniware by ' || ? || ' — waiting for putaway' " +
@@ -7991,7 +7997,11 @@ const portalWorker = {
           if (!id) return json({ ok: false, error: 'id required' }, 400);
           const sessionUser = await resolveSession(request, env.DB);
           const who = (sessionUser && (sessionUser.display_name || sessionUser.username)) || 'unauthenticated';
-          const res = await env.DB.prepare(
+          const play = TEST_PUSH && !!(await env.DB.prepare("SELECT 1 AS x FROM returns_slips WHERE id = ? AND COALESCE(source, '') NOT LIKE 'fba:%'").bind(id).first());
+          const res = play ? await env.DB.prepare(   // test mode: as if the PO and GRN were made, the putaway is open
+            "UPDATE returns_slips SET test = 1, uc_status = 'partial', uc_requested_by = ?1, uc_requested_at = datetime('now'), uc_pushed_at = datetime('now'), uc_steps_json = ?2, uc_message = ?3, uc_po_code = return_no, uc_failed_json = NULL " +
+            "WHERE id = ?4 AND COALESCE(uc_status, 'pending') IN ('pending', 'failed')"
+          ).bind(who, TEST_STEPS(false), TEST_NOTE, id).run() : await env.DB.prepare(
             "UPDATE returns_slips SET uc_status = 'queued', uc_requested_by = ?, uc_requested_at = datetime('now'), uc_message = NULL, uc_claimed_at = NULL, uc_failed_json = NULL " +
             "WHERE id = ? AND (COALESCE(uc_status, 'pending') IN ('pending', 'failed') " +
             "OR (uc_status = 'pushing' AND uc_claimed_at < datetime('now', '-15 minutes')))"
@@ -8012,7 +8022,7 @@ const portalWorker = {
           if (!healthTokenOk(request, env)) return json({ ok: false, error: 'Invalid or missing health token' }, 401);
           await ensureReturnsSlipsTable(env.DB);
           const rows = await env.DB.prepare(
-            "SELECT id, slip_date, items_json, total_qty, return_no, uc_steps_json, uc_po_code, created_by, uc_requested_by FROM returns_slips WHERE uc_status = 'queued' ORDER BY id ASC LIMIT 20"
+            "SELECT id, slip_date, items_json, total_qty, return_no, uc_steps_json, uc_po_code, created_by, uc_requested_by FROM returns_slips WHERE uc_status = 'queued' AND COALESCE(test, 0) = 0" + (TEST_PUSH ? " AND COALESCE(source, '') LIKE 'fba:%'" : '') + " ORDER BY id ASC LIMIT 20"
           ).all();
           const out = [];
           for (const r of (rows.results || [])) {
@@ -22373,6 +22383,19 @@ async function ccInwardBuildBatch(env, nowMs, opts) {
   return { ok: true, batch_no: no, units: agg.n, qty: agg.q, by: o.by, mode: 'manual', items };
 }
 
+// ══ TEST MODE (1-Jan-2027, Naimuddin tests Purchase, Sales and Returns with real sheets) ══
+// true = every step works, but an OK / Push / Putaway done of these three is only played here: nothing goes to Unicommerce or to
+// SK's scripts. Such a row gets test = 1 for ever and is never handed out, also not after the test. Create PO in FBA Returns stays real.
+// Off only when Naimuddin says the testing is done. Then also clear the rows with test = 1 and the sheets uploaded meanwhile.
+const TEST_PUSH = true;
+const TEST_NOTE = 'TEST: nothing was sent to Unicommerce';
+const TEST_STEPS = done => JSON.stringify({ po: 'done', grn: 'done', qc: done ? 'done' : 'manual', putaway: done ? 'done' : 'manual' });
+// A missing column is added once; two requests at the same moment are fine
+async function testColumn(DB, table) {
+  const c = await DB.prepare('PRAGMA table_info(' + table + ')').all();
+  if (!(c.results || []).some(x => x.name === 'test')) await DB.prepare('ALTER TABLE ' + table + ' ADD COLUMN test INTEGER DEFAULT 0').run().catch(e => { if (!/duplicate column/i.test(e.message)) throw e; });
+}
+
 async function ensureReturnsSlipsTable(DB) {
   await DB.prepare(`CREATE TABLE IF NOT EXISTS returns_slips (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -22407,6 +22430,7 @@ async function ensureReturnsSlipsTable(DB) {
   for (const [name, def] of add) {
     if (!have.has(name)) await DB.prepare('ALTER TABLE returns_slips ADD COLUMN ' + name + ' ' + def).run();
   }
+  if (!have.has('test')) await testColumn(DB, 'returns_slips');
 }
 
 // Slip photos live in their own table so listing slips stays light.
@@ -22557,7 +22581,7 @@ async function rslipFromApp(act, body, env, user) {
   if (act === 'rslipMine') {
     const r = await DB.prepare(`SELECT id, return_no, status, line_count, created_at FROM returns_slip_drafts WHERE substr(message_id, 1, ?1) = ?2
       AND (status IN ('ready', 'submitted') OR (status = 'unread' AND return_no IS NOT NULL)) AND created_at > datetime('now', '-7 days') ORDER BY id DESC LIMIT 40`).bind(pre.length, pre).all();
-    return json({ ok: true, list: r.results || [] });
+    return json({ ok: true, list: r.results || [], test_mode: TEST_PUSH });
   }
   const up = String(b.upload_id || '');
   if (!/^[\w-]{16,60}$/.test(up)) return json({ ok: false, error: 'upload_id required' }, 400);
@@ -26742,6 +26766,7 @@ const ensureItcTables = onceEnsure('itc', async function (DB) {
     )`),
     DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS itc_order_once ON itc_purchases(order_no) WHERE order_no IS NOT NULL AND status NOT IN ('removed', 'not_sheet')")
   ]);
+  await testColumn(DB, 'itc_purchases');
 });
 
 const itcNorm = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -26850,7 +26875,8 @@ async function handleItcPurchase(act, body, request, env, user) {
   if (act === 'itc_ucClaim' || act === 'itc_ucReport') {
     if (!healthTokenOk(request, env)) return bad('Invalid or missing health token', 401);
     if (act === 'itc_ucClaim') {
-      const rows = (await DB.prepare("SELECT * FROM itc_purchases WHERE status = 'queued' ORDER BY id LIMIT 10").all()).results || [], out = [];
+      if (TEST_PUSH) return json({ ok: true, purchases: [] });
+      const rows = (await DB.prepare("SELECT * FROM itc_purchases WHERE status = 'queued' AND COALESCE(test, 0) = 0 ORDER BY id LIMIT 10").all()).results || [], out = [];
       for (const r of rows) {
         const u = await DB.prepare("UPDATE itc_purchases SET status = 'pushing', uc_claimed_at = datetime('now') WHERE id = ? AND status = 'queued'").bind(r.id).run();
         if (!u.meta.changes) continue;
@@ -26886,7 +26912,7 @@ async function handleItcPurchase(act, body, request, env, user) {
   if (act === 'itcMine') {
     if (b.count) { const n = await DB.prepare("SELECT COUNT(*) AS n FROM itc_purchases WHERE created_user = ? AND labels_state = 'ready' AND status NOT IN ('removed', 'not_sheet')").bind(login).first(); return json({ ok: true, pending: n.n }); }
     const r = await DB.prepare(`SELECT ${head} FROM itc_purchases WHERE created_user = ? AND status NOT IN ('removed', 'not_sheet') AND (labels_state != 'printed' OR created_at > datetime('now', '-3 days')) ORDER BY id DESC LIMIT 30`).bind(login).all();
-    return json({ ok: true, list: (r.results || []).map(row) });
+    return json({ ok: true, list: (r.results || []).map(row), test_mode: TEST_PUSH });
   }
 
   if (act === 'itcUpload') {
@@ -26946,7 +26972,7 @@ async function handleItcPurchase(act, body, request, env, user) {
   if (act === 'itcList') {
     const r = await DB.prepare(`SELECT ${head}, (status = 'pushing' AND uc_claimed_at < datetime('now', '-15 minutes')) AS stuck FROM itc_purchases
       WHERE status IN ('draft', 'queued', 'pushing', 'partial', 'failed') OR (status = 'pushed' AND uc_pushed_at > datetime('now', '-30 days')) ORDER BY id DESC LIMIT 100`).all();
-    return json({ ok: true, list: (r.results || []).map(row), can_confirm: !uploader });
+    return json({ ok: true, list: (r.results || []).map(row), can_confirm: !uploader, test_mode: TEST_PUSH });
   }
   if (act === 'itcGet') {
     const r = await DB.prepare(`SELECT ${head}, photo_b64 FROM itc_purchases WHERE id = ? AND status NOT IN ('reading', 'removed', 'not_sheet')`).bind(id).first();
@@ -26964,6 +26990,8 @@ async function handleItcPurchase(act, body, request, env, user) {
         retry: ["status = 'queued', uc_claimed_at = NULL", "status = 'pushing' AND uc_claimed_at < datetime('now', '-15 minutes')"],
         putaway: ["status = 'queued', uc_claimed_at = NULL", "status = 'partial' AND uc_steps_json IS NOT NULL"] }[b.step];
       if (!q) return bad('Unknown step');
+      if (r.test && b.step === 'putaway') q[0] = `status = 'pushed', uc_pushed_at = datetime('now'), uc_steps_json = '${TEST_STEPS(true)}'`;   // pushed in the test: played too
+      else if (TEST_PUSH && b.step !== 'remove') return bad('Test mode is on. This is a real purchase, please finish it after the test.', 409);
       const u = await DB.prepare(`UPDATE itc_purchases SET ${q[0]}, uc_requested_by = ?, uc_requested_at = datetime('now') WHERE id = ? AND ${q[1]}`).bind(who, id).run();
       return u.meta.changes ? json({ ok: true }) : bad(changed, 409);
     }
@@ -26994,6 +27022,8 @@ async function handleItcPurchase(act, body, request, env, user) {
         .bind(no, date, itcPo(r.created_at, no), JSON.stringify(lines), who, labels ? JSON.stringify(labels) : null, id, r.status, r.labels_rev).run();
     } catch (e) { if (/UNIQUE/i.test(e.message)) return bad(used, 409); throw e; }
     if (!u.meta.changes) return bad(changed, 409);
+    // Test mode: as if the PO and GRN were made, the putaway is open
+    if (TEST_PUSH) await DB.prepare("UPDATE itc_purchases SET test = 1, status = 'partial', uc_steps_json = ?, uc_message = ?, uc_po_code = po_no, uc_pushed_at = datetime('now') WHERE id = ? AND status = 'queued'").bind(TEST_STEPS(false), TEST_NOTE, id).run();
     return json({ ok: true, po_no: itcPo(r.created_at, no), new_labels: labels ? labels.length : 0, relabel: !!(labels && old) });
   }
   return bad('Unknown action', 404);
@@ -27026,6 +27056,7 @@ const ensureSalesTable = onceEnsure('itc_sales', async function (DB) {
     )`),
     DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS itc_sales_once ON itc_sales(order_no) WHERE order_no IS NOT NULL AND status NOT IN ('removed', 'not_sheet')")
   ]);
+  await testColumn(DB, 'itc_sales');
 });
 
 const salRef = (uploadedUtc, no) => 'GP-' + itcPo(uploadedUtc, no).replace(/\//g, '-');
@@ -27065,7 +27096,7 @@ async function handleItcSales(act, body, env, user) {
   if (act === 'salMine') {
     if (b.count) return json({ ok: true, pending: 0 });
     const r = await DB.prepare(`SELECT ${head} FROM itc_sales WHERE created_user = ? AND status NOT IN ('reading', 'removed', 'not_sheet') AND (status != 'made' OR uc_pushed_at > datetime('now', '-3 days')) ORDER BY id DESC LIMIT 30`).bind(login).all();
-    return json({ ok: true, list: (r.results || []).map(row) });
+    return json({ ok: true, list: (r.results || []).map(row), test_mode: TEST_PUSH });
   }
   if (act === 'salUpload') {
     if (!env.AI) return bad('The reader is not set up', 500);
@@ -27100,7 +27131,7 @@ async function handleItcSales(act, body, env, user) {
   // ── Office side ──
   if (act === 'salList') {
     const r = await DB.prepare(`SELECT ${head} FROM itc_sales WHERE status IN ('draft', 'pushing', 'failed', 'unsure') OR (status = 'made' AND uc_pushed_at > datetime('now', '-30 days')) ORDER BY id DESC LIMIT 100`).all();
-    return json({ ok: true, list: (r.results || []).map(row), can_confirm: !uploader });
+    return json({ ok: true, list: (r.results || []).map(row), can_confirm: !uploader, test_mode: TEST_PUSH });
   }
   if (act === 'salGet') {
     const r = await DB.prepare(`SELECT ${head}, photo_b64 FROM itc_sales WHERE id = ? AND status NOT IN ('reading', 'removed', 'not_sheet')`).bind(id).first();
@@ -27121,9 +27152,9 @@ async function handleItcSales(act, body, env, user) {
   if (!r) return bad('Not found', 404);
   // Sends the saved sheet (status is already 'pushing' and ours) and saves the answer
   const send = async () => {
-    const x = await DB.prepare('SELECT * FROM itc_sales WHERE id = ?').bind(id).first(), a = await salPush(env, x, J(x.lines_json));
-    await DB.prepare("UPDATE itc_sales SET status = ?1, gp_code = ?2, uc_message = ?3, uc_pushed_at = CASE WHEN ?1 = 'made' THEN datetime('now') END WHERE id = ?4 AND status = 'pushing'")
-      .bind(a.code ? 'made' : a.unsure ? 'unsure' : 'failed', a.code || null, a.error || null, id).run();
+    const x = await DB.prepare('SELECT * FROM itc_sales WHERE id = ?').bind(id).first(), a = TEST_PUSH ? { code: 'TEST-' + x.gp_ref } : await salPush(env, x, J(x.lines_json));   // test mode: no call, a number that says TEST
+    await DB.prepare(`UPDATE itc_sales SET test = ${TEST_PUSH ? 1 : 0}, status = ?1, gp_code = ?2, uc_message = ?3, uc_pushed_at = CASE WHEN ?1 = 'made' THEN datetime('now') END WHERE id = ?4 AND status = 'pushing'`)
+      .bind(a.code ? 'made' : a.unsure ? 'unsure' : 'failed', a.code || null, TEST_PUSH ? TEST_NOTE : a.error || null, id).run();
     return a.code ? json({ ok: true, gp_code: a.code }) : json({ ok: false, error: a.error, saved: a.unsure ? 'unsure' : 'failed' });
   };
   if (act === 'salStep') {
@@ -27140,6 +27171,10 @@ async function handleItcSales(act, body, env, user) {
     // The gatepass was discarded in Uniware: only then the Order No. is free again
     if (b.step === 'discarded') {
       if (r.status !== 'made') return bad(changed, 409);
+      if (r.test) {   // made in the test: there is nothing in Uniware to ask about
+        const u = await DB.prepare("UPDATE itc_sales SET status = 'removed' WHERE id = ? AND status = 'made'").bind(id).run();
+        return u.meta.changes ? json({ ok: true }) : bad(changed, 409);
+      }
       let g; try { const d = await g4gpSkFetch(env, r.gp_code); g = d && (d.gatepasses || []).find(x => String(x.code).toUpperCase() === r.gp_code.toUpperCase()); } catch (e) { g = null; }
       if (!g) return bad('Unicommerce could not be asked. Please try again.', 502);
       if (!/^(DISCARDED|CANCELLED)$/i.test(g.status || '')) return bad(r.gp_code + ' is not discarded in Uniware. Its status is ' + (g.status || 'not known') + '.', 409);

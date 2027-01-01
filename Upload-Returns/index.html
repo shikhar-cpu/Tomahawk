@@ -132,10 +132,16 @@ async function signIn() {
 const when = s => { const d = new Date(String(s || '').replace(' ', 'T') + 'Z'); return isNaN(d) ? '' : d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }).replace(/ (am|pm)$/i, m => m.toUpperCase()); };
 const lineTxt = n => T(n + (n === 1 ? ' line' : ' lines'), n + ' लाइन');
 
+// Test mode of the Worker (TEST_PUSH): a bar, so nobody thinks that it went to Unicommerce
+function testBar(on) {
+  let e = document.getElementById('tm-test'); if (!on) { if (e) e.remove(); return; } if (e) return;
+  e = document.createElement('div'); e.id = 'tm-test'; e.textContent = 'TEST MODE: nothing is sent to Unicommerce'; e.style.cssText = 'background:#1D4E89;color:#fff;font-weight:700;font-size:14px;text-align:center;padding:8px 12px;flex:none';
+  const m = document.querySelector('#v'); m.parentNode.insertBefore(e, m);
+}
 let loadNo = 0;
 async function load() {
   const my = ++loadNo, r = await api('rslipMine', {}); if (my !== loadNo) return;
-  if (r.ok) { D = r.list; if (!lost) failed = ''; } else if (!lost) failed = r.error || NET();
+  if (r.ok) { D = r.list; testBar(r.test_mode); if (!lost) failed = ''; } else if (!lost) failed = r.error || NET();
   if (view === 'home') draw();
 }
 const img1 = src => new Promise(ok => { if (!src) return ok(null); const i = new Image(), t = setTimeout(() => ok(null), 6000); if (!/^data:/.test(src)) i.crossOrigin = 'anonymous'; i.onload = () => { clearTimeout(t); ok(i); }; i.onerror = () => { clearTimeout(t); ok(null); }; i.src = src; });

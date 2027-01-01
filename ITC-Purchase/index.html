@@ -177,10 +177,16 @@ const pcs = it => it.lines.reduce((a, l) => a + (l.qty || 0), 0);
 const title = it => it.order_no ? 'Order No. ' + it.order_no : T('Order sheet', 'ऑर्डर शीट');
 
 let loadNo = 0;
+// Test mode of the Worker (TEST_PUSH): a bar, so nobody thinks that it went to Unicommerce
+function testBar(on) {
+  let e = document.getElementById('tm-test'); if (!on) { if (e) e.remove(); return; } if (e) return;
+  e = document.createElement('div'); e.id = 'tm-test'; e.textContent = 'TEST MODE: nothing is sent to Unicommerce'; e.style.cssText = 'background:#1D4E89;color:#fff;font-weight:700;font-size:14px;text-align:center;padding:8px 12px;flex:none';
+  const m = document.querySelector('#v'); m.parentNode.insertBefore(e, m);
+}
 async function load() {
   if (EMB) return;
   const my = ++loadNo, r = await api(side === 'raju' ? AC('Mine') : AC('List'), {}); if (my !== loadNo) return;
-  if (r.ok) { D = r.list; failed = ''; } else failed = r.error || NET();
+  if (r.ok) { D = r.list; failed = ''; if (!EMB) testBar(r.test_mode); } else failed = r.error || NET();
   if (view === 'home' || view === 'list') draw();
 }
 

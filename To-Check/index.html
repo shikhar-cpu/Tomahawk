@@ -317,9 +317,16 @@ async function putaway(id) {
   const a = await api('rsv_grnVerified', { id });
   say(a.ok ? x.no + ': checking the putaway in Unicommerce' : a.error || NET, !a.ok); await loadRp(); sent.delete(id); picked = false; toPending(); drawList();
 }
+// Test mode of the Worker (TEST_PUSH): a bar, so nobody thinks that it went to Unicommerce
+function testBar(on) {
+  let e = document.getElementById('tm-test'); if (!on) { if (e) e.remove(); return; } if (e) return;
+  e = document.createElement('div'); e.id = 'tm-test'; e.textContent = 'TEST MODE: nothing is sent to Unicommerce'; e.style.cssText = 'background:#1D4E89;color:#fff;font-weight:700;font-size:14px;text-align:center;padding:8px 12px;flex:none';
+  const m = document.querySelector('main'); m.parentNode.insertBefore(e, m);
+}
 async function load() {
   const my = ++loadNo, [p, s, r] = await Promise.all([api('itcList', {}), api('salList', {}), api('rsv_listDrafts'), loadRp()]); if (my !== loadNo) return;
   const bad = [p, s, r].find(x => !x.ok); failed = bad ? bad.error || NET : '';
+  if (!bad) testBar(r.test_mode);
   if (bad && D) return drawList();   // the list on the screen stays, with the message
   const sheet = (k, l) => l.filter(x => x.status !== 'pushed' && x.status !== 'made').map(x => ({ key: k + x.id, k, id: x.id, at: x.created_at, title: x.order_no ? 'Order No. ' + x.order_no : 'Order sheet',
     sub: many(x.lines.length, 'product') + ', ' + x.lines.reduce((a, y) => a + (y.qty || 0), 0) + ' pcs', by: x.created_by, wait: ['queued', 'pushing', 'partial'].includes(x.status) && !x.stuck, x: x.status === 'failed' || x.status === 'unsure' || x.stuck ? 'Problem' : '', st: x.status === 'partial' ? 'PO made, putaway open' : 'Waiting for Unicommerce' }));
