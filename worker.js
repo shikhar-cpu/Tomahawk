@@ -2587,7 +2587,7 @@ const ACTION_TIERS = {
   rsv_grnVerified: 'manager_up',
   // — ITC Purchase (31-Dec-2026): Raju uploads the ITC order sheet, the office confirms. Who may do what is checked in handleItcPurchase. —
   rslipUpload: 'scanner_app', rslipNext: 'scanner_app', rslipMine: 'scanner_app',   // return slip photo from the staff app (31-Dec-2026)
-  itcUpload: 'scanner_app', itcMine: 'scanner_app', itcLabels: 'scanner_app', itcPrinted: 'scanner_app',
+  itcUpload: 'scanner_app', itcMine: 'scanner_app', itcLabels: 'scanner_app', itcPrintOk: 'scanner_app', itcPrinted: 'scanner_app',
   itcList: 'manager_up', itcGet: 'manager_up', itcConfirm: 'manager_up', itcStep: 'manager_up',
   // — Sales card (1-Jan-2027): order sheet photo -> gatepass from E3 to ITC. Who may do what is checked in handleItcSales. —
   salUpload: 'scanner_app', salMine: 'scanner_app', salList: 'manager_up', salGet: 'manager_up', salStock: 'manager_up', salConfirm: 'manager_up', salStep: 'manager_up',
@@ -2603,7 +2603,7 @@ const ACTION_TIERS = {
 
 // Actions that need a valid session + role even when enforce_auth = '0'.
 // Only add actions whose frontend already sends X-Tomahawk-Session.
-const ALWAYS_GATED = new Set(['salUpload', 'salMine', 'salList', 'salGet', 'salStock', 'salConfirm', 'salStep', 'rslipUpload', 'rslipNext', 'rslipMine', 'itcUpload', 'itcMine', 'itcLabels', 'itcPrinted', 'itcList', 'itcGet', 'itcConfirm', 'itcStep', 'pcDay', 'ccAddressRequest', 'fbrLoad', 'fbrGet', 'fbrField', 'fbrArrive', 'fbrReceive', 'fbrClose', 'fbrReopen', 'fbrTask', 'fbrPutaway', 'fbrPoPlan', 'fbrPoCreate', 'fbrPoCancel', 'fbrSkuSet', 'fbrExtraOk', 'fbrApprove', 'fbrPhotoAdd', 'fbrPhotoDel', 'ccDeliveredDate', 'mailBotList', 'mailBotZohoOpen', 'mailBotThread', 'mailBotRefine', 'mailBotRedraft', 'mailBotLearn', 'mailBotLessons', 'mailBotLessonDelete', 'mailBotRate', 'mailBotTest', 'mailBotSend', 'mailBotTemplates', 'ccNotesList', 'ccNoteAdd', 'ccCallTry', 'ccCallStart', 'ccCallList', 'ccApprovalPending', 'ccApprovalCreate', 'ccApprovalList', 'ccApprovalGet', 'ccApprovalDraftGet', 'ccApprovalDraftSave', 'ccApprovalDraftDelete', 'ccResolutionGet', 'ccResolutionSave', 'ccRemarkDraft', 'ccSlipPrints', 'ccSlipPrinted', 'otherCourierCreate', 'otherCourierUpdate', 'ccDrnToWrn', 'ccClaimsList', 'ccClaimGet', 'ccSentList', 'ccClaimFiles', 'ccCaseInterpret', 'ccCaseSummary', 'ccInvoiceRead', 'ccClaimAction', 'ccMcfInfo', 'ccMcfLookup', 'ccMcfRequest', 'ccMcfCancel', 'ccMcfStart', 'ccMcfResult', 'ccMcfStock', 'ccReopenInbound', 'ccReopenBeat', 'ccMcfDead', 'ccFixChoice', 'ccCaseMark', 'ccInvoiceRequest', 'ccMediaRequest', 'ccCloseRequest', 'ccAnalyticsData',
+const ALWAYS_GATED = new Set(['salUpload', 'salMine', 'salList', 'salGet', 'salStock', 'salConfirm', 'salStep', 'rslipUpload', 'rslipNext', 'rslipMine', 'itcUpload', 'itcMine', 'itcLabels', 'itcPrintOk', 'itcPrinted', 'itcList', 'itcGet', 'itcConfirm', 'itcStep', 'pcDay', 'ccAddressRequest', 'fbrLoad', 'fbrGet', 'fbrField', 'fbrArrive', 'fbrReceive', 'fbrClose', 'fbrReopen', 'fbrTask', 'fbrPutaway', 'fbrPoPlan', 'fbrPoCreate', 'fbrPoCancel', 'fbrSkuSet', 'fbrExtraOk', 'fbrApprove', 'fbrPhotoAdd', 'fbrPhotoDel', 'ccDeliveredDate', 'mailBotList', 'mailBotZohoOpen', 'mailBotThread', 'mailBotRefine', 'mailBotRedraft', 'mailBotLearn', 'mailBotLessons', 'mailBotLessonDelete', 'mailBotRate', 'mailBotTest', 'mailBotSend', 'mailBotTemplates', 'ccNotesList', 'ccNoteAdd', 'ccCallTry', 'ccCallStart', 'ccCallList', 'ccApprovalPending', 'ccApprovalCreate', 'ccApprovalList', 'ccApprovalGet', 'ccApprovalDraftGet', 'ccApprovalDraftSave', 'ccApprovalDraftDelete', 'ccResolutionGet', 'ccResolutionSave', 'ccRemarkDraft', 'ccSlipPrints', 'ccSlipPrinted', 'otherCourierCreate', 'otherCourierUpdate', 'ccDrnToWrn', 'ccClaimsList', 'ccClaimGet', 'ccSentList', 'ccClaimFiles', 'ccCaseInterpret', 'ccCaseSummary', 'ccInvoiceRead', 'ccClaimAction', 'ccMcfInfo', 'ccMcfLookup', 'ccMcfRequest', 'ccMcfCancel', 'ccMcfStart', 'ccMcfResult', 'ccMcfStock', 'ccReopenInbound', 'ccReopenBeat', 'ccMcfDead', 'ccFixChoice', 'ccCaseMark', 'ccInvoiceRequest', 'ccMediaRequest', 'ccCloseRequest', 'ccAnalyticsData',
   'ccPaymentInfo', 'ccPaymentCreate', 'ccPaymentGet', 'ccPaymentVoid', 'ccPaymentFinal', 'ccPaymentSkipRepair', 'ccPaymentWaive', 'ccCouponGet', 'ccCouponSend', 'ccCouponCancel', 'ccLogisticsQuote', 'ccVersion',
   'shopShipList', 'shopShipRefresh', 'shopShipReceived', 'amzClaimList', 'amzClaimSet',
   'dsProducts', 'dsList', 'dsCreate', 'dsCancel', 'dsHandover',
@@ -26794,7 +26794,7 @@ const ensureItcTables = onceEnsure('itc', async function (DB) {
       status TEXT NOT NULL DEFAULT 'reading',    -- reading | draft | queued | pushing | partial | pushed | failed | removed | not_sheet
       order_no TEXT, sheet_date TEXT, po_no TEXT,
       read_json TEXT, lines_json TEXT, why_json TEXT,
-      labels_json TEXT, labels_state TEXT NOT NULL DEFAULT 'wait', labels_rev INTEGER NOT NULL DEFAULT 0,   -- wait | ready | printed
+      labels_json TEXT, labels_state TEXT NOT NULL DEFAULT 'wait', labels_rev INTEGER NOT NULL DEFAULT 0,   -- wait (office first) | check (matched, the team must confirm) | ready | printed
       photo_b64 TEXT, busy_until TEXT,
       created_user TEXT, created_by TEXT, created_at TEXT DEFAULT (datetime('now')),
       uc_requested_by TEXT, uc_requested_at TEXT, uc_claimed_at TEXT, uc_pushed_at TEXT,
@@ -26849,7 +26849,7 @@ function itcMatch(text, products) {
   const near = hit.length ? hit : products.filter(p => itcNorm(p.sku).startsWith(n) || (p.short && itcNorm(p.short).startsWith(n)));
   return { sku: '', sugg: near.slice(0, 6).map(p => p.sku) };
 }
-// Lines with the reasons why a line is not sure. No reason at all on the sheet = labels may print at once.
+// Lines with the reasons why a line is not sure. No reason at all on the sheet = the team may confirm it and print.
 // sale = the Sales card: goods going out to ITC, single pieces without cartons are normal there.
 function itcCheck(read, products, sale) {
   const { first, second } = read, why = [], by = new Map(products.map(p => [p.sku, p]));
@@ -26940,13 +26940,13 @@ async function handleItcPurchase(act, body, request, env, user) {
   if (!user) return bad('Login required', 401);
   const login = String(user.username || '').toLowerCase(), who = capName(user.display_name || user.username), uploader = ITC_UPLOADERS.includes(login) || user.role === 'picker_packer';
   const head = 'id, status, order_no, sheet_date, po_no, lines_json, why_json, labels_state, labels_rev, json_array_length(COALESCE(labels_json, \'[]\')) AS labels, created_by, created_at, uc_requested_by, uc_requested_at, uc_message';
-  const row = r => { const o = { ...r, lines: J(r.lines_json) || [], why: J(r.why_json) || [] }; delete o.lines_json; delete o.why_json; return o; };
+  const row = r => { const o = { ...r, po: r.po_no || (r.order_no ? itcPo(r.created_at, r.order_no) : ''), lines: J(r.lines_json) || [], why: J(r.why_json) || [] }; delete o.lines_json; delete o.why_json; return o; };
 
   // ── Raju's side ──
-  if (['itcUpload', 'itcMine', 'itcLabels', 'itcPrinted'].includes(act) && !uploader) return bad('ITC Purchase is not open for this login', 403);
+  if (['itcUpload', 'itcMine', 'itcLabels', 'itcPrintOk', 'itcPrinted'].includes(act) && !uploader) return bad('ITC Purchase is not open for this login', 403);
 
   if (act === 'itcMine') {
-    if (b.count) { const n = await DB.prepare("SELECT COUNT(*) AS n FROM itc_purchases WHERE created_user = ? AND labels_state = 'ready' AND status NOT IN ('removed', 'not_sheet')").bind(login).first(); return json({ ok: true, pending: n.n }); }
+    if (b.count) { const n = await DB.prepare("SELECT COUNT(*) AS n FROM itc_purchases WHERE created_user = ? AND labels_state IN ('check', 'ready') AND status NOT IN ('removed', 'not_sheet')").bind(login).first(); return json({ ok: true, pending: n.n }); }
     const r = await DB.prepare(`SELECT ${head} FROM itc_purchases WHERE created_user = ? AND status NOT IN ('removed', 'not_sheet') AND (labels_state != 'printed' OR created_at > datetime('now', '-3 days')) ORDER BY id DESC LIMIT 30`).bind(login).all();
     return json({ ok: true, list: (r.results || []).map(row), test_mode: TEST_PUSH });
   }
@@ -26978,11 +26978,9 @@ async function handleItcPurchase(act, body, request, env, user) {
       let uc = ''; if (!dup) try { uc = await itcInUc(env, c.order_no); } catch (e) { c.why.push('Unicommerce could not be asked about this Order No.'); c.sure = false; }
       if (dup || uc) { c.why.push('Order No. ' + c.order_no + ' was already used' + (uc ? ' in Unicommerce (' + uc + ')' : '')); c.order_no = null; c.sure = false; }
     }
-    const save = async sure => {
-      const labels = sure ? await itcLabels(DB, itcSpec(c.lines, products)) : null;
-      return DB.prepare(`UPDATE itc_purchases SET status = 'draft', busy_until = NULL, order_no = ?1, sheet_date = ?2, read_json = ?3, lines_json = ?4, why_json = ?5, labels_json = ?6, labels_state = ?7, labels_rev = ?8 WHERE id = ?9 AND status = 'reading'`)
-        .bind(c.order_no, c.date || null, read ? JSON.stringify(read) : null, JSON.stringify(c.lines), JSON.stringify(c.why), labels ? JSON.stringify(labels) : null, labels ? 'ready' : 'wait', labels ? 1 : 0, me.id).run();
-    };
+    // Never a label before a person said yes (user, 1-Jan-2027): all matched = the team checks it on the phone (itcPrintOk), else the office first
+    const save = sure => DB.prepare(`UPDATE itc_purchases SET status = 'draft', busy_until = NULL, order_no = ?1, sheet_date = ?2, read_json = ?3, lines_json = ?4, why_json = ?5, labels_state = ?6 WHERE id = ?7 AND status = 'reading'`)
+      .bind(c.order_no, c.date || null, read ? JSON.stringify(read) : null, JSON.stringify(c.lines), JSON.stringify(c.why), sure ? 'check' : 'wait', me.id).run();
     try { await save(c.sure); }
     catch (e) {   // two photos of the same sheet at the same moment
       if (!/UNIQUE/i.test(e.message)) throw e;
@@ -26991,10 +26989,32 @@ async function handleItcPurchase(act, body, request, env, user) {
     return json({ ok: true, item: row(await DB.prepare(`SELECT ${head} FROM itc_purchases WHERE id = ?`).bind(me.id).first()) });
   }
 
-  // Everything the page needs to draw the labels, with the product pictures
+  // The team looked at the matched product, the label and the count. ok: the labels get their box numbers now. Not ok: the office checks first.
+  if (act === 'itcPrintOk') {
+    const q = `SELECT ${head} FROM itc_purchases WHERE id = ? AND created_user = ? AND status NOT IN ('reading', 'removed', 'not_sheet')`, now = async () => json({ ok: true, item: row(await DB.prepare(q).bind(id, login).first()) });
+    const r = await DB.prepare(q).bind(id, login).first();
+    if (!r) return bad('This sheet was removed', 404);
+    if (b.again) {   // Scan again: this photo goes away, so the new one can have the same Order No.
+      const u = await DB.prepare("UPDATE itc_purchases SET status = 'removed' WHERE id = ? AND status = 'draft' AND labels_state IN ('check', 'wait') AND labels_json IS NULL").bind(id).run();
+      return u.meta.changes ? json({ ok: true, removed: 1 }) : bad('The office already finished this sheet', 409);
+    }
+    if (r.labels_state !== 'check') return now();   // the same tap again, or the office was faster
+    const lines = J(r.lines_json) || [], products = await itcProducts(env), known = new Set(products.map(p => p.sku)), off = lines.filter(l => !known.has(l.sku));
+    if (!b.ok || off.length) {
+      const why = [...(J(r.why_json) || []), off.length ? off[0].sku + ' is not enabled in Uniware' : who + ' says the product or the count is wrong'];
+      await DB.prepare("UPDATE itc_purchases SET labels_state = 'wait', why_json = ? WHERE id = ? AND labels_state = 'check'").bind(JSON.stringify(why), id).run();
+      return now();
+    }
+    const labels = await itcLabels(DB, itcSpec(lines, products));
+    await DB.prepare("UPDATE itc_purchases SET labels_json = ?, labels_state = 'ready', labels_rev = labels_rev + 1 WHERE id = ? AND labels_state = 'check' AND labels_rev = ?").bind(JSON.stringify(labels), id, r.labels_rev).run();
+    return now();
+  }
+
+  // Everything the page needs to draw the labels, with the product pictures. sample: how they will look, before the team confirmed
   if (act === 'itcLabels') {
-    const r = await DB.prepare("SELECT labels_json, labels_rev, order_no FROM itc_purchases WHERE id = ? AND created_user = ? AND labels_json IS NOT NULL AND status NOT IN ('removed', 'not_sheet')").bind(id, login).first();
-    if (!r) return bad('No labels for this sheet', 404);
+    const r = await DB.prepare("SELECT labels_json, labels_rev, labels_state, lines_json, order_no FROM itc_purchases WHERE id = ? AND created_user = ? AND status NOT IN ('removed', 'not_sheet')").bind(id, login).first();
+    if (r && b.sample && r.labels_state === 'check') r.labels_json = JSON.stringify(itcSpec(J(r.lines_json), await itcProducts(env)).map(([short, sku, cat, ctns, pcs]) => ({ s: short, u: sku, c: cat, q: pcs, b: 'SAMPLE' })));
+    if (!r || !r.labels_json) return bad('No labels for this sheet', 404);
     const labels = J(r.labels_json), img = {};
     for (const sku of [...new Set(labels.map(l => l.u))]) { const m = await DB.prepare('SELECT image_url, bw_image_url FROM sku_master WHERE uc_sku = ?').bind(sku).first(); if (m) img[sku] = m.bw_image_url || m.image_url || ''; }
     return json({ ok: true, labels, rev: r.labels_rev, order_no: r.order_no, img });

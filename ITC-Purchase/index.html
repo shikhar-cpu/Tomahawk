@@ -107,6 +107,11 @@ h2{font-size:16px;font-weight:700;margin:24px 0 12px}
 @container (min-width:470px){.ln{display:flex;flex-wrap:wrap;align-items:flex-end;gap:0 8px}.ln .pr{display:contents}.ln .pr label{order:1;flex:1 1 150px;min-width:0}.ln .pr label span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ln .n{order:2;flex:none;margin:0;gap:5px}.ln .n label{flex:none;width:50px;white-space:nowrap}.ln .n input{display:block}.ln .tq{flex:none;width:56px;white-space:nowrap}.ln .x{order:3;min-width:32px;height:42px;min-height:42px;margin-right:-8px}.ln .su,.ln .wy{order:4;flex:0 0 100%}.ln .pr input{font-size:13.5px;padding:0 8px;text-overflow:ellipsis}}
 @media(min-width:1100px){.cols{grid-template-columns:minmax(0,9fr) minmax(0,11fr)}}
 .emb header,.emb [data-a=list]{display:none}.emb main{padding-top:16px}.emb .photo{top:16px;max-height:calc(100vh - 110px)}@media(max-width:899px){.emb .photo{max-height:46vh}}
+.hd1{display:flex;align-items:center;gap:12px;margin-bottom:14px}.hd1 h1{font-size:23px}.hd1 small{color:var(--quiet);font-size:14px}.hd1 .i{width:34px;height:34px;color:var(--icon)}.hd1.g .i{color:var(--ok)}
+.sh1{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:10px}.po1{padding:12px 14px;border-bottom:1px solid var(--line)}.po1 small{display:block;color:var(--quiet);font-size:13px}.po1 b{font-size:20px}
+.ln1{border-bottom:1px solid var(--line)}.ln1 summary,.ln1>div{list-style:none;display:flex;gap:12px;padding:10px 14px;cursor:pointer}div.ln1>div{cursor:default}.ln1 summary::-webkit-details-marker{display:none}
+.ln1 i{font-style:normal;font-weight:700;color:var(--quiet);min-width:18px}.ln1 div div,.ln1 summary div{flex:1;min-width:0}.ln1 b{display:block;font-size:14.5px;overflow-wrap:anywhere}.ln1 p{font-size:13.5px;color:var(--quiet);margin-top:2px}.ln1.no{background:var(--bads)}.ln1.no b{color:var(--bad)}.ln1 .lab{width:calc(100% - 28px);margin:0 14px 12px;min-height:60px}
+.tot1{display:flex;justify-content:space-between;padding:12px 14px;font-weight:700;font-size:16px}.dock .gr{background:var(--ok);border-color:var(--ok);color:#fff}[data-theme=dark] .dock .gr{color:#141412}.dock .sc{flex:none;width:96px;min-height:72px;font-size:14px;padding:0 4px;flex-direction:column;gap:4px}
 </style>
 </head>
 <body>
@@ -219,7 +224,7 @@ function labelCanvas(l, pic, logo) {
 async function logoPic() { const s = document.querySelector('.home svg').cloneNode(true); s.setAttribute('width', 1360); s.setAttribute('height', 254); s.setAttribute('fill', '#000'); return img1('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(s))); }
 async function getLabels(it) {
   const k = it.id + '-' + it.labels_rev; if (seenLabels[k]) return seenLabels[k];
-  const r = await api('itcLabels', { id: it.id }); if (!r.ok) throw new Error(r.error || NET());
+  const r = await api('itcLabels', { id: it.id, sample: it.labels_state === 'check' }); if (!r.ok) throw new Error(r.error || NET());
   const logo = await logoPic(), pic = {}; await Promise.all(Object.keys(r.img).map(async s => { pic[s] = await img1(r.img[s]); }));
   return seenLabels[it.id + '-' + r.rev] = { rev: r.rev, labels: r.labels, draw: l => labelCanvas(l, pic[l.u], logo) };
 }
@@ -292,7 +297,6 @@ async function send(photo, id) {
   if (r.not_sheet) { lost = null; back(); return say(T('This is not the ITC order sheet. Take the photo again.', 'यह ITC की ऑर्डर शीट नहीं है। फिर से फोटो लें।')); }
   if (!r.ok || !r.item) { failed = T('Not saved. ', 'सेव नहीं हुआ। ') + (r.error || NET()); view = 'home'; return draw(); }
   lost = null; failed = ''; cur = r.item; go('item'); load();
-  if (cur.labels_state === 'ready' && inApp()) print();
 }
 
 // ── Screens ──
@@ -301,21 +305,27 @@ const gpOn = it => it.status === 'made' ? 'g' : '';
 const ST = SALE ? SST : { draft: ['Check', ''], queued: ['Waiting for Unicommerce', ''], pushing: ['Going to Unicommerce', ''], partial: ['PO made', 'g'], pushed: ['Done', 'g'], failed: ['Problem', 'r'] };
 const errBox = () => failed ? `<div class="info err" style="margin-top:16px" role="alert">${esc(failed)}</div>` : '';
 const sk = '<div class="sk"></div><div class="sk"></div><div class="sk"></div>';
+const labN = it => it.labels || it.lines.reduce((a, l) => a + (l.ctns || 0) + (l.loose ? 1 : 0), 0);
 const lineRows = it => `<div class="lists">${it.lines.map(l => `<div class="li"><div><b>${esc(l.text || l.sku)}</b>${l.ctns ? `<small>${T(l.ctns + ' cartons, ' + l.pcs + ' pcs in each', l.ctns + ' कार्टन, हर एक में ' + l.pcs + ' पीस')}${l.loose ? T(', ' + l.loose + ' loose', ', ' + l.loose + ' खुले') : ''}</small>` : ''}</div><span>${l.qty == null ? '?' : l.qty} pcs</span></div>`).join('')}</div>`;
 const saleItem = it => { const g = gpOn(it);
   return `<div class="pad"><div class="big1">${ic(g ? 'ok' : 'clock', g ? '' : 'w')}<h1>${g ? T('Gatepass ready', 'गेटपास तैयार है') : T('Sheet saved', 'शीट सेव हो गई')}</h1><p>${esc(title(it))}</p>${g ? `<p class="po" style="color:var(--ink)">${esc(it.gp_code)}</p>` : ''}<p>${g ? T('The goods can go now.', 'अब माल जा सकता है।') : T('The office checks it now. Send the goods only after the gatepass number shows here.', 'ऑफिस चेक कर रहा है। गेटपास नंबर यहां आने के बाद ही माल भेजें।')}</p></div>${lineRows(it)}</div>
     <div class="dock"><button class="b y" data-a="home">${T('Next sheet', 'अगली शीट')}</button></div>`; };
 const S = {
   home: () => `<div class="pad"><div class="top"><div><h1>${SALE ? T('Sales', 'सेल्स') : NAME}</h1><small>${SALE ? T('Goods going out to ITC: photo of the order sheet', 'ITC को जाने वाला माल: ऑर्डर शीट की फोटो') : T('Take a photo of the order sheet', 'ऑर्डर शीट की फोटो लें')}</small></div></div>${errBox()}${lost && failed ? `<button class="b" data-a="again">${T('Send the photo again', 'फोटो फिर भेजें')}</button>` : failed ? `<button class="b" data-a="reload">${T('Try again', 'फिर कोशिश करें')}</button>` : ''}
-    <h2>${T('Your sheets', 'आपकी शीट')}</h2>${!D ? failed ? '' : sk : D.length ? '<div class="lists">' + D.map(x => SALE ? `<button class="li" data-o="${x.id}">${ic(gpOn(x) ? 'ok' : 'clock')}<div><b>${esc(title(x))}</b><small>${esc(gpOn(x) ? x.gp_code : when(x.created_at))}</small></div><i class="pill ${gpOn(x)}" style="font-style:normal">${gpOn(x) ? T('Gatepass ready', 'गेटपास तैयार') : T('Office is checking', 'ऑफिस चेक कर रहा है')}</i></button>` : `<button class="li" data-o="${x.id}">${ic(x.labels_state === 'printed' ? 'ok' : x.labels_state === 'ready' ? 'print' : 'clock')}<div><b>${esc(title(x))}</b><small>${esc(when(x.created_at))}</small></div><i class="pill ${x.labels_state === 'printed' ? 'g' : ''}" style="font-style:normal">${x.labels_state === 'printed' ? T('Labels printed', 'लेबल प्रिंट हो गए') : x.labels_state === 'ready' ? T('Print ' + x.labels + ' labels', x.labels + ' लेबल प्रिंट करें') : T('Office is checking', 'ऑफिस चेक कर रहा है')}</i></button>`).join('') + '</div>' : `<p style="color:var(--quiet)">${T('No sheet yet', 'अभी कोई शीट नहीं')}</p>`}</div>
+    <h2>${T('Your sheets', 'आपकी शीट')}</h2>${!D ? failed ? '' : sk : D.length ? '<div class="lists">' + D.map(x => SALE ? `<button class="li" data-o="${x.id}">${ic(gpOn(x) ? 'ok' : 'clock')}<div><b>${esc(title(x))}</b><small>${esc(gpOn(x) ? x.gp_code : when(x.created_at))}</small></div><i class="pill ${gpOn(x)}" style="font-style:normal">${gpOn(x) ? T('Gatepass ready', 'गेटपास तैयार') : T('Office is checking', 'ऑफिस चेक कर रहा है')}</i></button>` : `<button class="li" data-o="${x.id}">${ic(x.labels_state === 'printed' ? 'ok' : x.labels_state === 'ready' || x.labels_state === 'check' ? 'print' : 'clock')}<div><b>${esc(title(x))}</b><small>${esc(when(x.created_at))}</small></div><i class="pill ${x.labels_state === 'printed' ? 'g' : ''}" style="font-style:normal">${x.labels_state === 'printed' ? T('Labels printed', 'लेबल प्रिंट हो गए') : x.labels_state === 'ready' || x.labels_state === 'check' ? T('Check and print', 'चेक करके प्रिंट करें') : T('Office is checking', 'ऑफिस चेक कर रहा है')}</i></button>`).join('') + '</div>' : `<p style="color:var(--quiet)">${T('No sheet yet', 'अभी कोई शीट नहीं')}</p>`}</div>
     <div class="dock"><button class="b y" data-a="cam">${ic('cam')}${T('Take photo', 'फोटो लें')}</button><button class="b k" data-a="file" aria-label="${T('Choose from gallery', 'गैलरी से चुनें')}">${ic('pic')}</button></div>`,
-  item: () => { if (SALE) return saleItem(cur); const it = cur, st = it.labels_state, n = it.labels;
-    const h = st === 'wait' ? T('Sheet saved', 'शीट सेव हो गई') : st === 'printed' ? T(n + (n === 1 ? ' label' : ' labels') + ' printed', n + ' लेबल प्रिंट हो गए') : T(n + (n === 1 ? ' label' : ' labels') + ' ready', n + ' लेबल तैयार हैं');
-    const p = st === 'wait' ? T('The office checks it first. The labels come here after that.', 'पहले ऑफिस चेक करेगा। उसके बाद लेबल यहां आएंगे।') : T('Put one label on each carton.', 'हर कार्टन पर एक लेबल लगाएं।');
-    return `<div class="pad"><div class="big1">${ic(st === 'wait' ? 'clock' : 'ok', st === 'wait' ? 'w' : '')}<h1>${h}</h1><p>${esc(title(it))}</p><p>${p}</p></div>${it.err ? `<div class="info err" role="alert">${esc(it.err)}</div>` : ''}
-    ${st === 'wait' ? '' : `<img class="lab" id="lab" alt="${T('Label', 'लेबल')}"><div class="lists">${it.lines.map(l => `<div class="li"><div><b>${esc(l.text || l.sku)}</b><small>${T(l.ctns + ' cartons, ' + l.pcs + ' pcs in each', l.ctns + ' कार्टन, हर एक में ' + l.pcs + ' पीस')}${l.loose ? T(', ' + l.loose + ' loose', ', ' + l.loose + ' खुले') : ''}</small></div><span>${l.qty} pcs</span></div>`).join('')}</div>`}
-    ${st === 'printed' || it.unsure ? `<button class="b" data-a="reprint" style="margin-top:8px">${ic('print')}${T('Print again', 'फिर से प्रिंट करें')}</button>` : ''}</div>
-    <div class="dock">${st === 'ready' && !it.unsure ? `<button class="b y" data-a="print">${ic('print')}${inApp() ? T('Print ' + n + ' labels', n + ' लेबल प्रिंट करें') : T('Download label PDF', 'लेबल PDF डाउनलोड करें')}</button>` : `<button class="b y" data-a="home">${T('Next sheet', 'अगली शीट')}</button>`}</div>`; },
+  // Nothing prints before the person here said yes. One short list, one tap for the whole sheet (user, 1-Jan-2027); a tap on a line shows its label
+  item: () => { if (SALE) return saleItem(cur); const it = cur, st = it.labels_state, wait = st === 'wait', done = st === 'printed', n = done ? it.labels : labN(it), ask = !wait && !done && !it.unsure, redo = it.status === 'draft' && (wait || st === 'check') && !it.labels;
+    const h = wait ? T('No labels yet', 'अभी लेबल नहीं') : done ? T(n + (n === 1 ? ' label' : ' labels') + ' printed', n + ' लेबल प्रिंट हो गए') : T('Is this correct?', 'क्या यह सही है?');
+    const p = wait ? T('The office checks it. The labels come here after that.', 'ऑफिस चेक करेगा। उसके बाद लेबल यहां आएंगे।') : done ? T('Put one label on each carton.', 'हर कार्टन पर एक लेबल लगाएं।') : '';
+    const one = (l, i) => { const t = wait ? 'div' : 'details', s = wait ? 'div' : 'summary';
+      return `<${t} class="ln1 ${l.sku ? '' : 'no'}"><${s}><i>${i + 1}</i><div><b>${l.sku ? esc(l.sku) : T('Not in Uniware: ', 'Uniware में नहीं: ') + esc(l.text || '?')}</b><p>${l.ctns == null ? '?' : l.ctns} Box x ${l.pcs == null ? '?' : l.pcs} Qty/Box${l.loose ? ' + ' + l.loose + ' Loose' : ''} = ${l.qty == null ? '?' : l.qty} Qty</p></div></${s}>${wait ? '' : `<img class="lab" data-lab="${esc(l.sku)}" data-q="${l.pcs}" alt="${T('Label', 'लेबल')}">`}</${t}>`; };
+    return `<div class="pad"><div class="hd1 ${done ? 'g' : ''}">${ic(wait ? 'clock' : done ? 'ok' : 'print')}<div><h1>${h}</h1>${p ? `<small>${p}</small>` : ''}</div></div>${it.err ? `<div class="info err" role="alert">${esc(it.err)}</div>` : ''}${wait && it.why.length ? `<div class="info">${it.why.map(esc).join('<br>')}</div>` : ''}
+    <div class="sh1"><div class="po1"><small>${T('PO number', 'PO नंबर')}</small><b>${esc(it.po || T('Order No. not read', 'Order No. नहीं पढ़ा गया'))}</b></div>
+    ${it.lines.map(one).join('')}
+    <div class="tot1"><span>${T(labN(it) + ' boxes', labN(it) + ' बॉक्स')}</span><b>${pcs(it)} pcs</b></div></div>
+    ${redo && scans ? `<button class="b" data-a="wrong" style="margin-top:4px">${T('Still wrong? Send it to the office', 'अभी भी गलत? ऑफिस को भेजें')}</button>` : ''}${done || it.unsure ? `<button class="b" data-a="reprint" style="margin-top:4px">${ic('print')}${T('Print again', 'फिर से प्रिंट करें')}</button>` : ''}</div>
+    <div class="dock">${redo ? `<button class="b sc" data-a="rescan">${ic('cam')}${T('Scan again', 'फिर से स्कैन')}</button>` : ''}${ask ? `<button class="b y gr" data-a="yes">${ic('ok')}${inApp() ? T('Correct, print ' + n, 'सही है, ' + n + ' प्रिंट करें') : T('Correct, get PDF', 'सही है, PDF लें')}</button>` : `<button class="b y" data-a="home">${T('Next sheet', 'अगली शीट')}</button>`}</div>`; },
   list: () => `<div class="top"><a class="hb" href="/Tomahawk/To-Check/" aria-label="Back to Document Verification">${ic('back')}</a><div><h1>${NAME}</h1><small>${SALE ? 'Goods going out from E3 to Industrial Tools Corporation' : 'Order sheets of Industrial Tools Corporation, for E3'}</small></div></div>${errBox()}${failed ? '<button class="b" data-a="reload">Try again</button>' : ''}
     ${!D ? failed ? '' : '<h2>To check</h2>' + sk : [['To check', D.filter(x => ['draft', 'failed', 'unsure'].includes(x.status))], ['In Unicommerce', D.filter(x => ['queued', 'pushing', 'partial'].includes(x.status))], ['Done in the last 30 days', D.filter(x => x.status === 'pushed' || x.status === 'made')]].map(([h, l], i) => l.length || !i ? `<h2>${h} (${l.length})</h2>` + (l.length ? '<div class="lists">' + l.map(x => `<button class="li" data-o="${x.id}"><div><b>${esc(title(x))}</b><small>${x.lines.length} ${x.lines.length === 1 ? 'product' : 'products'}, ${pcs(x)} pcs. ${esc(x.created_by)}, ${esc(when(x.created_at))}</small></div><i class="pill ${ST[x.status][1]}" style="font-style:normal">${ST[x.status][0]}</i></button>`).join('') + '</div>' : '<p style="color:var(--quiet)">Nothing to check</p>') : '').join('')}`,
   check: () => { const it = cur, open = E && (it.status === 'draft' || it.status === 'failed'), dis = open ? '' : 'disabled';
@@ -379,8 +389,17 @@ async function sent(r) {
   if (r.net || r.saved) { await openCheck(cur.id); if (view === 'check' && (cur.status === 'draft' || cur.status === 'failed')) E = keep; }
   failed = msg; draw(); if ($('err')) $('err').scrollIntoView({ block: 'center' });
 }
+let scans = 0;   // how often this sheet was scanned again
+// The answer of the team. Yes: the Worker gives the labels their box numbers. No: the office checks the sheet first
+async function printOk(ok) {
+  const it = cur; if (busy || !it) return false; if (ok && it.labels_state === 'ready') return true;
+  busy = true; hold(T('Please wait', 'रुकिए')); const r = await api('itcPrintOk', { id: it.id, ok }); busy = false; hold('');
+  if (!r.ok) { it.err = r.error || NET(); draw(); return false; }
+  cur = r.item; draw(); load(); return ok && cur.labels_state === 'ready';
+}
 const ACT = {
-  cam: camStart, file: () => $('file').click(), home: () => back(), list: () => back(), print: () => print(), reprint: () => { if (confirm(T('Print all labels of this sheet again?', 'इस शीट के सभी लेबल फिर से प्रिंट करें?'))) print(true); },
+  cam: camStart, file: () => $('file').click(), home: () => back(), list: () => back(), yes: async () => { if (await printOk(true)) { scans = 0; print(); } }, wrong: () => { scans = 0; printOk(false); },
+  rescan: async () => { const it = cur; if (busy) return; busy = true; const r = await api('itcPrintOk', { id: it.id, again: 1 }); busy = false; if (!r.ok) { it.err = r.error || NET(); return draw(); } scans++; load(); camStart(); }, reprint: () => { if (confirm(T('Print all labels of this sheet again?', 'इस शीट के सभी लेबल फिर से प्रिंट करें?'))) print(true); },
   again: () => send(lost.photo, lost.id), reload: () => { failed = ''; draw(); load(); }, add: () => { E.lines.push(blank()); draw(); },
   undo: () => step('undo', '', 'Taken back. You can change it now.'), retry: () => step('retry', '', 'Sent again'), putaway: () => step('putaway', 'Is QC complete and the putaway done in Uniware?', 'Unicommerce is checked now'),
   again2: async () => { if (busy) return; busy = true; hold('Asking Unicommerce'); sent(await api('salStep', { id: cur.id, step: 'retry' })); },
@@ -410,7 +429,7 @@ function head() {
 }
 function draw() {
   $('v').innerHTML = S[view](); if (view === 'check') marks();
-  if (view === 'item' && $('lab')) { const it = cur; getLabels(it).then(x => { if (cur === it && $('lab')) { if (!x.src) x.src = x.draw(x.labels[0]).toDataURL('image/png'); $('lab').src = x.src; } }).catch(e => { if (cur === it && $('lab')) $('lab').remove(); }); }
+  if (view === 'item' && cur && document.querySelector('[data-lab]')) { const it = cur, all = () => cur === it ? document.querySelectorAll('[data-lab]') : []; getLabels(it).then(x => all().forEach(e => { const l = x.labels.find(y => y.u === e.dataset.lab && String(y.q) === e.dataset.q) || x.labels.find(y => y.u === e.dataset.lab); if (l) e.src = l.src || (l.src = x.draw(l).toDataURL('image/png')); })).catch(() => all().forEach(e => e.remove())); }
 }
 // One step above the first page, so the phone's Back button returns there and does not close the app
 const enter = () => { if (!over && !EMB) { history.pushState({ itc: 1 }, ''); over = true; } };
