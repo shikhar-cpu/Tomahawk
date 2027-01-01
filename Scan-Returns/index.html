@@ -420,7 +420,7 @@ html.fix-only .fix { background: none; border: 0; padding: 0; } html.fix-only #f
 .rc-t { display: flex; gap: 14px; flex: 1; } .rc-t > div:last-child { flex: 1; min-width: 0; } .rc h3 { font-size: 18px; line-height: 1.25; margin: 8px 0 2px; overflow-wrap: anywhere; } .rc-i { margin-top: 8px; line-height: 1.5; overflow-wrap: anywhere; } .rc-i b { display: block; }
 .rc .pics { flex: none; width: 124px; min-height: 124px; margin: 0; align-content: flex-start; } .rc .pics:empty { display: grid; place-items: center; align-content: center; border-radius: 10px; border: 1px dashed var(--border-strong); } .rc .pics:empty::after { content: "No photo"; color: var(--text-secondary); font-size: 13px; }
 .rc .pics img { width: 124px; height: 124px; } .rc .pics img:not(:only-child):not(.big) { width: 58px; height: 58px; } .rc-t:has(.big) { flex-wrap: wrap; } .rc-t:has(.big) .pics { width: 100%; } .rc .pics img.big { width: 100% !important; height: min(80vw, 380px) !important; }
-.sr .rc .done { display: flex; align-items: center; justify-content: center; gap: 10px; background: #15803d; border-color: #15803d; color: #fff; } .sr .rc .done:hover { background: #166534; } .sr .rc .back { width: 100%; min-height: 48px; } .rc .err { color: var(--c-red); font-weight: 600; font-size: 14px; }
+.sr .rc .done { display: flex; align-items: center; justify-content: center; gap: 10px; background: #15803d; border-color: #15803d; color: #fff; } .sr .rc .done:hover { background: #166534; } .sr .rc .cant { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; background: #fecaca; border-color: #fca5a5; color: #991b1b; } .sr .rc .cant:hover { background: #fca5a5; } .sr .rc .back { width: 100%; min-height: 48px; } .rc .err { color: var(--c-red); font-weight: 600; font-size: 14px; }
 .tag.age { background: var(--bg-raised); color: var(--text-secondary); border-color: var(--border-default); } .tag.late { background: var(--c-red-dim); color: var(--c-red); border-color: var(--c-red-border); }
 .it:first-child { border-top: 0; } .it b { display: block; overflow-wrap: anywhere; }
 .tag { font-size: 12px; font-weight: 700; padding: 5px 10px; border-radius: 99px; white-space: nowrap; background: var(--c-green-dim); color: var(--c-green); border: 1px solid var(--c-green-border); }
@@ -785,7 +785,7 @@ html.fix-only .fix { background: none; border: 0; padding: 0; } html.fix-only #f
       const n = daysAgo(p.since);
       return `<div class="rc" data-id="${p.id}"><div class="rc-t">${picBox(p)}<div><span class="tag ${n >= 7 ? 'late' : 'age'}">${n < 1 ? 'Came today' : 'With us ' + n + (n === 1 ? ' day' : ' days')}</span>` +
         `<h3>${esc(p.product || 'Product not known')}</h3><p class="m" data-nm="${esc(p.product || '')}">${esc(NAMES[p.product] || '')}</p><p class="rc-i"><b>${esc(p.request)}</b>${esc(p.customer || '')}</p></div></div>` +
-        (p.given_at ? `<p class="m">With the repairer since <b>${esc(when(p.given_at))}</b>${p.given_by ? ', given by ' + esc(p.given_by) : ''}</p><button class="p done" data-op="done"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Repair Done</button>${canPrint() ? '<button class="back" data-op="slip">Print slip again</button>' : ''}${(getSession() || {}).role === 'admin' ? '<button class="back" data-op="back">Not given, move back</button>' : ''}`
+        (p.given_at ? `<p class="m">With the repairer since <b>${esc(when(p.given_at))}</b>${p.given_by ? ', given by ' + esc(p.given_by) : ''}</p><button class="p done" data-op="done"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Repair Done</button><button class="cant" data-op="cant"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>Can't Repair</button>${canPrint() ? '<button class="back" data-op="slip">Print slip again</button>' : ''}${(getSession() || {}).role === 'admin' ? '<button class="back" data-op="back">Not given, move back</button>' : ''}`
           : '<button class="p" data-op="give">Send for repair</button>') + '</div>';
     }).join('') || tell(fixTab ? 'No product is with the repairer.' : 'No parcel is waiting for repair.');
   }
@@ -844,7 +844,7 @@ html.fix-only .fix { background: none; border: 0; padding: 0; } html.fix-only #f
   const canPrint = () => !!(window.TomahawkPrint && window.TomahawkPrint.available && window.buildRepairSlipsPdf);
   function holdOn(title, sub) { $('hold').innerHTML = '<i></i>' + esc(title) + '<span>' + esc(sub || '') + '</span>'; $('hold').hidden = false; }
   function holdAsk(title, sub, btns) {   // → the number of the button tapped
-    $('hold').innerHTML = esc(title) + '<span>' + esc(sub) + '</span>' + btns.map((x, i) => `<button data-i="${i}"${i ? '' : ' class="p"'}>${esc(x)}</button>`).join('');
+    $('hold').innerHTML = esc(title) + '<span>' + esc(sub) + '</span>' + btns.map((x, i) => `<button data-i="${i}"${i ? '' : ' class="p"'}>${esc(x)}</button>`).join(''); $('hold').hidden = false;
     return new Promise(ok => { $('hold').onclick = e => { const b = e.target.closest('button'); if (b) { $('hold').onclick = null; ok(+b.dataset.i); } }; });
   }
   // The product is already saved as sent; here only the slip is printed, as often as needed. Ends when it is out or staff go on without it.
@@ -878,12 +878,18 @@ html.fix-only .fix { background: none; border: 0; padding: 0; } html.fix-only #f
       part = await askPart(card.dataset.id, card.querySelector('.rc-i b').textContent + ' · ' + card.querySelector('h3').textContent); if (!part) return;
       b = $('fix-l').querySelector(sel); if (!b || handing) return;   // the list may have been drawn again meanwhile
     }
+    if (b.dataset.op === 'cant') {   // off this list, the Dashboard shows "Replacement Needed" (Naimuddin, 01-Jan-2027)
+      const card = b.closest('.rc'), sel = `.rc[data-id="${card.dataset.id}"] > [data-op="cant"]`;
+      const no = await holdAsk("This product can't be repaired?", card.querySelector('.rc-i b').textContent + ' · ' + card.querySelector('h3').textContent, ["Yes, can't repair", 'Back']);
+      $('hold').hidden = true; if (no) return;
+      b = $('fix-l').querySelector(sel); if (!b || handing) return;
+    }
     const box = b.closest('.rc'), id = +box.dataset.id, op = b.dataset.op, was = b.innerHTML, old = box.querySelector('.err');
     if (old) old.remove();
     const all = box.querySelectorAll('button'); all.forEach(x => { x.disabled = true; }); b.textContent = 'Saving…'; handing++;
     // The whole screen waits until the server has answered and the slip is printed, so a second or wrong tap can't happen (Naimuddin, 31-Dec-2026)
     const name = box.querySelector('.rc-i b').textContent;
-    holdOn({ give: 'Sending for repair…', done: 'Saving Repair Done…', back: 'Moving back…', slip: 'Printing the slip…' }[op], name);
+    holdOn({ give: 'Sending for repair…', done: 'Saving Repair Done…', cant: "Saving Can't Repair…", back: 'Moving back…', slip: 'Printing the slip…' }[op], name);
     if (document.activeElement) document.activeElement.blur();
     let r;
     try {

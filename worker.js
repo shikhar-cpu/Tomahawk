@@ -9247,13 +9247,17 @@ const portalWorker = {
           }
           if (body.undo) {
             if (((await resolveSession(request, env.DB)) || {}).role !== 'admin') return json({ ok: false, error: 'Only an Admin can move this back.' }, 403);
-            if (!rv.replace_reason) return json({ ok: false, error: 'This case was not switched to Replacement.' }, 400);
-            await env.DB.prepare("UPDATE delhivery_orders SET job_type = 'Repair', replace_reason = NULL, repair_done_at = NULL, repair_done_by = NULL WHERE order_id = ?").bind(oid).run();
+            if (!rv.replace_reason && !rv.cant_repair_at) return json({ ok: false, error: 'This case was not switched to Replacement.' }, 400);
+            await env.DB.prepare("UPDATE delhivery_orders SET job_type = 'Repair', replace_reason = NULL, cant_repair_at = NULL, cant_repair_by = NULL, repair_done_at = NULL, repair_done_by = NULL WHERE order_id = ?").bind(oid).run();
             if (rv.claim_id) await srAddEvent(env.DB, rv.claim_id, { by: who, kind: 'note', note: 'Back to repair (Replacement undone)' }, {});
             return json({ ok: true });
           }
           if (!/^repair/i.test(rv.job_type || '')) return json({ ok: false, error: 'Only Repair cases can switch to Replacement.' }, 400);
           if (rv.repair_done_at) return json({ ok: false, error: 'Repair is already marked done — reopen it first.' }, 400);
+          if (rv.cant_repair_at) {   // Vijay tapped "Can't Repair": the replacement is Faique's decision (Naimuddin, 01-Jan-2027)
+            const ru = (await resolveSession(request, env.DB)) || {};
+            if (ru.role !== 'admin' && !CC_RECEIVE_USERS.includes(String(ru.username || '').toLowerCase())) return json({ ok: false, error: 'Only Faique or an Admin can approve this replacement.' }, 403);
+          }
           const reason = String(body.reason || '').replace(/\s+/g, ' ').trim().slice(0, 200) || 'Not repairable';
           await env.DB.prepare("UPDATE delhivery_orders SET job_type = 'Replacement', replace_reason = ? WHERE order_id = ?").bind(reason, oid).run();
           if (rv.claim_id) await srAddEvent(env.DB, rv.claim_id, { by: who, kind: 'note', note: 'Switched to Replacement — ' + reason }, {});
@@ -9277,6 +9281,7 @@ const portalWorker = {
             if (rv.claim_id) await srAddEvent(env.DB, rv.claim_id, { by: who, kind: 'note', note: 'Inspect & Repair reopened (Repair done undone)' }, {});
             return json({ ok: true });
           }
+          if (rv.cant_repair_at && /^repair/i.test(rv.job_type || '')) return json({ ok: false, error: "This product can't be repaired. Use Replacement Needed." }, 400);
           const unpaid = await repairPayBlock(env, rv);
           if (unpaid) return json({ ok: false, error: unpaid }, 400);
           await env.DB.prepare("UPDATE delhivery_orders SET repair_done_at = COALESCE(repair_done_at, datetime('now')), repair_done_by = COALESCE(repair_done_by, ?) WHERE order_id = ?").bind(who, oid).run();
@@ -11009,6 +11014,8 @@ const ensureDelhiveryTable = onceEnsure('ensureDelhiveryTable', async function e
                      'arrived_at TEXT', 'arrived_by TEXT',
                      // Repair Needed list (30-Dec-2026): product handed to the repairer. Not handed_over_at, which is the customer's own collection.
                      'repairer_at TEXT', 'repairer_by TEXT',
+                     // "Can't Repair" tapped in the staff app (01-Jan-2027): off the repair list, Faique / Admin approve the replacement in the Dashboard
+                     'cant_repair_at TEXT', 'cant_repair_by TEXT',
                      // Asked at "Repair Done" on the staff page (31-Dec-2026): was a part changed (yes / no), photos of it = [{ path, mime, name, by, at }]
                      'part_changed TEXT', 'part_photos TEXT']) {
     try { await DB.prepare(`ALTER TABLE delhivery_orders ADD COLUMN ${col}`).run(); } catch (e) { /* column already exists */ }
@@ -11313,7 +11320,7 @@ async function scanAiRead(env, dataUrl) {
 }
 // Repair parcels that are with us, for the "Repair Needed" list and its count (the rule is explained at ccScanToday)
 const SCAN_REPAIR_FROM = `FROM delhivery_orders r WHERE r.direction = 'reverse' AND r.delhivery_ok = 1 AND r.job_type LIKE 'Repair%'
-  AND r.received_at IS NOT NULL AND r.repair_done_at IS NULL AND r.cancelled_at IS NULL
+  AND r.received_at IS NOT NULL AND r.repair_done_at IS NULL AND r.cant_repair_at IS NULL AND r.cancelled_at IS NULL
   AND r.refunded_at IS NULL AND r.handed_over_at IS NULL AND COALESCE(r.resolution, '') <> 'refund'
   AND NOT EXISTS (SELECT 1 FROM delhivery_orders f WHERE f.order_id = r.linked_order_id AND f.delhivery_ok = 1 AND f.cancelled_at IS NULL AND COALESCE(f.track_stage, '') <> 'Cancelled')
   AND NOT EXISTS (SELECT 1 FROM courier_complaints c WHERE c.awb = r.waybill AND c.status IN ('to_file', 'filed'))`;
@@ -11344,7 +11351,7 @@ async function repairPayBlock(env, rv) {
 // "Repair done" in the Dashboard (the case waits there for the next step). Each is written in the request's history; no message to the customer.
 async function repairHand(env, body, user) {
   const DB = env.DB, id = Number(body.id), op = String(body.op || ''), who = String(user.display_name || user.username || 'unknown');
-  if (!Number.isInteger(id) || id < 1 || !['give', 'back', 'done', 'slip', 'printed'].includes(op)) return { ok: false, error: 'Parcel not given' };
+  if (!Number.isInteger(id) || id < 1 || !['give', 'back', 'done', 'cant', 'slip', 'printed'].includes(op)) return { ok: false, error: 'Parcel not given' };
   let partFiles = null, partPics = null;
   if (op === 'back' && user.role !== 'admin') return { ok: false, error: 'Only an Admin can move this back.' };   // Naimuddin, 31-Dec-2026: undoing a finished step needs an Admin
   const r = await DB.prepare('SELECT r.* ' + SCAN_REPAIR_FROM + ' AND r.id = ?').bind(id).first();
@@ -11356,6 +11363,10 @@ async function repairHand(env, body, user) {
     await DB.prepare("INSERT INTO cc_slip_prints (case_key, printed_at, by_user) VALUES (?, datetime('now'), ?) ON CONFLICT(case_key) DO UPDATE SET printed_at = excluded.printed_at, by_user = excluded.by_user")
       .bind(r.claim_id || r.order_id, String(user.username || who)).run();
     return { ok: true };
+  }
+  if (op === 'cant') {
+    if (!r.repairer_at) return { ok: false, error: 'Tap "Send for repair" first.' };
+    if (await srHoldBlocksBooking(DB, { order: r.order_id, claim_id: r.claim_id }, user)) return { ok: false, error: 'This case is on hold by Shikhar.' };
   }
   if (op === 'done') {
     if (!r.repairer_at) return { ok: false, error: 'Tap "Send for repair" first.' };
@@ -11377,14 +11388,15 @@ async function repairHand(env, body, user) {
   }
   const done = await (op === 'back' ? DB.prepare('UPDATE delhivery_orders SET repairer_at = NULL, repairer_by = NULL WHERE id = ? AND repairer_at IS NOT NULL').bind(id)
     : op === 'give' ? DB.prepare("UPDATE delhivery_orders SET repairer_at = datetime('now'), repairer_by = ? WHERE id = ? AND repairer_at IS NULL").bind(who, id)
+    : op === 'cant' ? DB.prepare("UPDATE delhivery_orders SET cant_repair_at = datetime('now'), cant_repair_by = ? WHERE id = ? AND cant_repair_at IS NULL AND repair_done_at IS NULL").bind(who, id)
     : DB.prepare("UPDATE delhivery_orders SET repair_done_at = datetime('now'), repair_done_by = ?, part_changed = ?, part_photos = COALESCE(?, part_photos) WHERE id = ? AND repair_done_at IS NULL").bind(String(user.username || who), body.part, partFiles, id)).run();
   if (r.claim_id && done.meta && done.meta.changes) {   // two phones, one tap each: written once
-    try { await srAddEvent(DB, r.claim_id, { by: who, kind: 'note', note: { give: 'Product given to the repairer', back: 'Not with the repairer (tapped by mistake)', done: 'Step 5 done — repair done, ' + (body.part === 'yes' ? (n => n > 1 ? n + ' new spare parts fitted (photos saved)' : 'new spare part fitted (photo saved)')((body.photos || []).length) : 'no new spare part') }[op] }, {}); }
+    try { await srAddEvent(DB, r.claim_id, { by: who, kind: 'note', note: { give: 'Product given to the repairer', back: 'Not with the repairer (tapped by mistake)', cant: "Can't be repaired, replacement needed", done: 'Step 5 done — repair done, ' + (body.part === 'yes' ? (n => n > 1 ? n + ' new spare parts fitted (photos saved)' : 'new spare part fitted (photo saved)')((body.photos || []).length) : 'no new spare part') }[op] }, {}); }
     catch (e) { console.error('repairHand note:', e.message); }
   }
   const now = await DB.prepare('SELECT repairer_at, repairer_by FROM delhivery_orders WHERE id = ?').bind(id).first();
   const saved = !!(done.meta && done.meta.changes);
-  const out = { ok: true, done: op === 'done', ...(partPics && saved ? { parts: { order_id: r.order_id, photos: partPics } } : {}), given_at: now.repairer_at || null, given_by: now.repairer_by || '' };
+  const out = { ok: true, done: op === 'done' || op === 'cant', ...(partPics && saved ? { parts: { order_id: r.order_id, photos: partPics } } : {}), given_at: now.repairer_at || null, given_by: now.repairer_by || '' };
   if (op === 'give') { try { out.slip = await repairSlipData(DB, { ...r, ...now }); } catch (e) { console.error('repair slip:', e.message); } }   // saved either way; the page asks for the slip again
   return out;
 }
