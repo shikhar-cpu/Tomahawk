@@ -9847,6 +9847,7 @@ const portalWorker = {
   // every 15 minutes). Runs checkNewRoEmails() automatically with no
   // page load, no manual trigger, no Claude involvement needed.
   async scheduled(event, env, ctx) {
+    ctx.waitUntil(niteshPhone0101(env).catch(err => console.error('nitesh phone:', err.message)));   // one-time, 1-Jan-2027
     ctx.waitUntil(rslipLeft(env).catch(err => console.error('return slips left:', err.message)));   // 1-Jan-2027
     ctx.waitUntil(mergePickupsWRN26122104(env).catch(err => console.error('merge pickups:', err.message)));   // one-time, 29-Dec-2026
     ctx.waitUntil(cleanupTestRequestWRN26122107(env).catch(err => console.error('test request clean-up:', err.message)));   // one-time, 24-Dec-2026
@@ -22641,6 +22642,13 @@ async function rslipFromApp(act, body, env, user) {
   }
   return rslipFromGroup(env, { message_id: pre + up, sender: capName(user.display_name || user.username), sent_at: new Date().toISOString(), caption: '',
     photo_b64: String(b.photo || '').replace(/^data:image\/jpeg;base64,/, '') }, true);
+}
+
+// One-time (1-Jan-2027, Naimuddin): "Call customer" rings 89289 49415 for Nitesh. Was 9004558478. Later changes: Manage Users > Phone.
+async function niteshPhone0101(env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS worker_migrations (name TEXT PRIMARY KEY, ran_at TEXT DEFAULT (datetime('now')))").run();
+  const m = await env.DB.prepare("INSERT OR IGNORE INTO worker_migrations (name) VALUES ('nitesh_call_phone_2027-01-01')").run();
+  if (m.meta.changes) await env.DB.prepare("UPDATE tm_users SET phone = '8928949415' WHERE username = 'nitesh' AND phone = '9004558478'").run();
 }
 
 // Cron: photos from the app that nobody reads any more, because the app was closed. Oldest first, one at a time.
