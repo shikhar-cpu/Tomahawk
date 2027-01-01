@@ -261,7 +261,8 @@ const KINDS = { p: 'Purchase', s: 'Sales', r: 'Returns' };
 const ICON = { p: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM15 3v4h4M9 12h7M9 16h7"/></svg>',
   s: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
   r: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/><path d="M12 8l4 2v4.5l-4 2-4-2V10zM8 10l4 2 4-2M12 12v4.5"/></svg>' };
-const SRC = { p: id => '../ITC-Purchase/?embed=1&id=' + id, s: id => '../ITC-Purchase/?sale=1&embed=1&id=' + id, r: id => '../Returns-Verifier/?embed=1&draft=' + id };
+// v: raise it when a check screen changes, so the browser does not show the kept old one
+const SRC = { p: id => '../ITC-Purchase/?v=2&embed=1&id=' + id, s: id => '../ITC-Purchase/?v=2&sale=1&embed=1&id=' + id, r: id => '../Returns-Verifier/?v=2&embed=1&draft=' + id };
 const FULL = { p: id => '../ITC-Purchase/?id=' + id, s: id => '../ITC-Purchase/?sale=1&id=' + id, r: id => '../Returns-Verifier/?draft=' + id };
 // filter: the open card (p, s or r), '' = none yet. D: every open sheet. wait = in Unicommerce, nothing to check now. cur = key of the opened one, like "p12"
 let D = null, cur = '', filter = '', failed = '', shownKinds = ['p', 's', 'r'], over = false, leaving = false, tm, loadNo = 0, leftAlone = false;
