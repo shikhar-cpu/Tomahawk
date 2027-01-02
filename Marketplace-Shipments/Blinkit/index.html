@@ -2466,6 +2466,7 @@ function renderLibrary() {
           +'<div class="sku-itemid" title="'+itemIds.join(', ')+'">'+(itemIdLabel||'—')+'</div>'
         +'</div>'
         +'<div class="sku-sub">'+(m.category||'—')+' · Rs.'+m.mrp+' · '+m.colors.join(', ')+'</div>'
+        +(m.dims?'<div class="sku-sub">Box '+String(m.dims).replace(/</g,'&lt;').replace(/\s*x\s*/gi,' × ').replace(/\s*cm\s*$/i,' cm')+'</div>':'')
       +'</div>'
       +'<div style="display:flex;gap:4px;flex-shrink:0">'
         +'<button class="icon-btn" onclick="event.stopPropagation();openLibMode(\''+safeModel+'\',\'preview\')" style="font-size:11px;'+(isPreview?'border-color:var(--accent);color:var(--accent)':'')+'">&#128065;</button>'
