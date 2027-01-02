@@ -1506,7 +1506,7 @@ html[data-theme="light"] { --todo: #ECECE6; --todo-ink: #8A8A83; }
     return M[action] || 'Saving…';
   }
   function showMsg() { msgEl.textContent = live.length ? live[live.length - 1].t : ''; }
-  var SKIP = /[?&]action=(ccVersion|validateSession|ccSkuList|perfOpen|ccPartPhotos|ccCallList|ccInwardList|ccInwardTrail|ccProblemList|ccProblemFiles|ccProblemUpdate|ccProblemText)\b/;
+  var SKIP = /[?&]action=(ccVersion|validateSession|ccSkuList|perfOpen|ccPartPhotos|ccCallList|ccInwardList|ccInwardTrail|ccProblemList|ccProblemFiles|ccProblemUpdate|ccProblemText|qryReplyDraft)\b/;
   window.ccQuiet = function (fn) { quiet++; var p; try { p = fn(); } catch (e) { quiet--; throw e; }
     return Promise.resolve(p).finally(function () { quiet--; }); };
   // Background loads (30-Dec-2026): only the calls started inside fn are quiet, so a Save
@@ -9710,7 +9710,8 @@ window.TMSku = (function () {
       (x.status === 'closed' ? '<div class="cm-sec"><span class="cm-sec-title">Closed without a reply</span><span class="cm-muted">' + esc(x.done_by) + ' · ' + esc(fmtWhen(x.done_at)) + '</span></div><div class="qry-text">' + esc(x.close_note) + '</div>' : '') +
       (!can ? '' : x.status === 'closed' ? '<div class="cm-acts"><button type="button" class="case-act" id="qry-reopen">Reopen</button></div>'
         : '<div class="cm-sec"><label class="cm-sec-title" for="qry-reply">' + (x.status === 'replied' ? 'Send another reply' : 'Your reply') + '</label><span class="cm-muted">Greeting and signature are added by themselves</span></div>' +
-          '<textarea class="sb-input" id="qry-reply" rows="6" maxlength="5000" placeholder="Type the reply for the customer"></textarea>' +
+          '<textarea class="sb-input" id="qry-reply" rows="6" maxlength="5000" placeholder="Type the reply for the customer. A few words are enough for the AI"></textarea>' +
+          '<div class="cl-top" style="margin-top:8px"><button type="button" class="case-act" id="qry-ai">&#10024; Improve with AI</button><button type="button" class="case-act" id="qry-ai-undo" style="display:none">Undo</button><span class="cl-info" id="qry-ai-info" aria-live="polite"></span></div>' +
           '<div class="cm-acts"><button type="button" class="case-act primary" id="qry-send">Send reply</button>' +
           (x.status === 'open' ? '<button type="button" class="case-act" id="qry-shut">Close without reply</button>' : '<button type="button" class="case-act" id="qry-reopen">Reopen</button>') + '</div>') +
       '<div class="qry-err" id="qry-err" role="alert"></div>';
@@ -9729,6 +9730,24 @@ window.TMSku = (function () {
     }
     var box = document.getElementById('qry-reply'), send = document.getElementById('qry-send'), shut = document.getElementById('qry-shut'), re = document.getElementById('qry-reopen');
     if (box) { box.value = qryDraft[id] || ''; box.addEventListener('input', function () { qryDraft[id] = box.value; err(''); }); }   // kept if the popup is closed by mistake
+    // Improve with AI (2-Jan-2027): rewrites what is typed, a person checks it and sends it. Undo brings the typed text back
+    var aiBtn = document.getElementById('qry-ai'), undo = document.getElementById('qry-ai-undo'), aiInfo = document.getElementById('qry-ai-info');
+    if (aiBtn) {
+      var before = '', aiSay = function (m, bad) { aiInfo.textContent = m; aiInfo.style.color = bad ? 'var(--red)' : ''; };
+      aiBtn.addEventListener('click', async function () {
+        var t = box.value.trim(); err('');
+        if (t.length < 5) { aiSay('Type a few words first. The AI makes a proper reply from them.'); box.focus(); return; }
+        aiBtn.disabled = undo.disabled = send.disabled = box.readOnly = true; aiSay('Writing\u2026');
+        var r = null; try { r = await post('qryReplyDraft', { query_id: id, text: t }); } catch (e) { /* shown below */ }
+        aiBtn.disabled = undo.disabled = send.disabled = box.readOnly = false;
+        if (!box.isConnected) return;   // the popup was opened again meanwhile: its text stays as it is
+        if (!r || !r.ok || !r.text) { aiSay((r && r.error) || 'The AI did not answer. Your text is not changed.', true); return; }
+        before = t; box.value = qryDraft[id] = r.text; undo.style.display = '';
+        if (box.scrollHeight > box.clientHeight) box.style.height = Math.min(box.scrollHeight + 4, 420) + 'px';
+        if (r.check) aiSay('Please check: ' + r.check, true); else aiSay('Check it before you send. Nothing is sent by itself');
+      });
+      undo.addEventListener('click', function () { box.value = qryDraft[id] = before; undo.style.display = 'none'; aiSay('Your own text is back'); });
+    }
     if (send) send.addEventListener('click', function () {
       var t = box.value.trim();
       if (t.length < 5) { err('Type the reply first.'); box.focus(); return; }

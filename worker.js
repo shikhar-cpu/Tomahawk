@@ -2239,7 +2239,7 @@ const ACTION_TIERS = {
   claimUploadUrls: 'public', // single-use links for sending request photos / video straight to storage — rate-limited
   warrantyClaimSubmit: 'public', // public warranty claim form — rate-limited, emails support
   helpSubmit: 'public', // public 'Need help with something else' form (tomahawk.tools/pages/help) — rate-limited (17-Dec-2026)
-  qryList: 'viewer_read', qryFiles: 'viewer_read', qryReply: 'manager_up', qryClose: 'manager_up', qryReopen: 'manager_up', // Customer Care → General queries
+  qryList: 'viewer_read', qryFiles: 'viewer_read', qryReply: 'manager_up', qryReplyDraft: 'manager_up', qryClose: 'manager_up', qryReopen: 'manager_up', // Customer Care → General queries
   requestTrack: 'public', // public 'track your request' page — request ID/order ID + mobile, steps only, rate-limited
   orderTrack: 'public', // public 'Track my order' (Shopify) — order no. + mobile, status/items/courier only, rate-limited
   drnLookup: 'public', // public 'Report a delivery issue' (DRN) — order no. + mobile/email must match, item list only, rate-limited
@@ -2608,7 +2608,7 @@ const ALWAYS_GATED = new Set(['salUpload', 'salMine', 'salList', 'salGet', 'salS
   'ccPaymentInfo', 'ccPaymentCreate', 'ccPaymentGet', 'ccPaymentVoid', 'ccPaymentFinal', 'ccPaymentSkipRepair', 'ccPaymentWaive', 'ccCouponGet', 'ccCouponSend', 'ccCouponCancel', 'ccLogisticsQuote', 'ccVersion',
   'shopShipList', 'shopShipRefresh', 'shopShipReceived', 'amzClaimList', 'amzClaimSet',
   'dsProducts', 'dsList', 'dsCreate', 'dsCancel', 'dsHandover',
-  'qryList', 'qryFiles', 'qryReply', 'qryClose', 'qryReopen',
+  'qryList', 'qryFiles', 'qryReply', 'qryReplyDraft', 'qryClose', 'qryReopen',
   'ccShareAdd', 'ccWaSharesList', 'ccClaimAddsList', 'ccGrievanceSync', 'ccGrievanceList', 'ccGrievanceMails', 'ccGrievanceFile', 'ccGrievancePhone', 'ccGrievanceVerdict', 'ccGrievanceReplyDraft', 'ccGrievancePhoneSave', 'ccGrievanceReply', 'ccGrievanceClose', 'ccGrievanceReopen', 'ccGrievanceConnect', 'ccGrievanceMakeRequest', 'ccGrievanceMailbox', 'ccClaimShare', 'ccCaseAddSilent',
   'perfLoad', 'perfOpen', 'perfWorkAdd', 'perfWorkDecide', 'perfSettingSave', 'perfZohoSync',
   'ccScanParcel', 'ccScanArrive', 'ccScanToday', 'ccScanRead', 'ccScanPhotos', 'ccRepairHand', 'ccPartPhotos', 'ccPartName',
@@ -5223,13 +5223,13 @@ const portalWorker = {
           return json({ ok: false, error: 'Could not add the case: ' + String(e.message).slice(0, 200) }, 500);
         }
       }
-      if ((request.method === 'GET' && ['qryList', 'qryFiles'].includes(action)) || (request.method === 'POST' && ['qryReply', 'qryClose', 'qryReopen'].includes(act))) {
+      if ((request.method === 'GET' && ['qryList', 'qryFiles'].includes(action)) || (request.method === 'POST' && ['qryReply', 'qryReplyDraft', 'qryClose', 'qryReopen'].includes(act))) {
         const user = authResult.user || (await resolveSession(request, env.DB));
         if (!user) return json({ ok: false, error: 'Please log in again' }, 401);
         try {
           const b = body || {};
           const r = action === 'qryList' ? await qryList(env) : action === 'qryFiles' ? await qryFiles(env, url.searchParams.get('id'))
-            : act === 'qryReply' ? await qryReply(env, user, b) : act === 'qryClose' ? await qryClose(env, user, b) : await qryReopen(env, user, b);
+            : act === 'qryReply' ? await qryReply(env, user, b) : act === 'qryReplyDraft' ? await qryReplyDraft(env, b) : act === 'qryClose' ? await qryClose(env, user, b) : await qryReopen(env, user, b);
           return json(r, r.ok ? 200 : 400);
         } catch (e) { console.error(act || action, e.message); return json({ ok: false, error: e.message }, 502); }
       }
@@ -14888,16 +14888,21 @@ const GRV_REPLY_PROMPT = [
   'Answer with ONE JSON object and nothing else: {"reply": "..."}'
 ].join('\n');
 async function grvReplyDraft(env, b) {
-  const g = await grvRow(env, b.id), typed = String(b.text || '').trim().slice(0, 3000);
+  const g = await grvRow(env, b.id);
+  const m = await env.DB.prepare("SELECT body FROM cc_grv_mails WHERE ticket_no = ? AND dir = 'in' ORDER BY at DESC, rowid DESC LIMIT 1").bind(g.ticket_no).first();
+  return aiReplyDraft(env, b.text, m && m.body, GRV_REPLY_PROMPT);
+}
+// Shared by Grievances and General queries (Dashboard, "Your reply")
+async function aiReplyDraft(env, draft, mail, prompt) {
+  const typed = String(draft || '').trim().slice(0, 3000);
   if (typed.length < 5) return { ok: false, error: 'Type a few words first. The AI makes a proper reply from them.' };
   if (!env.AI) return { ok: false, error: 'The AI is not available now. Your text is not changed.' };
-  const m = await env.DB.prepare("SELECT body FROM cc_grv_mails WHERE ticket_no = ? AND dir = 'in' ORDER BY at DESC, rowid DESC LIMIT 1").bind(g.ticket_no).first();
-  const user = JSON.stringify({ DRAFT: typed, LAST_CUSTOMER_MAIL: ccRemarkText(m && m.body, 900) }) + '\n\nReply with the JSON object only.';
+  const user = JSON.stringify({ DRAFT: typed, LAST_CUSTOMER_MAIL: ccRemarkText(mail, 900) }) + '\n\nReply with the JSON object only.';
   let text = '';
   for (const model of MB_AI_TEXT_MODELS) {
     if (!(await ccAiSpend(env, 'hand', /8b/.test(model) ? CC_AI_EST.text_small : CC_AI_EST.text))) return { ok: false, error: 'The AI limit for today is reached. Your text is not changed.' };
     try {
-      const o = await env.AI.run(model, { messages: [{ role: 'system', content: GRV_REPLY_PROMPT }, { role: 'user', content: user }], max_tokens: 700, temperature: 0.2 });
+      const o = await env.AI.run(model, { messages: [{ role: 'system', content: prompt }, { role: 'user', content: user }], max_tokens: 700, temperature: 0.2 });
       text = grvReplyClean(o && o.response);
     } catch (e) { console.warn('grvReplyDraft', model, e.message); }
     if (text) break;
@@ -14909,6 +14914,9 @@ async function grvReplyDraft(env, b) {
   const extra = nums(text).filter(n => !have.includes(n)), lost = nums(typed).filter(n => n.length > 1 && !digits(text).includes(n));
   if (extra.length) check.push('the number ' + extra[0] + ' was not in your text');
   if (lost.length) check.push('the number ' + lost[0] + ' from your text is missing');
+  const links = s => (String(s).match(/https?:\/\/[^\s"']+/gi) || []).map(u => u.replace(/[).,;:!?]+$/, ''));
+  if (links(typed).some(u => !links(text).includes(u))) check.unshift('a link from your text is missing or changed');
+  else if (links(text).some(u => !links(typed).includes(u))) check.unshift('a link was not in your text');
   for (const [w, re, src] of [['refund', /refund/i, /refund|paisa|paise|money|रिफंड|पैसा|पैसे/i], ['replacement', /replac|new (unit|machine|one)/i, /replac|badal|new|naya|nayi|बदल|नया/i], ['free of cost', /free/i, /free|foc|muft|मुफ्त|फ्री/i],
     ['pickup', /pick ?-?up|collect/i, /pick ?-?up|collect|पिकअप/i]]) if (re.test(text) && !src.test(typed)) check.push('"' + w + '" was not in your text');
   return { ok: true, text, ...(check.length ? { check: check.slice(0, 3).join(', ') } : {}) };
@@ -17725,6 +17733,13 @@ async function qryReply(env, user, b) {
   await env.DB.prepare("UPDATE general_queries SET status = 'replied', replies_json = ?, close_note = NULL, done_by = ?, done_at = datetime('now'), updated_at = datetime('now'), sending_at = NULL WHERE query_id = ?")
     .bind(JSON.stringify(replies), user.username || '', row.query_id).run();
   return { ok: true };
+}
+// POST { query_id, text } → { ok, text, check? }: "Improve with AI" under Your reply (2-Jan-2027). Nothing is saved or sent here.
+const QRY_REPLY_PROMPT = GRV_REPLY_PROMPT.replace('the grievance team of', 'the customer care team of').replace('50 to 110 words', '30 to 100 words').replace('\nSECURITY:',
+  '\nNever mention a delay or a late reply unless DRAFT does: say sorry for the trouble instead. Say each thing only once. Copy every link of DRAFT exactly, letter by letter. Never invite the customer to return or replace a product. When DRAFT asks them to raise or register a complaint or request, write "report the issue". If DRAFT itself says that a replacement, refund or pickup is approved, keep that decision.\nSECURITY:');
+async function qryReplyDraft(env, b) {
+  const row = await qryRow(env, b.query_id);
+  return row ? aiReplyDraft(env, b.text, row.message, QRY_REPLY_PROMPT) : { ok: false, error: 'No such query' };
 }
 // Close without an email (solved on call, spam, duplicate…) — needs a short note
 async function qryClose(env, user, b) {
