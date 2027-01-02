@@ -2460,6 +2460,7 @@ function loadSmQty() {
       var k=String(r.internal_sku||'').trim().toUpperCase(), q=cleanQty(r.qty_per_box);
       if(k&&q) _smQty[k]=((k in _smQty)&&_smQty[k]!==q)?'':q;   // two different values: show none
     });
+    _smQty['HHDF-1475']='80';   // Blinkit box: 80 (Naimuddin, 2-Jan-2027); the Inward Label Generator says 24
     renderLibrary();
   }).catch(function(){});
 }
