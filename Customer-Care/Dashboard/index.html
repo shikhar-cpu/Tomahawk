@@ -6899,9 +6899,20 @@ window.TMSku = (function () {
     }
     return null;
   }
+  // The customer wrote after the request was closed (02-Jan-2027): it stays closed until a person presses Reopen
+  function wroteAfterClose(r) {
+    if (!r || ['closed', 'not_covered'].indexOf(r.status) === -1) return null;
+    var ev = r.events || [];
+    for (var i = ev.length - 1; i >= 0; i--) {
+      if (ev[i].kind === 'wrote_after_close') return ev[i];
+      if (ev[i].kind === 'closed' || ev[i].kind === 'reopen' || ev[i].kind === 'auto_reopen') return null;
+    }
+    return null;
+  }
   function mcfBannerHtml(r) {
-    var odd = flagged(r);
-    return (odd ? '<div class="mcf-bar mcf-fail" role="alert"><span class="mcf-ico">&#9888;&#65039;</span><div><b>Please check a message</b><span class="mcf-next">' + esc(odd.note) + '</span></div></div>' : '') + mcfMainBanner(r);
+    var odd = flagged(r), wac = wroteAfterClose(r);
+    return (wac ? '<div class="mcf-bar" role="alert" style="background:#F7A600;color:#181818"><span class="mcf-ico">&#128172;</span><div><b>Customer wrote after it was closed</b><span class="mcf-next">' + esc(wac.note) + '</span><span class="mcf-next">It stays closed. Press Reopen if it needs work.</span></div></div>' : '') +
+      (odd ? '<div class="mcf-bar mcf-fail" role="alert"><span class="mcf-ico">&#9888;&#65039;</span><div><b>Please check a message</b><span class="mcf-next">' + esc(odd.note) + '</span></div></div>' : '') + mcfMainBanner(r);
   }
   function mcfMainBanner(r) {
     var back = cameBack(r);
@@ -6917,6 +6928,7 @@ window.TMSku = (function () {
       (m.next ? '<span class="mcf-next">If it doesn’t fix it → next: ' + esc(m.next) + '</span>' : '') + '</div></div>';
   }
   function mcfChip(r) {
+    if (wroteAfterClose(r)) return ' <span class="badge b-amber rep-chip" title="' + esc(wroteAfterClose(r).note || '') + '">Wrote back</span>';
     if (flagged(r)) return ' <span class="badge b-red rep-chip">Check a message</span>';
     if (cameBack(r)) return ' <span class="badge b-red rep-chip">Customer wrote back</span>';
     if (r && ['closed', 'not_covered'].indexOf(r.status) === -1) {
@@ -6937,7 +6949,7 @@ window.TMSku = (function () {
     if (!r) return '';
     if (['closed', 'not_covered'].indexOf(r.status) !== -1) return ((r.mcf) || []).filter(function (m) { return m.status === 'sent'; }).map(function (m) {
       return '<div class="mcf-bar" role="status"><span class="mcf-ico">&#9989;</span><div><b>Closed</b> — free ' + esc(partQty(m)) + ' sent by Amazon MCF · order <span class="mono">' + esc(m.order_ref) + '</span>' +
-        (m.eta ? ' · arriving by ' + esc(fmtDay(m.eta)) : '') + '<span class="mcf-next">' + (m.reopens ? 'Reopens by itself if the customer writes to us by email or WhatsApp. A phone call does not reopen it.'
+        (m.eta ? ' · arriving by ' + esc(fmtDay(m.eta)) : '') + '<span class="mcf-next">' + (m.reopens ? 'If the customer writes by email or WhatsApp, the message shows here. It stays closed until someone presses Reopen.'
           : 'Replies are not being checked automatically right now. If the customer comes back, reopen it by hand.') + '</span></div></div>';
     }).join('');
     var h = mcfOpenList(r).map(function (m) {
@@ -7750,7 +7762,7 @@ window.TMSku = (function () {
   var REQ_ACT_LABEL = { fix_choice: 'Approved with choices', part_mail: 'Part mail', sent_outside: 'Part sent outside portal', recat: 'Moved tab', waiting: 'Waiting on', waiting_clear: 'Not waiting',  ask_info: 'Ask for info / video', tip: 'Send a tip', quote: 'Repair quote', not_covered: 'Not covered', resolve: 'Resolved', note: 'Internal note',
     payment_link: 'Payment link sent', payment_received: 'Payment received', payment_void: 'Invoice voided', coupon: 'Coupon', verified: 'Order verified', consent: 'Customer agreed to charges',
     invoice_request: 'Asked for invoice again', invoice_uploaded: 'Customer uploaded invoice',
-    auto_reopen: 'Reopened: customer wrote back', msg_flagged: 'Message to check', mcf_reopen: 'Amazon did not deliver', customer_again: 'Customer wrote again',
+    auto_reopen: 'Reopened: customer wrote back', wrote_after_close: 'Customer wrote after close', msg_flagged: 'Message to check', mcf_reopen: 'Amazon did not deliver', customer_again: 'Customer wrote again',
     media_request: 'Asked for photos / video again', media_uploaded: 'Customer uploaded photos / video', whatsapp: 'WhatsApp', closed: 'Closed', call_try: 'Call not connected', customer_again: 'Customer submitted again', merged: 'Merged from another request', feedback: 'Customer feedback',
     handed_over: 'Customer collected', converted: 'Converted to warranty request',
     address_request: 'Asked for a new address', address_received: 'Customer sent a new address',

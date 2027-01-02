@@ -13657,7 +13657,7 @@ async function srMcfAutoClose(env, claimId) {
     note: 'Closed by itself · ' + SR_CLOSE_REASONS.solved.label + ' · free part sent by Amazon · no message to the customer' }, { status: 'closed' });
   return { closed: true };
 }
-// The customer wrote back (email or WhatsApp, found by care/mcf_reopen.py). Closed → reopened; already
+// The customer wrote back (email or WhatsApp, found by care/mcf_reopen.py). Closed → stays closed, noted; already
 // reopened by a message → the later one is kept as a note; b.flag = the sender is not the person on the
 // request → only a flag for the team, never a reopen.
 const srCameBack = row => srEvents(row).find(e => e && e.msg_at && (e.kind === 'auto_reopen' || e.kind === 'customer_again'));
@@ -13700,10 +13700,13 @@ async function srReopenInbound(env, user, b) {
     await srAddEvent(env.DB, other.claim_id, { by: 'customer', kind: 'customer_again', ref, msg_at, note: note.slice(0, 1000) }, {});
     return { ok: true, added_to: other.claim_id };
   }
+  // Closed stays closed (Naimuddin, 02-Jan-2027): the message is kept and shown on the request,
+  // and only a person pressing Reopen opens it again.
   await addNote(row.claim_id, 'customer', note);
-  await srAddEvent(env.DB, row.claim_id, { by: 'customer', kind: 'auto_reopen', ref, channel, msg_at, note: note.slice(0, 1000) },
-    { status: 'new', close_reason: null, closed_at: null, claim_not_used: 0, call_tries: 0, call_try_at: null });
-  return { ok: true, reopened: true };
+  // writing the event moves updated_at, which stands in for the close time when closed_at is empty
+  await srAddEvent(env.DB, row.claim_id, { by: 'customer', kind: 'wrote_after_close', ref, channel, msg_at, note: note.slice(0, 1000) },
+    row.closed_at ? {} : { closed_at: row.updated_at });
+  return { ok: true, noted: true, stayed_closed: true };
 }
 // 10 · the portal says "reopens by itself" only while the job has checked both inboxes recently
 const SR_REOPEN_FRESH_MS = 3 * 3600000;
