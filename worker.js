@@ -12198,6 +12198,7 @@ const CC_RECEIVE_USERS = ['faique'];
 // "Ready To Dispatch" (rtd_at). Downloads by anyone else (admin viewing a
 // label, the new-order email building its attachment) leave the stage alone.
 const CC_RTD_USERS = ['faique'];
+const CC_SECOND_FOC_USERS = ['faique'];   // may confirm a second free part on an order (Shikhar, 2 Jan)
 async function markRtdIfPacker(request, env, waybill) {
   const u = (await resolveSession(request, env.DB)) || {};
   if (!CC_RTD_USERS.includes(String(u.username || '').toLowerCase())) return;
@@ -19383,7 +19384,7 @@ async function srMergeInto(env, user, row, other) {
   return { ok: true, merged: true, claim_id: other.claim_id };
 }
 // Booking guard: a second FOC part / replacement on the same customer order is blocked
-// (admin may override with allow_second). A replacement for a unit that came back to
+// (admin, or a CC_SECOND_FOC_USERS login, may override with allow_second). A replacement for a unit that came back to
 // us (linked_order_id) and a re-send after RTO are normal and pass.
 async function ccSecondOutward(DB, o, user) {
   const isFree = /^(foc|replacement)$/i.test(String(o.job_type || '').trim());
@@ -19394,7 +19395,7 @@ async function ccSecondOutward(DB, o, user) {
     "AND COALESCE(track_stage, '') NOT IN ('Cancelled', 'RTO', 'RTO Delivered', 'Lost') AND LOWER(TRIM(job_type)) IN ('foc', 'replacement') AND market_order_id IN (?, ?, ?) ORDER BY id DESC LIMIT 1"
   ).bind(mid, key, key.replace(/^OD/, '')).first() || await srMcfSecondHit(DB, mid, key, o.mcf_retry_claim);
   if (!hit) return null;
-  const admin = !!user && user.role === 'admin';
+  const admin = !!user && (user.role === 'admin' || CC_SECOND_FOC_USERS.includes(String(user.username || '').toLowerCase()));
   if (admin && o.allow_second === true) return null;
   return { ok: false, second_outward: true, can_override: admin, existing_order_id: hit.order_id,
     error: 'Order ' + mid + ' already has a free ' + (/^foc$/i.test(hit.job_type) ? 'FOC part' : 'replacement') + ' going out: ' + hit.order_id +
