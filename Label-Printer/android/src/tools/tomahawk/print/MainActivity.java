@@ -175,12 +175,50 @@ public class MainActivity extends Activity {
     List<Office.Info> offices;
     void findA4() {
         final String me = myIp(); if (me == null) { say("Connect this phone to the Wi-Fi first", BAD); return; }
-        work("Looking for the office printer...", new Job() { public String run() { offices = Office.find(me); return ""; } }, new Runnable() { public void run() {
-            List<String> l = new ArrayList<String>(); for (Office.Info f : offices) l.add(f.name + "\n" + f.ip); l.add("Type the address");
-            new AlertDialog.Builder(MainActivity.this).setTitle(offices.isEmpty() ? "No office printer found on this Wi-Fi" : "Choose the office printer").setItems(l.toArray(new String[0]), new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int i) {
-                if (i < offices.size()) useA4(offices.get(i)); else typeA4();
+        final java.util.LinkedHashSet<String> nets = new java.util.LinkedHashSet<String>(); nets.add(net(me)); if (!ip().isEmpty()) nets.add(net(ip())); if (!a4().isEmpty()) nets.add(net(a4()));
+        final boolean first = a4().isEmpty();
+        work("Looking for the Epson. This takes up to a minute...", new Job() { public String run() { offices = Office.find(me, named(), nets); return ""; } }, new Runnable() { public void run() {
+            int good = 0; for (Office.Info f : offices) if (f.answers && f.epson()) good++;
+            if (first && good == 1) { useA4(offices.get(0)); return; }
+            List<String> l = new ArrayList<String>(); for (Office.Info f : offices) l.add(f.name + "\n" + f.ip + (f.answers ? "" : ", does not answer to printing")); l.add("Type the address");
+            StringBuilder w = new StringBuilder(); for (String n : nets) w.append(w.length() > 0 ? " and " : "").append(n).append("x");
+            if (offices.isEmpty()) say("No office printer found. Searched " + w + ". This phone is " + me, BAD);
+            new AlertDialog.Builder(MainActivity.this).setTitle(offices.isEmpty() ? "No office printer found on " + w : "Choose the office printer").setItems(l.toArray(new String[0]), new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int i) {
+                if (i >= offices.size()) typeA4(); else if (offices.get(i).answers) useA4(offices.get(i));
+                else say(offices.get(i).name + " found at " + offices.get(i).ip + ", but it does not take printing from phones. Switch on IPP (AirPrint) in the printer's network settings.", BAD);
             } }).show();
         } });
+    }
+    static String net(String ip) { return ip.substring(0, ip.lastIndexOf('.') + 1); }
+    /** Addresses of printers that announce themselves on the network by name (Bonjour), also outside this phone's own address range. */
+    java.util.Collection<String> named() {
+        final java.util.Set<String> out = java.util.Collections.synchronizedSet(new java.util.LinkedHashSet<String>()); final java.util.LinkedList<android.net.nsd.NsdServiceInfo> wait = new java.util.LinkedList<android.net.nsd.NsdServiceInfo>(); final boolean[] busy = { false };
+        List<android.net.nsd.NsdManager.DiscoveryListener> on = new ArrayList<android.net.nsd.NsdManager.DiscoveryListener>(); android.net.nsd.NsdManager m = null;
+        try {
+            m = (android.net.nsd.NsdManager) getSystemService(NSD_SERVICE); final android.net.nsd.NsdManager n = m;
+            for (String type : new String[] { "_ipp._tcp", "_ipps._tcp", "_printer._tcp", "_pdl-datastream._tcp" }) {
+                android.net.nsd.NsdManager.DiscoveryListener l = new android.net.nsd.NsdManager.DiscoveryListener() {
+                    public void onServiceFound(android.net.nsd.NsdServiceInfo i) { synchronized (wait) { wait.add(i); } next(n, wait, busy, out); }
+                    public void onServiceLost(android.net.nsd.NsdServiceInfo i) { } public void onDiscoveryStarted(String t) { } public void onDiscoveryStopped(String t) { }
+                    public void onStartDiscoveryFailed(String t, int e) { } public void onStopDiscoveryFailed(String t, int e) { }
+                };
+                m.discoverServices(type, android.net.nsd.NsdManager.PROTOCOL_DNS_SD, l); on.add(l);
+            }
+            Thread.sleep(6000);
+        } catch (Exception e) { }      // the search by address still runs
+        for (android.net.nsd.NsdManager.DiscoveryListener l : on) try { m.stopServiceDiscovery(l); } catch (Exception e) { }
+        synchronized (out) { return new ArrayList<String>(out); }
+    }
+    /** Android looks up only one name at a time. */
+    static void next(final android.net.nsd.NsdManager n, final java.util.LinkedList<android.net.nsd.NsdServiceInfo> wait, final boolean[] busy, final java.util.Set<String> out) {
+        android.net.nsd.NsdServiceInfo i; synchronized (wait) { if (busy[0] || wait.isEmpty()) return; busy[0] = true; i = wait.removeFirst(); }
+        try {
+            n.resolveService(i, new android.net.nsd.NsdManager.ResolveListener() {
+                void done() { synchronized (wait) { busy[0] = false; } next(n, wait, busy, out); }
+                public void onResolveFailed(android.net.nsd.NsdServiceInfo i, int e) { done(); }
+                public void onServiceResolved(android.net.nsd.NsdServiceInfo i) { if (i.getHost() instanceof Inet4Address) out.add(i.getHost().getHostAddress()); done(); }
+            });
+        } catch (RuntimeException e) { synchronized (wait) { busy[0] = false; } }
     }
     void typeA4() {
         final EditText e = new EditText(this); e.setHint("192.168.1.60"); e.setText(a4()); e.setInputType(InputType.TYPE_CLASS_PHONE);

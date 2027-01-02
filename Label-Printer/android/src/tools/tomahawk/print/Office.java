@@ -25,7 +25,8 @@ import java.util.concurrent.TimeUnit;
 public final class Office {
     public static int PORT = 631;
     public static final class Info {
-        public final String ip; public String path = "/ipp/print"; public int most = 1; public String name = "", state = ""; public boolean accepting = true;
+        public final String ip; public String path = "/ipp/print"; public int most = 1; public String name = "", state = ""; public boolean accepting = true, answers = true;      // answers false = it is there, but takes no printing from phones
+       
         public final List<String> reasons = new ArrayList<String>(), formats = new ArrayList<String>(), paper = new ArrayList<String>();
         Info(String ip) { this.ip = ip; }
         public boolean epson() { return name.toLowerCase(java.util.Locale.US).contains("epson"); }
@@ -47,15 +48,37 @@ public final class Office {
 
     /** Asks the printer for its name and state. null = something else answers there. */
     public static Info ask(String ip) throws IOException {
-        for (String path : new String[] { "/ipp/print", "/ipp" }) {
-            byte[] a = post(ip, path, question(ip, path)); Info i = a == null ? null : read(ip, a); if (i != null) { i.path = path; return i; }
+        IOException bad = null; boolean first = SECURE.contains(ip);
+        for (int k = 0; k < 2; k++) {      // the plain way, then the encrypted way: some Epsons allow only that
+            if (k == 0 == first) SECURE.add(ip); else SECURE.remove(ip);
+            try {
+                for (String path : new String[] { "/ipp/print", "/ipp", "/Epson_IPP_Printer" }) for (int old = 0; old < 2; old++) {
+                    if (old == 1) OLD.add(ip); else OLD.remove(ip);
+                    byte[] a = post(ip, path, question(ip, path)); Info i = a == null ? null : read(ip, a); if (i != null) { i.path = path; return i; }
+                    if (a == null || a.length < 4 || a[2] != 5 || a[3] != 3) break;      // 0503 = it wants the older IPP 1.1
+                }
+            } catch (Away e) { throw e; } catch (IOException e) { bad = e; }
         }
-        return null;
+        SECURE.remove(ip); OLD.remove(ip); if (bad != null) throw bad; return null;
+    }
+    private static final java.util.Set<String> SECURE = Collections.synchronizedSet(new java.util.HashSet<String>()), OLD = Collections.synchronizedSet(new java.util.HashSet<String>());
+    private static String uri(String ip, String path) { return (SECURE.contains(ip) ? "ipps://" : "ipp://") + ip + ":" + PORT + path; }
+    private static int ver(String ip) { return OLD.contains(ip) ? 0x0101 : 0x0200; }
+    /** A printer signs its own certificate, so it cannot be checked. It is still no worse than the plain way on the same network. */
+    private static Socket lock(Socket s, String ip) throws IOException {
+        try {
+            javax.net.ssl.SSLContext c = javax.net.ssl.SSLContext.getInstance("TLS");
+            c.init(null, new javax.net.ssl.TrustManager[] { new javax.net.ssl.X509TrustManager() {
+                public void checkClientTrusted(java.security.cert.X509Certificate[] a, String b) { } public void checkServerTrusted(java.security.cert.X509Certificate[] a, String b) { }
+                public java.security.cert.X509Certificate[] getAcceptedIssuers() { return new java.security.cert.X509Certificate[0]; }
+            } }, null);
+            javax.net.ssl.SSLSocket t = (javax.net.ssl.SSLSocket) c.getSocketFactory().createSocket(s, ip, PORT, true); t.startHandshake(); return t;
+        } catch (java.security.GeneralSecurityException e) { throw new IOException("" + e.getMessage()); }
     }
     static byte[] question(String ip, String path) throws IOException {
         ByteArrayOutputStream b = new ByteArrayOutputStream(); DataOutputStream o = new DataOutputStream(b);
-        o.writeShort(0x0200); o.writeShort(0x000B); o.writeInt(1); o.writeByte(1);      // IPP 2.0, Get-Printer-Attributes
-        put(o, 0x47, "attributes-charset", "utf-8"); put(o, 0x48, "attributes-natural-language", "en"); put(o, 0x45, "printer-uri", "ipp://" + ip + ":" + PORT + path);
+        o.writeShort(ver(ip)); o.writeShort(0x000B); o.writeInt(1); o.writeByte(1);      // IPP 2.0, Get-Printer-Attributes
+        put(o, 0x47, "attributes-charset", "utf-8"); put(o, 0x48, "attributes-natural-language", "en"); put(o, 0x45, "printer-uri", uri(ip, path));
         String[] want = { "printer-make-and-model", "printer-state", "printer-state-reasons", "printer-is-accepting-jobs", "document-format-supported", "media-ready", "copies-supported" };
         for (int i = 0; i < want.length; i++) put(o, 0x44, i == 0 ? "requested-attributes" : "", want[i]);
         o.writeByte(3); return b.toByteArray();
@@ -68,7 +91,7 @@ public final class Office {
     static byte[] post(String ip, String path, byte[] body, int wait) throws IOException {
         Socket s = Tsc.socket();
         try {
-            try { s.connect(new InetSocketAddress(ip, PORT), 2500); } catch (IOException e) { throw new Away("" + e.getMessage()); } s.setSoTimeout(wait);
+            try { s.connect(new InetSocketAddress(ip, PORT), 2500); } catch (IOException e) { throw new Away("" + e.getMessage()); } s.setSoTimeout(wait); if (SECURE.contains(ip)) s = lock(s, ip);
             ByteArrayOutputStream q = new ByteArrayOutputStream(); q.write(("POST " + path + " HTTP/1.1\r\nHost: " + ip + ":" + PORT + "\r\nContent-Type: application/ipp\r\nContent-Length: " + body.length + "\r\nConnection: close\r\n\r\n").getBytes("US-ASCII")); q.write(body);
             try { s.getOutputStream().write(q.toByteArray()); s.getOutputStream().flush(); } catch (IOException e) { }      // a printer that refuses early has still answered
             InputStream in = s.getInputStream(); String h; int code; int len; boolean parts;
@@ -112,20 +135,31 @@ public final class Office {
     }
     private static String one(Map<String, List<String>> m, String k) { List<String> l = m.get(k); return l == null ? "" : l.get(0).trim(); }
 
-    /** Every office printer on this Wi-Fi, Epson first. Only asks for the name: nothing is printed. */
-    public static List<Info> find(final String myIp) {
-        final List<Info> out = Collections.synchronizedList(new ArrayList<Info>()); String net = myIp.substring(0, myIp.lastIndexOf('.') + 1); ExecutorService ex = Executors.newFixedThreadPool(48);
-        for (int i = 1; i < 255; i++) {
-            final String ip = net + i; if (ip.equals(myIp)) continue;
-            ex.execute(new Runnable() { public void run() {
-                try { Socket s = Tsc.socket(); try { s.connect(new InetSocketAddress(ip, PORT), 1200); } finally { s.close(); } Info f = ask(ip); if (f != null) out.add(f); } catch (IOException e) { }
-            } });
-        }
-        ex.shutdown(); try { ex.awaitTermination(25, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); } ex.shutdownNow();
+    /**
+     * Every office printer: the addresses that announced themselves by name, and every address in the given networks ("192.168.0."). Epson first. Nothing is printed.
+     * A printer that is there but takes no printing from phones is in the list too, with answers = false.
+     */
+    public static List<Info> find(final String myIp, java.util.Collection<String> named, java.util.Collection<String> nets) {
+        final List<Info> out = Collections.synchronizedList(new ArrayList<Info>()); ExecutorService ex = Executors.newFixedThreadPool(96);
+        java.util.LinkedHashSet<String> all = new java.util.LinkedHashSet<String>(named); for (String n : nets) for (int i = 1; i < 255; i++) all.add(n + i); all.remove(myIp);
+        for (final String ip : all) ex.execute(new Runnable() { public void run() { Info f = look(ip); if (f != null) out.add(f); } });
+        ex.shutdown(); try { ex.awaitTermination(60, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); } ex.shutdownNow();
         List<Info> l; synchronized (out) { l = new ArrayList<Info>(out); }
-        Collections.sort(l, new Comparator<Info>() { public int compare(Info a, Info b) { return a.epson() != b.epson() ? (a.epson() ? -1 : 1) : a.ip.compareTo(b.ip); } });
+        Collections.sort(l, new Comparator<Info>() { public int compare(Info a, Info b) { return a.answers != b.answers ? (a.answers ? -1 : 1) : a.epson() != b.epson() ? (a.epson() ? -1 : 1) : a.ip.compareTo(b.ip); } });
         return l;
     }
+    /** 1 = open, 0 = the device is there but this port is closed, -1 = silence. */
+    private static int knock(String ip, int port, int wait) {
+        try { Socket s = Tsc.socket(); try { s.connect(new InetSocketAddress(ip, port), wait); return 1; } finally { s.close(); } } catch (java.net.ConnectException e) { return ("" + e.getMessage()).contains("refused") ? 0 : -1; } catch (IOException e) { return -1; }
+    }
+    private static Info look(String ip) {
+        int a = knock(ip, PORT, 2500);
+        if (a == 1) for (int k = 0; k < 2; k++) try { Info f = ask(ip); if (f != null) return f; break; } catch (IOException e) { pause(800); }      // it may be waking up
+        int b = knock(ip, Tsc.PORT, 1000); if (a < 0 && b < 0) return null;
+        String t = Tsc.page(ip).toLowerCase(java.util.Locale.US); boolean epson = t.contains("epson"); if (!epson && (a != 1 && b != 1 || t.contains("tsc"))) return null;
+        Info f = new Info(ip); f.name = epson ? "EPSON printer" : "Other printer"; f.answers = false; return f;
+    }
+
     // ── printing ──
     public static final String PDF = "application/pdf", JPEG = "image/jpeg", PWG = "image/pwg-raster";
     /** Makes one document in the asked format, only when it is needed. */
@@ -186,8 +220,8 @@ public final class Office {
         return false;
     }
     private static void begin(DataOutputStream o, Info i, int what) throws IOException {
-        o.writeShort(0x0200); o.writeShort(what); o.writeInt(1); o.writeByte(1);
-        put(o, 0x47, "attributes-charset", "utf-8"); put(o, 0x48, "attributes-natural-language", "en"); put(o, 0x45, "printer-uri", "ipp://" + i.ip + ":" + PORT + i.path);
+        o.writeShort(ver(i.ip)); o.writeShort(what); o.writeInt(1); o.writeByte(1);
+        put(o, 0x47, "attributes-charset", "utf-8"); put(o, 0x48, "attributes-natural-language", "en"); put(o, 0x45, "printer-uri", uri(i.ip, i.path));
     }
     private static void whole(DataOutputStream o, String name, int v) throws IOException { o.writeByte(0x21); o.writeShort(name.length()); o.writeBytes(name); o.writeShort(4); o.writeInt(v); }
     private static byte[] job(Info i, String f, int copies, String name, boolean plain) throws IOException {
