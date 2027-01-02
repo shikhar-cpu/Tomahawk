@@ -9650,8 +9650,10 @@ window.TMSku = (function () {
   function grvNeedsUs(g) { return grvState(g).us; }
 
   var queries = [], qryFilter = 'open', qryPage = 1, openQryId = null, qryDraft = {}, qryLoadErr = '';
-  var QRY_STATUS = { open: ['Open', 'b-amber'], replied: ['Replied', 'b-green'], closed: ['Closed', 'b-gray'] };
+  // A replied query counts as closed (Naimuddin, 02-Jan-2027): tabs Open / Closed, Send another reply and Reopen stay
+  var QRY_STATUS = { open: ['Open', 'b-amber'], replied: ['Closed \u00B7 replied', 'b-gray'], closed: ['Closed', 'b-gray'] };
   function qryOpen(x) { return x.status === 'open'; }
+  function qryTab(x) { return qryOpen(x) ? 'open' : 'closed'; }
   function qryPriority(x) { return x.topic === 'Complaint' || x.topic === 'Refund or payment'; }
   async function loadQueries() {
     try {
@@ -9666,14 +9668,14 @@ window.TMSku = (function () {
   }
   function renderQueries() {
     var chips = document.getElementById('qry-chips');
-    chips.innerHTML = [['open', 'Open'], ['replied', 'Replied'], ['closed', 'Closed']].map(function (f) {
-      return '<button class="req-card' + (qryFilter === f[0] ? ' on' : '') + '" data-k="' + f[0] + '"><b>' + (qryLoadErr ? '?' : queries.filter(function (x) { return x.status === f[0]; }).length) + '</b><span>' + f[1] + '</span></button>';
+    chips.innerHTML = [['open', 'Open'], ['closed', 'Closed']].map(function (f) {
+      return '<button class="req-card' + (qryFilter === f[0] ? ' on' : '') + '" data-k="' + f[0] + '"><b>' + (qryLoadErr ? '?' : queries.filter(function (x) { return qryTab(x) === f[0]; }).length) + '</b><span>' + f[1] + '</span></button>';
     }).join('');
     chips.querySelectorAll('.req-card').forEach(function (b) { b.addEventListener('click', function () { qryFilter = b.dataset.k; qryPage = 1; renderQueries(); }); });
     var q = document.getElementById('qry-q').value.trim().toLowerCase();
     // While searching, look in every status
     var rows = queries.filter(function (x) {
-      return q ? [x.query_id, x.name, x.phone, x.email, x.order_id, x.topic, x.message].join(' ').toLowerCase().indexOf(q) !== -1 : x.status === qryFilter;
+      return q ? [x.query_id, x.name, x.phone, x.email, x.order_id, x.topic, x.message].join(' ').toLowerCase().indexOf(q) !== -1 : qryTab(x) === qryFilter;
     }).sort(function (a, b) {
       if (qryOpen(a) !== qryOpen(b)) return qryOpen(a) ? -1 : 1;
       if (!qryOpen(a)) return String(b.done_at || '').localeCompare(String(a.done_at || ''));
