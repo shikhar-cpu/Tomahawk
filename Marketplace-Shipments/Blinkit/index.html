@@ -208,7 +208,10 @@ try { if (localStorage.getItem('tm_theme') !== 'dark') document.documentElement.
      is the safety valve on narrow/mobile screens so columns shrink
      together (scroll sideways) instead of text overlapping. */
   .ro-table-scroll{flex:1;overflow-y:auto;overflow-x:auto;min-height:0}
-  .ro-table-scroll table{min-width:1040px}
+  .ro-table-scroll table{min-width:1280px}
+  @media (max-width:1560px){ .ro-table-scroll th,.ro-table-scroll td{padding-left:.4rem !important;padding-right:.4rem !important} }
+  .ro-phone-box{display:none}
+  @media (max-width:640px){ .ro-table-scroll table{min-width:1500px} .ro-phone-box{display:block;margin-top:5px;font-size:12px;font-weight:600;color:var(--text)} }
 
   @media print{
     @page{size:75mm 50mm;margin:0}
@@ -1157,9 +1160,9 @@ html .site-header { background: var(--tmh-bg); }
   <div class="ro-table-scroll">
     <table style="width:100%;height:100%;table-layout:fixed;border-collapse:collapse;font-size:13px">
       <colgroup>
-        <col style="width:10%"><col style="width:11%"><col style="width:9%"><col style="width:10%">
-        <col style="width:6%"><col style="width:6%"><col style="width:11%"><col style="width:9%">
-        <col style="width:6%"><col style="width:11%"><col style="width:11%">
+        <col style="width:11.5%"><col style="width:11%"><col style="width:7%"><col style="width:9%">
+        <col style="width:5%"><col style="width:5%"><col style="width:6%"><col style="width:6%">
+        <col style="width:8%"><col style="width:8%"><col style="width:5%"><col style="width:9.5%"><col style="width:9%">
       </colgroup>
       <thead style="position:sticky;top:0;z-index:2;background:var(--surface)">
         <tr>
@@ -1169,6 +1172,8 @@ html .site-header { background: var(--tmh-bg); }
           <th style="padding:.9rem 1rem;text-align:left;border-bottom:1px solid var(--border);color:var(--muted);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;font-weight:600">Warehouse</th>
           <th style="padding:.9rem 1rem;text-align:center;border-bottom:1px solid var(--border);color:var(--muted);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;font-weight:600">No. of SKU</th>
           <th style="padding:.9rem 1rem;text-align:center;border-bottom:1px solid var(--border);color:var(--muted);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;font-weight:600">Total Qty</th>
+          <th title="Qty &divide; pcs per box, rounded up for each SKU" style="padding:.9rem 1rem;text-align:center;border-bottom:1px solid var(--border);color:var(--muted);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;font-weight:600">Boxes</th>
+          <th title="Boxes &times; weight of one box" style="padding:.9rem 1rem;text-align:center;border-bottom:1px solid var(--border);color:var(--muted);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;font-weight:600">Weight</th>
           <th style="padding:.9rem 1rem;text-align:center;border-bottom:1px solid var(--border);color:var(--muted);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;font-weight:600">Received Qty</th>
           <th style="padding:.9rem 1rem;text-align:right;border-bottom:1px solid var(--border);color:var(--muted);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;font-weight:600">Credit Note</th>
           <th style="padding:.9rem 1rem;text-align:center;border-bottom:1px solid var(--border);color:var(--muted);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;font-weight:600">Cr. Note Qty</th>
@@ -1177,7 +1182,7 @@ html .site-header { background: var(--tmh-bg); }
         </tr>
       </thead>
       <tbody id="roLedgerTbody">
-        <tr class="sk-row"><td><span class="sk-block" style="width:150px"></span><br><span class="sk-block" style="width:100px;height:9px;margin-top:8px"></span></td><td><span class="sk-block" style="width:44px"></span></td><td><span class="sk-block" style="width:70px"></span></td><td><span class="sk-block" style="width:36px"></span></td><td><span class="sk-block" style="width:52px"></span></td><td><span class="sk-block" style="width:40px"></span></td><td><span class="sk-block" style="width:64px"></span></td><td><span class="sk-block" style="width:30px"></span></td><td><span class="sk-block" style="width:60px"></span></td><td><span class="sk-block" style="width:44px"></span></td><td><span class="sk-block" style="width:70px"></span></td></tr><tr class="sk-row"><td><span class="sk-block" style="width:150px"></span><br><span class="sk-block" style="width:100px;height:9px;margin-top:8px"></span></td><td><span class="sk-block" style="width:70px"></span></td><td><span class="sk-block" style="width:36px"></span></td><td><span class="sk-block" style="width:52px"></span></td><td><span class="sk-block" style="width:40px"></span></td><td><span class="sk-block" style="width:64px"></span></td><td><span class="sk-block" style="width:30px"></span></td><td><span class="sk-block" style="width:60px"></span></td><td><span class="sk-block" style="width:44px"></span></td><td><span class="sk-block" style="width:70px"></span></td><td><span class="sk-block" style="width:36px"></span></td></tr><tr class="sk-row"><td><span class="sk-block" style="width:150px"></span><br><span class="sk-block" style="width:100px;height:9px;margin-top:8px"></span></td><td><span class="sk-block" style="width:36px"></span></td><td><span class="sk-block" style="width:52px"></span></td><td><span class="sk-block" style="width:40px"></span></td><td><span class="sk-block" style="width:64px"></span></td><td><span class="sk-block" style="width:30px"></span></td><td><span class="sk-block" style="width:60px"></span></td><td><span class="sk-block" style="width:44px"></span></td><td><span class="sk-block" style="width:70px"></span></td><td><span class="sk-block" style="width:36px"></span></td><td><span class="sk-block" style="width:52px"></span></td></tr><tr class="sk-row"><td><span class="sk-block" style="width:150px"></span><br><span class="sk-block" style="width:100px;height:9px;margin-top:8px"></span></td><td><span class="sk-block" style="width:52px"></span></td><td><span class="sk-block" style="width:40px"></span></td><td><span class="sk-block" style="width:64px"></span></td><td><span class="sk-block" style="width:30px"></span></td><td><span class="sk-block" style="width:60px"></span></td><td><span class="sk-block" style="width:44px"></span></td><td><span class="sk-block" style="width:70px"></span></td><td><span class="sk-block" style="width:36px"></span></td><td><span class="sk-block" style="width:52px"></span></td><td><span class="sk-block" style="width:40px"></span></td></tr><tr class="sk-row"><td><span class="sk-block" style="width:150px"></span><br><span class="sk-block" style="width:100px;height:9px;margin-top:8px"></span></td><td><span class="sk-block" style="width:40px"></span></td><td><span class="sk-block" style="width:64px"></span></td><td><span class="sk-block" style="width:30px"></span></td><td><span class="sk-block" style="width:60px"></span></td><td><span class="sk-block" style="width:44px"></span></td><td><span class="sk-block" style="width:70px"></span></td><td><span class="sk-block" style="width:36px"></span></td><td><span class="sk-block" style="width:52px"></span></td><td><span class="sk-block" style="width:40px"></span></td><td><span class="sk-block" style="width:64px"></span></td></tr><tr class="sk-row"><td><span class="sk-block" style="width:150px"></span><br><span class="sk-block" style="width:100px;height:9px;margin-top:8px"></span></td><td><span class="sk-block" style="width:64px"></span></td><td><span class="sk-block" style="width:30px"></span></td><td><span class="sk-block" style="width:60px"></span></td><td><span class="sk-block" style="width:44px"></span></td><td><span class="sk-block" style="width:70px"></span></td><td><span class="sk-block" style="width:36px"></span></td><td><span class="sk-block" style="width:52px"></span></td><td><span class="sk-block" style="width:40px"></span></td><td><span class="sk-block" style="width:64px"></span></td><td><span class="sk-block" style="width:30px"></span></td></tr>
+        <tr class="sk-row"><td><span class="sk-block" style="width:150px"></span><br><span class="sk-block" style="width:100px;height:9px;margin-top:8px"></span></td><td><span class="sk-block" style="width:44px"></span></td><td><span class="sk-block" style="width:70px"></span></td><td><span class="sk-block" style="width:36px"></span></td><td><span class="sk-block" style="width:52px"></span></td><td><span class="sk-block" style="width:40px"></span></td><td><span class="sk-block" style="width:64px"></span></td><td><span class="sk-block" style="width:30px"></span></td><td><span class="sk-block" style="width:60px"></span></td><td><span class="sk-block" style="width:44px"></span></td><td><span class="sk-block" style="width:70px"></span></td><td><span class="sk-block" style="width:40px"></span></td><td><span class="sk-block" style="width:52px"></span></td></tr><tr class="sk-row"><td><span class="sk-block" style="width:150px"></span><br><span class="sk-block" style="width:100px;height:9px;margin-top:8px"></span></td><td><span class="sk-block" style="width:70px"></span></td><td><span class="sk-block" style="width:36px"></span></td><td><span class="sk-block" style="width:52px"></span></td><td><span class="sk-block" style="width:40px"></span></td><td><span class="sk-block" style="width:64px"></span></td><td><span class="sk-block" style="width:30px"></span></td><td><span class="sk-block" style="width:60px"></span></td><td><span class="sk-block" style="width:44px"></span></td><td><span class="sk-block" style="width:70px"></span></td><td><span class="sk-block" style="width:36px"></span></td><td><span class="sk-block" style="width:40px"></span></td><td><span class="sk-block" style="width:52px"></span></td></tr><tr class="sk-row"><td><span class="sk-block" style="width:150px"></span><br><span class="sk-block" style="width:100px;height:9px;margin-top:8px"></span></td><td><span class="sk-block" style="width:36px"></span></td><td><span class="sk-block" style="width:52px"></span></td><td><span class="sk-block" style="width:40px"></span></td><td><span class="sk-block" style="width:64px"></span></td><td><span class="sk-block" style="width:30px"></span></td><td><span class="sk-block" style="width:60px"></span></td><td><span class="sk-block" style="width:44px"></span></td><td><span class="sk-block" style="width:70px"></span></td><td><span class="sk-block" style="width:36px"></span></td><td><span class="sk-block" style="width:52px"></span></td><td><span class="sk-block" style="width:40px"></span></td><td><span class="sk-block" style="width:52px"></span></td></tr><tr class="sk-row"><td><span class="sk-block" style="width:150px"></span><br><span class="sk-block" style="width:100px;height:9px;margin-top:8px"></span></td><td><span class="sk-block" style="width:52px"></span></td><td><span class="sk-block" style="width:40px"></span></td><td><span class="sk-block" style="width:64px"></span></td><td><span class="sk-block" style="width:30px"></span></td><td><span class="sk-block" style="width:60px"></span></td><td><span class="sk-block" style="width:44px"></span></td><td><span class="sk-block" style="width:70px"></span></td><td><span class="sk-block" style="width:36px"></span></td><td><span class="sk-block" style="width:52px"></span></td><td><span class="sk-block" style="width:40px"></span></td><td><span class="sk-block" style="width:40px"></span></td><td><span class="sk-block" style="width:52px"></span></td></tr><tr class="sk-row"><td><span class="sk-block" style="width:150px"></span><br><span class="sk-block" style="width:100px;height:9px;margin-top:8px"></span></td><td><span class="sk-block" style="width:40px"></span></td><td><span class="sk-block" style="width:64px"></span></td><td><span class="sk-block" style="width:30px"></span></td><td><span class="sk-block" style="width:60px"></span></td><td><span class="sk-block" style="width:44px"></span></td><td><span class="sk-block" style="width:70px"></span></td><td><span class="sk-block" style="width:36px"></span></td><td><span class="sk-block" style="width:52px"></span></td><td><span class="sk-block" style="width:40px"></span></td><td><span class="sk-block" style="width:64px"></span></td><td><span class="sk-block" style="width:40px"></span></td><td><span class="sk-block" style="width:52px"></span></td></tr><tr class="sk-row"><td><span class="sk-block" style="width:150px"></span><br><span class="sk-block" style="width:100px;height:9px;margin-top:8px"></span></td><td><span class="sk-block" style="width:64px"></span></td><td><span class="sk-block" style="width:30px"></span></td><td><span class="sk-block" style="width:60px"></span></td><td><span class="sk-block" style="width:44px"></span></td><td><span class="sk-block" style="width:70px"></span></td><td><span class="sk-block" style="width:36px"></span></td><td><span class="sk-block" style="width:52px"></span></td><td><span class="sk-block" style="width:40px"></span></td><td><span class="sk-block" style="width:64px"></span></td><td><span class="sk-block" style="width:30px"></span></td><td><span class="sk-block" style="width:40px"></span></td><td><span class="sk-block" style="width:52px"></span></td></tr>
       </tbody>
     </table>
   </div>
@@ -1200,7 +1205,7 @@ html .site-header { background: var(--tmh-bg); }
       <button onclick="closeRoDetailModal()" style="background:none;border:none;color:var(--muted);font-size:18px;cursor:pointer">&times;</button>
     </div>
 
-    <div id="roDetailSummary" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:.6rem;background:#111;border:1px solid var(--border);border-radius:6px;padding:.7rem .9rem;margin-bottom:1rem;font-size:12px"></div>
+    <div id="roDetailSummary" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:.6rem;background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:.7rem .9rem;margin-bottom:1rem;font-size:12px"></div>
 
     <div style="display:flex;align-items:center;justify-content:space-between;margin:1rem 0 .5rem">
       <div style="font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);font-family:'DM Mono',monospace">Appointment History</div>
@@ -1468,6 +1473,7 @@ var SETTINGS_KEY = 'blinkit_settings_v1';
 // On app init, initLib() populates _libCache from D1 (or localStorage).
 // saveLib() writes to cache + persists async (D1 on live, localStorage in dev).
 var _libCache = null; // null = not yet loaded
+var _libReady = false; // true once initLib has finished
 
 function loadLib() {
   if (_libCache === null) {
@@ -1479,6 +1485,7 @@ function loadLib() {
 
 function saveLib(lib) {
   _libCache = lib;
+  setTimeout(roLedgerBoxRefresh, 0); // a changed weight or qty per box shows in the RO Ledger
   // Always mirror to localStorage for offline/dev fallback
   try { localStorage.setItem(LIB_KEY, JSON.stringify(lib)); } catch(e) {}
   // On live: persist to D1 asynchronously (fire-and-forget with error toast)
@@ -1498,6 +1505,7 @@ function initLib() {
   if (!IS_LIVE) {
     try { _libCache = JSON.parse(localStorage.getItem(LIB_KEY)) || {}; } catch(e) { _libCache = {}; }
     renderLibrary();
+    _libReady = true; roLedgerBoxRefresh();
     return;
   }
   fetch(WORKER_URL + '?action=bk_libLoad')
@@ -1515,11 +1523,13 @@ function initLib() {
         }
       } catch(e) {}
       renderLibrary();
+      _libReady = true; roLedgerBoxRefresh();
     })
     .catch(function() {
       // D1 unreachable — fall back to localStorage silently
       try { _libCache = JSON.parse(localStorage.getItem(LIB_KEY)) || {}; } catch(e) { _libCache = {}; }
       renderLibrary();
+      _libReady = true; roLedgerBoxRefresh();
     });
 }
 function loadSettings() { try { return JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {mfgdate:'01/01/2026'}; } catch(e) { return {mfgdate:'01/01/2026'}; } }
@@ -2451,7 +2461,7 @@ function isModelComplete(m) {
 function cleanKg(v) { var n=parseFloat(String(v||'').replace(',','.')); return n>0?String(n):''; }
 function cleanQty(v) { var n=parseInt(v,10); return n>0?String(n):''; }
 // Pcs/Box of the Inward Label Generator (SKU master), by exact internal SKU. A qty typed here wins over it.
-var _smQty={};
+var _smQty={}, _smReady=''; // '' = still loading, 'ok', 'failed'
 function qtyBoxOf(m) { return cleanQty(m.qtyBox)||_smQty[String(m.model||'').trim().toUpperCase()]||''; }
 function setQtyBox(id,m) { var el=document.getElementById(id); el.value=m.qtyBox||''; el.placeholder=_smQty[String(m.model||'').trim().toUpperCase()]||'Qty'; }
 function loadSmQty() {
@@ -2460,9 +2470,11 @@ function loadSmQty() {
       var k=String(r.internal_sku||'').trim().toUpperCase(), q=cleanQty(r.qty_per_box);
       if(k&&q) _smQty[k]=((k in _smQty)&&_smQty[k]!==q)?'':q;   // two different values: show none
     });
+    _smReady='ok';
     _smQty['HHDF-1475']='80';   // Blinkit box: 80 (Naimuddin, 2-Jan-2027); the Inward Label Generator says 24
     renderLibrary();
-  }).catch(function(){});
+    roLedgerBoxRefresh();
+  }).catch(function(){ _smReady='failed'; roLedgerBoxRefresh(); });
 }
 function renderLibrary() {
   var lib=loadLib();
@@ -4212,7 +4224,7 @@ var _roLedgerDnMap = {}; // ro_number -> array of Discrepancy Note records (item
 
 function roLedgerLoad() {
   document.getElementById('roLedgerTbody').innerHTML =
-    skRows(11, 6);
+    skRows(13, 6);
 
   Promise.all([
     fetch(WORKER_URL + '?action=blinkitListRoLog').then(function(r){
@@ -4268,7 +4280,7 @@ function roLedgerLoad() {
     .catch(function(err){
       skClear();
       document.getElementById('roLedgerTbody').innerHTML =
-        '<tr><td colspan="11" style="padding:3rem;text-align:center;color:var(--rd);font-size:11px">Failed to load: '+err.message+'</td></tr>';
+        '<tr><td colspan="13" style="padding:3rem;text-align:center;color:var(--rd);font-size:11px">Failed to load: '+err.message+'</td></tr>';
     });
 }
 
@@ -4360,6 +4372,53 @@ function roLedgerItemStats(row) {
     var totalQty = items.reduce(function(sum, it){ return sum + (parseInt(it.qty) || 0); }, 0);
     return { count: items.length, totalQty: totalQty };
   } catch(e) { return { count: 0, totalQty: 0 }; }
+}
+
+// ── Boxes and weight of a shipment (2-Jan-2027) ──
+// Boxes = qty / pcs per box, rounded up for each SKU. Weight = boxes x weight of one box
+// (a part-filled box counts as a full one). Both values come from the Blinkit Mapped SKUs.
+// A SKU without the value gives null ("Missing"), never a guess.
+function roBoxOf(skuId, qty) {
+  var id = String(skuId || ''), n = parseInt(qty) || 0;
+  var m = id ? Object.values(loadLib()).filter(function(x){ return (x.blSkus||[]).map(String).indexOf(id) !== -1; })[0] : null;
+  var per = m ? parseInt(qtyBoxOf(m)) || 0 : 0, kg = m ? parseFloat(cleanKg(m.weight)) || 0 : 0;
+  var boxes = !n ? 0 : (per ? Math.ceil(n / per) : null);
+  return { name: m ? m.model : id, per: per, boxes: boxes,
+    kg: boxes === 0 ? 0 : (boxes !== null && kg ? boxes * kg : null), noKg: !!n && !kg, part: !!(per && n % per) };
+}
+function roBoxTotals(items) {
+  var t = { any: false, boxes: 0, kg: 0, noBox: [], noKg: [] };
+  (items || []).forEach(function(it){
+    var b = roBoxOf(it.skuId || it.item_id, it.qty);
+    t.any = true;
+    if (b.boxes === null) { t.boxes = null; t.noBox.push(b.name || 'Unknown SKU'); } else if (t.boxes !== null) t.boxes += b.boxes;
+    if (b.noKg) t.noKg.push(b.name || 'Unknown SKU');
+    if (b.kg === null) t.kg = null; else if (t.kg !== null) t.kg += b.kg;
+  });
+  return t;
+}
+function roKgText(kg) { return (Math.round(kg * 100) / 100) + ' kg'; }
+function roBoxMissing(why) { return '<span style="color:#ffb74d;font-size:11px;font-weight:700;cursor:help;white-space:nowrap" title="'+esc(why)+'">&#9888; Missing</span>'; }
+// The two values as ready HTML, for the ledger row and the RO detail.
+function roBoxCells(items) {
+  var dash = '<span style="color:var(--muted)">\u2014</span>';
+  if (!items || !items.length) return { boxes: dash, kg: dash, line: '' };
+  if (_smReady === 'failed') { var f = '<span style="color:var(--muted);cursor:help" title="Box data did not load, please refresh">\u2014</span>'; return { boxes: f, kg: f, line: '' }; }
+  if (!_smReady || !_libReady) { var w = '<span class="sk-block" style="width:36px"></span>'; return { boxes: w, kg: w, line: w }; }
+  var t = roBoxTotals(items);
+  var why = (t.noBox.length ? 'Qty per box missing: ' + t.noBox.join(', ') : '') + (t.noKg.length ? (t.noBox.length ? '. ' : '') + 'Weight missing: ' + t.noKg.join(', ') : '');
+  return { boxes: t.boxes === null ? roBoxMissing('Qty per box missing: ' + t.noBox.join(', ')) : String(t.boxes),
+    kg: t.kg === null ? roBoxMissing(why) : roKgText(t.kg),
+    line: why ? roBoxMissing(why).replace('Missing', 'Box data missing') : t.boxes + (t.boxes === 1 ? ' box' : ' boxes') + ' \u00b7 ' + roKgText(t.kg) };
+}
+function roCreatedItems(created) {
+  try { return JSON.parse((created && created.items_json) || '[]') || []; } catch(e) { return []; }
+}
+// Box data and ledger load separately: redraw once the box data is there.
+function roLedgerBoxRefresh() {
+  if (!_roLedgerGroups || !_roLedgerGroups.length) return;
+  roLedgerRender();
+  if (_roDetailCurrent && document.getElementById('roDetailItems').innerHTML) roLedgerRenderItems();
 }
 
 // Returns the latest appointment date as a Date object (midnight,
@@ -4518,7 +4577,7 @@ function roLedgerRender() {
       : view === 'active' ? 'No active shipments right now.'
       : 'No ROs are waiting for an appointment.';
     document.getElementById('roLedgerTbody').innerHTML =
-      '<tr><td colspan="11" style="padding:3rem;text-align:center;color:var(--muted);font-size:11px">' + emptyMsg + '</td></tr>';
+      '<tr><td colspan="13" style="padding:3rem;text-align:center;color:var(--muted);font-size:11px">' + emptyMsg + '</td></tr>';
     document.getElementById('roLedgerPagerControls').style.display = 'none';
     return;
   }
@@ -4552,6 +4611,8 @@ function roLedgerRender() {
     var totalQty = stats.count > 0 ? stats.totalQty : (inv ? (inv.total_qty || 0) : 0);
     var skuText = skuCount > 0 ? skuCount : '<span style="color:var(--muted)">\u2014</span>';
     var qtyText = totalQty > 0 ? totalQty : '<span style="color:var(--muted)">\u2014</span>';
+
+    var boxCells = roBoxCells(roCreatedItems(created));
 
     // Warehouse / Created date: same fallback — RO email first, invoice
     // record second, for ROs that only exist because an invoice was
@@ -4629,11 +4690,14 @@ function roLedgerRender() {
     return '<tr style="border-bottom:1px solid var(--border);cursor:pointer" onclick="roLedgerOpenDetail(\''+roEsc+'\')">'
       + '<td style="padding:.9rem 1rem;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><span title="Download Label" style="cursor:pointer;color:var(--muted);margin-right:6px" onclick="event.stopPropagation();roLedgerDownloadLabel(\''+roEsc+'\')">&#127991;&#65039;</span>'+invNoCell+'</td>'
       + '<td style="padding:.9rem 1rem;font-family:\'DM Mono\',monospace;white-space:nowrap">'+esc(g.ro_number)
-        + ' <span title="Copy RO Number" style="cursor:pointer;color:var(--muted)" onclick="event.stopPropagation();roLedgerCopyRoNumber(\''+roEsc+'\',this)">&#128203;</span></td>'
+        + ' <span title="Copy RO Number" style="cursor:pointer;color:var(--muted)" onclick="event.stopPropagation();roLedgerCopyRoNumber(\''+roEsc+'\',this)">&#128203;</span>'
+        + '<div class="ro-phone-box">'+boxCells.line+'</div></td>'
       + '<td style="padding:.9rem 1rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(createdDisplay||'\u2014')+'</td>'
       + '<td style="padding:.9rem 1rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="'+esc(whDisplay||'')+'">'+esc(whDisplay||'\u2014')+'</td>'
       + '<td style="padding:.9rem 1rem;text-align:center">'+skuText+'</td>'
       + '<td style="padding:.9rem 1rem;text-align:center">'+qtyText+'</td>'
+      + '<td style="padding:.9rem .5rem;text-align:center;white-space:nowrap">'+boxCells.boxes+'</td>'
+      + '<td style="padding:.9rem .5rem;text-align:center;white-space:nowrap">'+boxCells.kg+'</td>'
       + '<td style="padding:.9rem 1rem;text-align:center">'+recvCell+'</td>'
       + '<td style="padding:.9rem 1rem;text-align:right;white-space:nowrap">'+cnCell+'</td>'
       + '<td style="padding:.9rem 1rem;text-align:center">'+cnQtyCell+'</td>'
@@ -4651,7 +4715,7 @@ function roLedgerRender() {
 function roLedgerFillerRows(count) {
   if (count <= 0) return '';
   var cell = '<td style="padding:.9rem 1rem">&nbsp;</td>';
-  var row = '<tr aria-hidden="true" style="border-bottom:1px solid var(--border)">' + cell.repeat(11) + '</tr>';
+  var row = '<tr aria-hidden="true" style="border-bottom:1px solid var(--border)">' + cell.repeat(13) + '</tr>';
   return row.repeat(count);
 }
 
@@ -4827,6 +4891,8 @@ function roLedgerOpenDetail(roNumber) {
     + summaryField('Created', createdDisplay ? esc(createdDisplay) : null)
     + summaryField('No. of SKU', skuCount > 0 ? skuCount : null)
     + summaryField('Total Qty', totalQty > 0 ? totalQty : null)
+    + summaryField('Total Boxes', null, 'roDetailBoxes')
+    + summaryField('Total Weight', null, 'roDetailKg')
     + summaryField('Received Qty', recvQtyValueHtml, 'roDetailRecvValue')
     + summaryField('Gatepass', gatepass ? (esc(gatepass.gatepass_code) + ' <span style="color:var(--muted);font-weight:400">('+esc(gatepass.status||'')+')</span>') : null);
 
@@ -5337,7 +5403,7 @@ function roLedgerRenderItems() {
   if (items.length) {
     parseBtn.textContent = '↻ Re-parse from Excel';
     parseBtn.style.display = xlsxAttachment ? 'inline-block' : 'none';
-    document.getElementById('roDetailItems').innerHTML = roLedgerBuildItemsTableHtml(g, items, false);
+    roDetailShowItems(g, items, false);
     return;
   }
 
@@ -5375,7 +5441,7 @@ function roLedgerRenderItems() {
 
   if (cachedItems && cachedItems.length) {
     var normalizedCached = cachedItems.map(function(it){ return { skuId: it.item_id, qty: it.qty, upc: it.upc, mrp: it.mrp }; });
-    document.getElementById('roDetailItems').innerHTML = roLedgerBuildItemsTableHtml(g, normalizedCached, true);
+    roDetailShowItems(g, normalizedCached, true);
     return;
   }
 
@@ -5398,7 +5464,7 @@ function roLedgerRenderItems() {
         return;
       }
       var normalized = invItems.map(function(it){ return { skuId: it.item_id, qty: it.qty, upc: it.upc, mrp: it.mrp }; });
-      document.getElementById('roDetailItems').innerHTML = roLedgerBuildItemsTableHtml(g, normalized, true);
+      roDetailShowItems(g, normalized, true);
     })
     .catch(function(){
       if (_roDetailCurrent !== g) return;
@@ -5412,6 +5478,12 @@ function roLedgerRenderItems() {
 // the real per-SKU DN/Recv qty from every Discrepancy Note filed against
 // this RO (summed by UPC). Used for both the RO-email item source and the
 // invoice-fallback source so neither path duplicates the DN math.
+function roDetailShowItems(g, items, fromInvoiceFallback) {
+  document.getElementById('roDetailItems').innerHTML = roLedgerBuildItemsTableHtml(g, items, fromInvoiceFallback);
+  var c = roBoxCells(items);
+  document.getElementById('roDetailBoxes').innerHTML = c.boxes;
+  document.getElementById('roDetailKg').innerHTML = c.kg;
+}
 function roLedgerBuildItemsTableHtml(g, items, fromInvoiceFallback) {
   var dnRecords = _roLedgerDnMap[g.ro_number] || [];
   var shortByUpc = {};
@@ -5437,17 +5509,20 @@ function roLedgerBuildItemsTableHtml(g, items, fromInvoiceFallback) {
   var fullyAcceptedNoDn = !hasDnData && invReceived !== null && invSent !== null && invReceived === invSent;
 
   return (fromInvoiceFallback ? '<div style="color:var(--muted);font-size:10px;margin-bottom:.4rem">No RO-created email on file — showing items from the invoice instead.</div>' : '')
-    + '<table style="width:100%;border-collapse:collapse;font-size:11px">'
+    + '<div style="overflow-x:auto"><table style="width:100%;min-width:560px;border-collapse:collapse;font-size:11px">'
     + '<thead><tr>'
     + '<th style="text-align:left;padding:.3rem;color:var(--muted)">SKU Name</th>'
     + '<th style="text-align:left;padding:.3rem;color:var(--muted)">Item ID</th>'
     + '<th style="text-align:left;padding:.3rem;color:var(--muted)">UPC</th>'
     + '<th style="text-align:right;padding:.3rem;color:var(--muted)">Sent Qty</th>'
+    + '<th style="text-align:right;padding:.3rem;color:var(--muted)" title="Sent Qty / pcs per box, rounded up">Boxes</th>'
+    + '<th style="text-align:right;padding:.3rem;color:var(--muted)" title="Boxes x weight of one box. A part-filled box counts as a full one.">Weight</th>'
     + '<th style="text-align:right;padding:.3rem;color:var(--muted)" title="This SKU\'s own short/rejected qty, summed across every Discrepancy Note filed against this RO">DN Qty</th>'
     + '<th style="text-align:right;padding:.3rem;color:var(--muted)" title="Sent Qty minus DN Qty">Recv Qty</th>'
     + '</tr></thead><tbody>'
     + items.map(function(it){
         var skuName = roLedgerFindSkuName(it.skuId);
+        var box = roBoxCells([it]), bx = roBoxOf(it.skuId, it.qty);
         var sentQty = parseInt(it.qty) || 0;
         var short = shortByUpc[it.upc] || 0;
         var dnDisplay = hasDnData ? short : (fullyAcceptedNoDn ? 0 : '—');
@@ -5457,11 +5532,13 @@ function roLedgerBuildItemsTableHtml(g, items, fromInvoiceFallback) {
           + '<td style="padding:.3rem">'+esc(it.skuId||'—')+'</td>'
           + '<td style="padding:.3rem">'+esc(it.upc||'—')+'</td>'
           + '<td style="padding:.3rem;text-align:right">'+esc(it.qty||0)+'</td>'
+          + '<td style="padding:.3rem;text-align:right;white-space:nowrap">'+box.boxes+(bx.per ? '<div style="color:var(--muted);font-size:10px">'+bx.per+' pcs / box'+(bx.part ? '<br>1 part-filled' : '')+'</div>' : '')+'</td>'
+          + '<td style="padding:.3rem;text-align:right;white-space:nowrap">'+box.kg+'</td>'
           + '<td style="padding:.3rem;text-align:right">'+esc(dnDisplay)+'</td>'
           + '<td style="padding:.3rem;text-align:right">'+esc(recvDisplay)+'</td>'
           + '</tr>';
       }).join('')
-    + '</tbody></table>';
+    + '</tbody></table></div>';
 }
 
 // Core parse+save logic — fetches the given RO's Excel attachment on
