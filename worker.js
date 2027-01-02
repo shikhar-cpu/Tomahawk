@@ -13268,6 +13268,11 @@ async function srAction(env, user, b) {
     if (unsafe) return { ok: false, error: unsafe };
   }
   if (kind === 'approve' && (b.foc === true || b.spare === true) && (await srMcfOpen(env.DB, row.claim_id)).length) return { ok: false, error: SR_MCF_OPEN_MSG };
+  // A free part out of warranty needs Free service (checked here too, not only on screen)
+  if (kind === 'approve' && b.foc === true && !srIsFree(row)) {
+    await ensureRepairPaymentsTable(env.DB);
+    if (!(await rpIsWaived(env.DB, row.claim_id))) return { ok: false, error: 'Free parts only under warranty, for a delivery issue, or after Free service' };
+  }
   let rebookOf = null;   // set when this approve re-books a courier-cancelled pickup
   let focInsteadOf = null;   // set when an FOC part goes out instead of re-booking a cancelled pickup (10-Dec-2026)
   const msg = String(b.message || '').trim().slice(0, 1500);
@@ -13482,7 +13487,11 @@ async function srMcfRequest(env, user, b) {
   if (/^NV-/.test(row.claim_id)) return { ok: false, error: 'Verify the order first (Verify order tab)' };
   if (SR_FINAL.includes(row.status)) return { ok: false, error: 'This request is closed' };
   if (srHoldBlocks(row, user)) return { ok: false, error: 'On hold by Shikhar' };
-  if (!['Under warranty', 'Delivery issue'].includes(row.warranty_status)) return { ok: false, error: 'Free parts only under warranty or for a delivery issue' };
+  // Out of warranty: a free part only after Admin / Shikhar marked the request Free service
+  if (!srIsFree(row)) {
+    await ensureRepairPaymentsTable(env.DB);
+    if (!(await rpIsWaived(env.DB, row.claim_id))) return { ok: false, error: 'Free parts only under warranty, for a delivery issue, or after Free service' };
+  }
   if (row.case_id) {
     const old = await env.DB.prepare('SELECT courier, track_stage, track_status, scan_info, received_at, delhivery_ok, cancelled_at FROM delhivery_orders WHERE order_id = ? ORDER BY id DESC LIMIT 1').bind(row.case_id).first();
     if (!old || !srPickupDead(old)) return { ok: false, error: 'This request already has a case (' + row.case_id + ')' };
@@ -16310,6 +16319,7 @@ async function rpWaive(env, user, claimId, reason, undo) {
   const waived = RP_KINDS.filter(k => latest[k] && latest[k].status === 'skipped' && latest[k].doc_type === 'waived');
   if (undo) {
     if (!waived.length) return { ok: false, error: 'This request is not marked Free service.' };
+    if ((await srMcfOpen(env.DB, claimId)).length) return { ok: false, error: SR_MCF_OPEN_MSG };
     for (const k of waived) await env.DB.prepare("UPDATE repair_payments SET status = 'void', checked_at = datetime('now') WHERE id = ?").bind(latest[k].id).run();
     await srAddEvent(env.DB, claimId, { by, kind: 'note', note: 'Free service undone — payments open again' }, {});
     return { ok: true };

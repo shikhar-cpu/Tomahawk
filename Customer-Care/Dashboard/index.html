@@ -4976,6 +4976,7 @@ window.TMSku = (function () {
     document.getElementById('sb-no').addEventListener('click', function () {
       panel.hidden = true; panel.innerHTML = '';
       if (sb.mode === 'foc' || sb.mode === 'pickup') document.querySelectorAll('#req-approve, #req-foc, #req-rebook, #req-newaddr, #req-askself, #req-self').forEach(function (b) { b.style.display = ''; });
+      var wf = document.getElementById('req-foc'); if (wf && !isFreeReq(sb.r) && !payWaived(payState)) wf.style.display = 'none';
       if (sb.mode === 'spare') document.querySelectorAll('#req-spare').forEach(function (b) { b.style.display = ''; });
       sb.btn.style.display = ''; sb.btn.disabled = false; sb.btn.innerHTML = sb.rebook ? 'Re-book pickup' : sb.mode === 'pickup' ? 'Book Pickup' : sb.mode === 'spare' ? 'Dispatch spare part' : sb.mode === 'foc' ? 'Send FOC part' : sb.mode === 'resend' ? 'Send back again &#8594;' : 'Send back &#8594;';
       sb = null;
@@ -7286,7 +7287,8 @@ window.TMSku = (function () {
         .replace(/^/, '<button type="button" class="case-act primary" id="req-askself">' + (selfAsked(r) ? 'Ask for self ship again' : 'Ask for self ship') + '</button>') +
         '<button type="button" class="case-act" id="req-self">Customer self-shipped</button>';
       // Free part: under warranty and delivery issues, also instead of re-booking a cancelled pickup
-      if ((open || (dead && !fin)) && !nv && !oow && !mcfOpenList(r).length) q += '<button type="button" class="case-act' + (mcfT ? ' soft-lock' : '') + '" id="req-foc"' +
+      // Out of warranty it stays hidden until the payments load and show Free service
+      if ((open || (dead && !fin)) && !nv && !mcfOpenList(r).length) q += '<button type="button" class="case-act' + (mcfT ? ' soft-lock' : '') + '" id="req-foc"' + (oow ? ' style="display:none"' : '') +
         (mcfT || (r.case_id ? ' title="Send the part instead of re-booking the cancelled pickup ' + esc(r.case_id) + '"' : '')) + '>Send FOC part</button>';
       // Ask for video (30-Dec-2026): same link and same conditions as "Ask again" under Photos & video
       if (['closed', 'not_covered'].indexOf(r.status) === -1 && !r.case_id && !sent) q += '<button type="button" class="case-act" id="req-video">&#127909; Ask for video</button>';
@@ -8982,6 +8984,7 @@ window.TMSku = (function () {
       renderFinal(r, payState.final, res.checkError);
       renderPaySummary();
       if (stepsCtx && stepsCtx.r && stepsCtx.r.claim_id === r.claim_id) { stepsCtx.pay = payState; drawSteps(); }
+      var foc = document.getElementById('req-foc'); if (foc && payWaived(payState)) foc.style.display = '';
       // Legacy: requests billed before two-step billing (single repair payment, already paid) stay unlocked
       setApproveLock(payWaived(payState) || (payState.logistics && payState.logistics.status === 'paid') ||
         (!payState.logistics && payState.repair && payState.repair.status === 'paid'));
