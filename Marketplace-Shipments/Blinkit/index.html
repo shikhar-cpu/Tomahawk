@@ -934,14 +934,16 @@ html .site-header { background: var(--tmh-bg); }
           </div>
           <div class="field" style="margin:0"><label class="field-lbl">Sales Package <span style="font-size:10px;color:var(--muted)">(max 120 chars)</span></label><input type="text" id="lib-sales" maxlength="120" oninput="updateLibPreview()"></div>
           <div class="field" style="margin:0">
-            <label class="field-lbl">Dimensions (L&times;B&times;H cm)</label>
-            <div style="display:flex;align-items:center;gap:6px">
+            <label class="field-lbl">Dimensions (L&times;B&times;H cm) &amp; Weight (kg)</label>
+            <div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px">
               <input type="text" id="lib-dim-l" placeholder="L" maxlength="5" style="width:60px;text-align:center" oninput="updateLibPreview()">
               <span style="color:var(--muted)">&times;</span>
               <input type="text" id="lib-dim-b" placeholder="B" maxlength="5" style="width:60px;text-align:center" oninput="updateLibPreview()">
               <span style="color:var(--muted)">&times;</span>
               <input type="text" id="lib-dim-h" placeholder="H" maxlength="5" style="width:60px;text-align:center" oninput="updateLibPreview()">
               <span style="font-size:11px;color:var(--muted)">cm</span>
+              <input type="text" inputmode="decimal" id="lib-weight" placeholder="Weight" maxlength="6" style="width:70px;text-align:center;margin-left:8px">
+              <span style="font-size:11px;color:var(--muted)">kg</span>
             </div>
           </div>
 
@@ -1301,14 +1303,16 @@ html .site-header { background: var(--tmh-bg); }
     <div class="field"><label class="field-lbl">MRP (Rs.)</label><input type="text" id="mm-mrp" placeholder="e.g. 2999"></div>
     <div class="field"><label class="field-lbl">Sales Package <span style="color:#e05555">*</span> <span style="color:var(--muted);font-size:10px">(max 120 chars)</span></label><input type="text" id="mm-sales" placeholder="e.g. Cordless Drill with 2 Batteries" maxlength="120"></div>
     <div class="field">
-      <label class="field-lbl">Dimensions (L&times;B&times;H cm)</label>
-      <div style="display:flex;align-items:center;gap:4px">
+      <label class="field-lbl">Dimensions (L&times;B&times;H cm) &amp; Weight (kg)</label>
+      <div style="display:flex;align-items:center;flex-wrap:wrap;gap:4px">
         <input type="text" id="mm-dim-l" placeholder="L" maxlength="4" style="width:60px;text-align:center">
         <span style="color:var(--muted)">&times;</span>
         <input type="text" id="mm-dim-b" placeholder="B" maxlength="4" style="width:60px;text-align:center">
         <span style="color:var(--muted)">&times;</span>
         <input type="text" id="mm-dim-h" placeholder="H" maxlength="4" style="width:60px;text-align:center">
         <span style="font-size:11px;color:var(--muted)">cm</span>
+        <input type="text" inputmode="decimal" id="mm-weight" placeholder="Weight" maxlength="6" style="width:70px;text-align:center;margin-left:8px">
+        <span style="font-size:11px;color:var(--muted)">kg</span>
       </div>
     </div>
     <div class="field"><label class="field-lbl">Mfg Date</label><input type="text" id="mm-mfgdate" placeholder="e.g. 01/01/2026"></div>
@@ -2260,7 +2264,7 @@ function confirmInlineRow(i) {
 
   lib[modelName]={
     model:modelName, category:cat, mrp:mrp, sales:sales,
-    dims:dims, mfgdate:mfg, brand:brand,
+    dims:dims, weight:((existing||{}).weight||''), mfgdate:mfg, brand:brand,
     colors:colors, blSkus:blSkus, upcMap:upcMap
   };
   saveLib(lib);
@@ -2436,6 +2440,7 @@ function isModelComplete(m) {
   return true;
 }
 
+function cleanKg(v) { var n=parseFloat(String(v||'').replace(',','.')); return n>0?String(n):''; }
 function renderLibrary() {
   var lib=loadLib();
   var q=(document.getElementById('libSearch').value||'').toLowerCase();
@@ -2466,7 +2471,7 @@ function renderLibrary() {
           +'<div class="sku-itemid" title="'+itemIds.join(', ')+'">'+(itemIdLabel||'—')+'</div>'
         +'</div>'
         +'<div class="sku-sub">'+(m.category||'—')+' · Rs.'+m.mrp+' · '+m.colors.join(', ')+'</div>'
-        +(m.dims?'<div class="sku-sub">Box '+String(m.dims).replace(/</g,'&lt;').replace(/\s*x\s*/gi,' × ').replace(/\s*cm\s*$/i,' cm')+'</div>':'')
+        +((m.dims||m.weight)?'<div class="sku-sub" style="white-space:normal">Box '+[m.dims?String(m.dims).replace(/</g,'&lt;').replace(/\s*x\s*/gi,' × ').replace(/\s*cm\s*$/i,' cm'):'',m.weight?cleanKg(m.weight)+' kg':''].filter(Boolean).join(' · ')+'</div>':'')
       +'</div>'
       +'<div style="display:flex;gap:4px;flex-shrink:0">'
         +'<button class="icon-btn" onclick="event.stopPropagation();openLibMode(\''+safeModel+'\',\'preview\')" style="font-size:11px;'+(isPreview?'border-color:var(--accent);color:var(--accent)':'')+'">&#128065;</button>'
@@ -2552,6 +2557,7 @@ function openLibDetail(modelName) {
   document.getElementById('lib-dim-l').value=dims[0]||'';
   document.getElementById('lib-dim-b').value=dims[1]||'';
   document.getElementById('lib-dim-h').value=dims[2]||'';
+  document.getElementById('lib-weight').value=m.weight||'';
   document.getElementById('lib-mfgdate').value=m.mfgdate||'';
   document.getElementById('lib-brand').value=m.brand||'tomahawk';
   document.getElementById('lib-color-input').value='';
@@ -2696,6 +2702,7 @@ function saveLibInlineEdit(){
     mrp:document.getElementById('lib-mrp').value.trim(),
     sales:document.getElementById('lib-sales').value.trim(),
     dims:(l&&b&&h)?l+'x'+b+'x'+h+'cm':'',
+    weight:cleanKg(document.getElementById('lib-weight').value),
     mfgdate:document.getElementById('lib-mfgdate').value.trim(),
     brand:document.getElementById('lib-brand').value,
     colors:displayColors.length?[...new Set(displayColors)]:_libColors.slice(),
@@ -2750,6 +2757,7 @@ function openModelModal(modelName) {
     document.getElementById('mm-dim-l').value=dims[0]||'';
     document.getElementById('mm-dim-b').value=dims[1]||'';
     document.getElementById('mm-dim-h').value=dims[2]||'';
+    document.getElementById('mm-weight').value=m.weight||'';
     document.getElementById('mm-mfgdate').value=m.mfgdate||'';
     document.getElementById('mm-brand').value=m.brand||'tomahawk';
     _modalColors=(m.colors||[]).slice();
@@ -2765,7 +2773,7 @@ function openModelModal(modelName) {
     document.getElementById('mm-model').value='';
     document.getElementById('mm-model').readOnly=false;
     document.getElementById('mm-model').style.opacity='1';
-    ['mm-category','mm-mrp','mm-sales','mm-dim-l','mm-dim-b','mm-dim-h'].forEach(function(id){ document.getElementById(id).value=''; });
+    ['mm-category','mm-mrp','mm-sales','mm-dim-l','mm-dim-b','mm-dim-h','mm-weight'].forEach(function(id){ document.getElementById(id).value=''; });
     var settings=loadSettings();
     document.getElementById('mm-mfgdate').value=settings.mfgdate||'01/01/2026';
     document.getElementById('mm-brand').value='tomahawk';
@@ -2870,7 +2878,7 @@ function saveModel() {
   });
   lib[modelName]={model:modelName,category:document.getElementById('mm-category').value.trim(),
     mrp:document.getElementById('mm-mrp').value.trim(),sales:document.getElementById('mm-sales').value.trim(),
-    dims:dims,mfgdate:document.getElementById('mm-mfgdate').value.trim(),
+    dims:dims,weight:cleanKg(document.getElementById('mm-weight').value),mfgdate:document.getElementById('mm-mfgdate').value.trim(),
     brand:document.getElementById('mm-brand').value,colors:_modalColors.slice(),
     blSkus:blSkuStrings, upcMap:upcMap};
   saveLib(lib); closeModelModal(); renderLibrary();
@@ -2887,10 +2895,10 @@ function saveModel() {
 // ── LIBRARY IMPORT / EXPORT ──
 function exportLibraryCSV() {
   var lib=loadLib();
-  var rows=[['Model','Category','MRP','Sales Package','Dimensions','Mfg Date','Brand','Colors','BL SKUs'].join(',')];
+  var rows=[['Model','Category','MRP','Sales Package','Dimensions','Weight (kg)','Mfg Date','Brand','Colors','BL SKUs'].join(',')];
   Object.values(lib).forEach(function(m){
     rows.push(['"'+(m.model||'')+'"','"'+(m.category||'')+'"','"'+(m.mrp||'')+'"',
-      '"'+(m.sales||'').replace(/"/g,'""')+'"','"'+(m.dims||'')+'"','"'+(m.mfgdate||'')+'"',
+      '"'+(m.sales||'').replace(/"/g,'""')+'"','"'+(m.dims||'')+'"','"'+(m.weight||'')+'"','"'+(m.mfgdate||'')+'"',
       '"'+(m.brand||'')+'"','"'+(m.colors||[]).join(';')+'"','"'+(m.blSkus||[]).join(';')+'"'].join(','));
   });
   downloadBlob(rows.join('\n'),'tomahawk_model_library.csv','text/csv');
@@ -2905,6 +2913,7 @@ function importLibraryCSV(input) {
         var modelName=(row['Model']||'').trim(); if(!modelName) return;
         lib[modelName]={model:modelName,category:(row['Category']||'').trim(),mrp:(row['MRP']||'').trim(),
           sales:(row['Sales Package']||'').trim(),dims:(row['Dimensions']||'').trim(),
+          weight:cleanKg(row['Weight (kg)']||(lib[modelName]||{}).weight),
           mfgdate:(row['Mfg Date']||'').trim(),brand:(row['Brand']||'tomahawk').trim(),
           colors:(row['Colors']||'').split(';').map(function(s){return s.trim();}).filter(Boolean),
           blSkus:(row['BL SKUs']||'').split(';').map(function(s){return s.trim();}).filter(Boolean)};
