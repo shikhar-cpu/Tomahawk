@@ -2230,6 +2230,7 @@ const ACTION_TIERS = {
   returnOtpSave: 'public', // Return OTP Watcher extension — checked by X-Otp-Key == env.ROTP_KEY inside the handler (12-Dec-2026)
   returnOtpToday: 'public', // OTPs + log — needs X-Otp-Key (checked in handler)
   returnOtpView: 'public', // /Return-OTP/ page from the WhatsApp link — needs the secret token k (checked in handler)
+  ccProductPhoto: 'public', // product picture taken by staff, for <img> (which can't send a login): unguessable key, product only (02-Jan-2027)
   isOpen: 'public', // WhatsApp bot (Zoho GC webhook) — is customer care open right now? No data, just true/false
   scannerLogin: 'public', // legacy phone-app login, not yet migrated to portal auth
   scannerListPickers: 'public', // phone app's name-picker list — read-only, usernames only
@@ -2493,7 +2494,7 @@ const ACTION_TIERS = {
   // — Reverse pickup: mark a parcel as received at the warehouse. —
   delhiveryMarkReceived: 'manager_up', delhiveryMarkRefunded: 'manager_up',
   // — Scan Returns page (28-Dec-2026): Field Operations scans a parcel in = "Arrived" only, never Received. —
-  ccScanParcel: 'scanner_app', ccScanArrive: 'scanner_app', ccScanToday: 'scanner_app', ccScanRead: 'scanner_app', ccScanPhotos: 'scanner_app', ccRepairHand: 'scanner_app', ccProblemSave: 'scanner_app',
+  ccScanParcel: 'scanner_app', ccScanArrive: 'scanner_app', ccScanToday: 'scanner_app', ccScanRead: 'scanner_app', ccScanPhotos: 'scanner_app', ccProductPhotoAdd: 'scanner_app', ccRepairHand: 'scanner_app', ccProblemSave: 'scanner_app',
   ccProblemList: 'viewer_read', ccProblemFiles: 'viewer_read', ccProblemUpdate: 'manager_up', ccProblemText: 'manager_up',   // courier complaints (29-Dec-2026)
   // — CC inward (05-Dec-2026): received units → one UC PO a day (CCR/DDMMYY), made by hand from Approvals. —
   ccInwardList: 'viewer_read', ccInwardTrail: 'viewer_read', ccInwardSave: 'manager_up', ccInwardRemove: 'manager_up',
@@ -2611,7 +2612,7 @@ const ALWAYS_GATED = new Set(['salUpload', 'salMine', 'salList', 'salGet', 'salS
   'qryList', 'qryFiles', 'qryReply', 'qryReplyDraft', 'qryClose', 'qryReopen',
   'ccShareAdd', 'ccWaSharesList', 'ccClaimAddsList', 'ccGrievanceSync', 'ccGrievanceList', 'ccGrievanceMails', 'ccGrievanceFile', 'ccGrievancePhone', 'ccGrievanceVerdict', 'ccGrievanceReplyDraft', 'ccGrievancePhoneSave', 'ccGrievanceReply', 'ccGrievanceClose', 'ccGrievanceReopen', 'ccGrievanceConnect', 'ccGrievanceMakeRequest', 'ccGrievanceMailbox', 'ccClaimShare', 'ccCaseAddSilent',
   'perfLoad', 'perfOpen', 'perfWorkAdd', 'perfWorkDecide', 'perfSettingSave', 'perfZohoSync',
-  'ccScanParcel', 'ccScanArrive', 'ccScanToday', 'ccScanRead', 'ccScanPhotos', 'ccRepairHand', 'ccPartPhotos', 'ccPartName',
+  'ccScanParcel', 'ccScanArrive', 'ccScanToday', 'ccScanRead', 'ccScanPhotos', 'ccProductPhotoAdd', 'ccRepairHand', 'ccPartPhotos', 'ccPartName',
   'ccProblemSave', 'ccProblemList', 'ccProblemFiles', 'ccProblemUpdate', 'ccProblemText']);  // 23-Dec-2026: Care actions need a login
 
 function getAuthRequirement(act) {
@@ -4674,6 +4675,7 @@ const portalWorker = {
       // ── CUSTOMER CARE OPEN CHECK — used by Chat Bot V1 (Zoho GC webhook) ──
       // Open Mon–Sat, 9:00 AM – 5:00 PM India time. Returns open: true/false
       // so the bot only creates a ticket during working hours.
+      if (request.method === 'GET' && act === 'ccProductPhoto') return await productPhotoGet(env, url.searchParams.get('k'));
       if (act === 'isOpen') {
         const st = customerCareOpenStatus(new Date());
         // &http=1 → HTTP 200 when open, 423 when closed, so a GC Webhook
@@ -8986,9 +8988,10 @@ const portalWorker = {
         //   only a number that is really in our bookings counts. Sends the customer's name (Naimuddin, 28-Dec-2026), never phone or address.
         // Product pictures for Scan Returns, asked for after the list so a scan never waits (Naimuddin, 29-Dec-2026)
         if (act === 'ccScanPhotos') {
-          const [photos, names] = await Promise.all([scanPhotos(env, body.products, body.orders), scanNames(env, body.products)]);
+          const [photos, names] = await Promise.all([scanPhotos(env, body.products, body.orders, body.requests, url.origin), scanNames(env, body.products)]);
           return json({ ok: true, photos, names });
         }
+        if (act === 'ccProductPhotoAdd') return json(await productPhotoAdd(env, body, (await resolveSession(request, env.DB)) || {}, url.origin));
         // Photos of the changed part, for the case in the Dashboard (31-Dec-2026)
         if (act === 'ccPartPhotos') {
           await ensureDelhiveryTable(env.DB);
@@ -11210,12 +11213,39 @@ async function courierComplaints(env, act, body, who, scanBlock) {
       JSON.stringify(files.map(({ base64, ...f }) => f)), new Date(got).toISOString(), who).run();
   return { ok: true, state: 'saved', parcel: { ...view, problem: body.kind } };
 }
+// "BLB-8130_2B-3Ah" → BLB-8130 · "TOMAHAWK CHT-20A 20V Hedge Trimmer" → CHT-20A · "TLL 16" → TLL-16. '' = no model in it, or it is a spare part
+const PHOTO_NOT_MACHINE = /(^|[^a-z])(spr|spare|blades?|guide|bar|chain|battery|charger|housing|nozzle|rod|pole|tripod|cover|switch|motor|board|knob|adapt[eo]r|box|bmc|combo|power-point)(?![a-z])/i;
+function photoModel(t) {
+  t = String(t || '').trim();
+  if (/batter|charger|blade|spare|^spr/i.test(t)) return '';
+  const m = /^([A-Za-z]+(?:-[A-Za-z]+)?[- ]?\d+[A-Za-z]{0,2})(?=$|[-_ ])/.exec(t) || /(?:^|[^\w-])([A-Z]{2,}(?:-[A-Z]+)?[- ]?\d+[A-Z]{0,2})(?=$|[-_ ,|])/.exec(t);
+  return m ? m[1].replace(' ', '-').toUpperCase() : '';
+}
+// Photo of a product that has none on the website, Amazon or Unicommerce: taken once by staff, shown on every case (Naimuddin, 02-Jan-2027)
+const PRODUCT_PHOTO_SQL = "CREATE TABLE IF NOT EXISTS product_photos (product TEXT PRIMARY KEY, k TEXT NOT NULL UNIQUE, jpg TEXT NOT NULL, by_user TEXT, at TEXT DEFAULT (datetime('now')))";
+const photoKey = t => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase();
+async function productPhotoAdd(env, body, user, origin) {
+  const product = photoKey(body.product), pic = String(body.photo || '');
+  if (!product || product.length > 200) return { ok: false, error: 'Product not given' };
+  if (!/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/=]+$/.test(pic) || pic.length > 900000) return { ok: false, error: 'Photo not usable. Take it again.' };
+  const k = crypto.randomUUID().replace(/-/g, '');
+  await env.DB.batch([env.DB.prepare(PRODUCT_PHOTO_SQL), env.DB.prepare(`INSERT INTO product_photos (product, k, jpg, by_user) VALUES (?, ?, ?, ?)
+    ON CONFLICT(product) DO UPDATE SET k = excluded.k, jpg = excluded.jpg, by_user = excluded.by_user, at = datetime('now')`).bind(product, k, pic.slice(pic.indexOf(',') + 1), String(user.username || ''))]);
+  return { ok: true, url: origin + '/?action=ccProductPhoto&k=' + k };
+}
+async function productPhotoGet(env, k) {
+  const gone = () => new Response('Not found', { status: 404, headers: { ...CORS, 'Cache-Control': 'no-store' } });
+  if (!/^[a-f0-9]{32}$/.test(String(k || ''))) return gone();
+  const r = await env.DB.prepare('SELECT jpg FROM product_photos WHERE k = ?').bind(k).first().catch(() => null);
+  return r ? new Response(b64ToBytes(r.jpg), { headers: { ...CORS, 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' } }) : gone();
+}
 // { products: ['TCS-4B', 'A + B'], orders: ['TT4104'] } → { 'TCS-4B': [url], 'A + B': [url, url], TT4104: [url] }
-async function scanPhotos(env, products, orders) {
+// requests: { 'GCGT-20': 'WRN-261209-04' } = a request with that product, so the SKU of the customer's own order can help (02-Jan-2027)
+async function scanPhotos(env, products, orders, requests, origin) {
   const out = {}, list = a => [...new Set((Array.isArray(a) ? a : []).map(x => String(x || '').trim()).filter(x => x && x.length <= 200))].slice(0, 60);
   if (!env.SUPABASE_URL || !env.SUPABASE_SECRET_KEY) return out;
   const want = {};                                        // product text → its SKUs ("A x 2 + B" → A, B)
-  list(products).forEach(p => { want[p] = p.split(/\s\+\s/).map(x => x.replace(/^\d+\s*[x×]\s*|\s*[x×]\s*\d+$|\s*\(.*\)$/gi, '').trim()).filter(x => /^[\w.+/&-]+$/.test(x)).slice(0, 4); });
+  list(products).forEach(p => { want[p] = p.split(/\s\+\s/).map(x => x.replace(/^\d+\s*[x×]\s*|\s*[x×]\s*\d+$|\s*\(.*\)$/gi, '').trim()).filter(x => /^[\w.+/& -]{2,80}$/.test(x)).slice(0, 4); });   // some SKUs have a space: "CPS-3225-Paint Sprayer-CL"
   const ords = list(orders).map(o => o.replace(/[^A-Za-z0-9#-]/g, '')).filter(Boolean);
   const lines = {};
   if (ords.length) {
@@ -11225,9 +11255,19 @@ async function scanPhotos(env, products, orders) {
       if (r.ok) (await r.json()).forEach(x => { if (x.sku) (lines[x.order_name] = lines[x.order_name] || []).push(x.sku); });
     } catch (e) { console.error('scanPhotos orders:', e.message); }
   }
+  const own = {};                                         // product text → SKUs of the customer's order, same machine only (GCGT-20 → GCGT-20A)
+  const asked = Object.entries(requests && typeof requests === 'object' ? requests : {}).filter(([k, id]) => want[k] && /^[A-Za-z0-9-]{4,40}$/.test(String(id))).slice(0, 60);
+  if (asked.length) try {
+    const got = (await env.DB.prepare(`SELECT claim_id, order_skus, confirmed_sku FROM warranty_claims WHERE claim_id IN (${asked.map(() => '?').join(',')})`).bind(...asked.map(a => a[1])).all()).results || [];
+    asked.forEach(([k, id]) => {
+      const c = got.find(x => x.claim_id === id), roots = want[k].map(s => photoModel(s).replace(/(\d)[A-Z]+$/, '$1')).filter(Boolean);
+      own[k] = c ? [c.confirmed_sku, ...String(c.order_skus || '').split(',')].map(x => String(x || '').replace(/\s+x\d+$/, '').trim())
+        .filter(x => x && roots.includes(photoModel(x).replace(/(\d)[A-Z]+$/, '$1'))).slice(0, 3) : [];
+    });
+  } catch (e) { console.error('scanPhotos requests:', e.message); }
   // "TCS-401-Chainsaw-CL-B" has no picture of its own: the same machine without the last -B has one
-  const same = s => s === 'TLP-8005-Bare-Tool' ? 'TLP-8005-Leaf-Picker' : s.replace(/-B$/, '');   // the leaf picker without battery is listed under another name
-  const skus = [...new Set(Object.values(want).concat(Object.values(lines)).flat().flatMap(s => [s, same(s)]))], pic = {};
+  const same = s => s === 'TLP-8005-Bare-Tool' ? 'TLP-8005-Leaf-Picker' : /^TCS-12A(_|$)/.test(s) ? 'TCS-20A-12I_Chainsaw-B' : s.replace(/-B$/, '');   // the leaf picker without battery is listed under another name
+  const skus = [...new Set(Object.values(want).concat(Object.values(lines), Object.values(own)).flat().flatMap(s => [s, same(s)]))], pic = {};
   const parts = [];
   for (let i = 0; i < skus.length; i += 20) parts.push(skus.slice(i, i + 20));   // withItemPhotos takes 20 at a time
   (await Promise.all(parts.map(p => withItemPhotos(env, p.map(sku => ({ sku })))))).flat().forEach(x => { if (x.photo) pic[x.sku] = x.photo; });
@@ -11236,8 +11276,33 @@ async function scanPhotos(env, products, orders) {
     ((await env.DB.prepare(`SELECT uc_sku, image_url FROM sku_master WHERE image_url LIKE 'https://%' AND uc_sku IN (${left.map(() => '?').join(',')})`).bind(...left).all()).results || [])
       .forEach(x => { pic[x.uc_sku] = x.image_url; });
   } catch (e) { console.error('scanPhotos master:', e.message); }
-  const put = (key, a) => { const u = [...new Set(a.map(s => pic[s] || pic[same(s)]).filter(Boolean))].slice(0, 4); if (u.length) out[key] = u; };
+  const has = s => pic[s] || pic[same(s)], put = (key, a) => { const u = [...new Set(a.map(has).filter(Boolean))].slice(0, 4); if (u.length) out[key] = u; };
   Object.entries(want).forEach(([k, a]) => put(k, a));
+  const none = () => Object.keys(want).filter(k => !out[k]);
+  if (none().length) try {                                // the photo our staff took of this product
+    const ks = none();
+    (await env.DB.batch([env.DB.prepare(PRODUCT_PHOTO_SQL), env.DB.prepare(`SELECT product, k FROM product_photos WHERE product IN (${ks.map(() => '?').join(',')})`).bind(...ks.map(photoKey))]))[1].results
+      .forEach(x => ks.forEach(k => { if (photoKey(k) === x.product) out[k] = [origin + '/?action=ccProductPhoto&k=' + x.k]; }));
+  } catch (e) { console.error('scanPhotos own photos:', e.message); }
+  none().forEach(k => put(k, own[k] || []));
+  // Last: another listing of the same model. A kit's picture is fine for the machine alone, never a spare part's or a combo's.
+  const models = [...new Set(none().filter(k => want[k].length < 2).map(photoModel).filter(Boolean))].slice(0, 12);
+  if (models.length) try {
+    const base = env.SUPABASE_URL.replace(/\/$/, '') + '/rest/v1/';
+    const like = (col) => '&or=(' + models.map(m => col + '.ilike.' + encodeURIComponent(m) + '*').join(',') + ')&limit=300';
+    const rows = async path => { const r = await fetch(base + path, { headers: supabaseHeaders(env), signal: AbortSignal.timeout(8000) }); return r.ok ? (await r.json()).map(x => x.sku) : []; };
+    const mine = async () => ((await env.DB.prepare(`SELECT uc_sku, image_url FROM sku_master WHERE image_url LIKE 'https://%' AND (${models.map(() => 'uc_sku LIKE ?').join(' OR ')})`).bind(...models.map(m => m + '%')).all()).results || [])
+      .map(x => { pic[x.uc_sku] = pic[x.uc_sku] || x.image_url; return x.uc_sku; });
+    const near = [...new Set((await Promise.all([rows('shopify_products?select=sku&main_image_url=not.is.null' + like('sku')), rows('amz_listings?select=sku:seller_sku&asin=not.is.null' + like('seller_sku')), mine()])).flat())]
+      .filter(s => s && models.includes(photoModel(s)) && !PHOTO_NOT_MACHINE.test(s));
+    const alike = (a, b) => { let i = 0; while (i < a.length && a[i] === b[i]) i++; return i; };
+    const pickFor = Object.fromEntries(none().filter(k => want[k].length < 2 && models.includes(photoModel(k)))
+      .map(k => [k, near.filter(s => photoModel(s) === photoModel(k)).sort((a, b) => alike(k, b) - alike(k, a)).slice(0, 6)]));
+    const ask = [...new Set(Object.values(pickFor).flat())].filter(s => !pic[s]), groups = [];
+    for (let i = 0; i < ask.length; i += 20) groups.push(ask.slice(i, i + 20));
+    (await Promise.all(groups.map(g => withItemPhotos(env, g.map(sku => ({ sku })))))).flat().forEach(x => { if (x.photo) pic[x.sku] = x.photo; });
+    Object.entries(pickFor).forEach(([k, a]) => { const s = a.find(x => pic[x]); if (s) out[k] = [pic[s]]; });
+  } catch (e) { console.error('scanPhotos model:', e.message); }
   Object.entries(lines).forEach(([k, a]) => put(k, a));
   return out;
 }

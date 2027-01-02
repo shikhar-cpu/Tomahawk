@@ -35,7 +35,7 @@ if ('serviceWorker' in navigator) (() => {
   Scan Returns: Field Operations scans customer care and Shopify parcels that come back to the warehouse. 28-Dec-2026.
   It only saves "Arrived". Admin / Faique still checks the parcel and marks it Received in the Customer Care Dashboard.
   "Report a problem" also notes what is wrong, with photos, for a complaint to the courier (Dashboard and Shopify Orders > Raise dispute).
-  Worker actions: ccRepairHand (Repair Needed: sent for repair / repaired) / ccProblemSave / ccScanPhotos / ccScanParcel / ccScanArrive / ccScanToday / ccScanRead (only the customer's name is sent here, no phone or address).
+  Worker actions: ccRepairHand (Repair Needed: sent for repair / repaired) / ccProblemSave / ccScanPhotos / ccProductPhotoAdd / ccScanParcel / ccScanArrive / ccScanToday / ccScanRead (only the customer's name is sent here, no phone or address).
   Login: the shared tm_session_v1, or the team site's single login (signIn below), same as the hub.
 -->
 <style>
@@ -419,6 +419,7 @@ html.fix-only .fix { background: none; border: 0; padding: 0; } html.fix-only #f
 .rc { display: flex; flex-direction: column; gap: 14px; padding: 16px; border-radius: 14px; background: var(--bg-surface); border: 1px solid var(--border-default); min-width: 0; }
 .rc-t { display: flex; gap: 14px; flex: 1; } .rc-t > div:last-child { flex: 1; min-width: 0; } .rc h3 { font-size: 18px; line-height: 1.25; margin: 8px 0 2px; overflow-wrap: anywhere; } .rc-i { margin-top: 8px; line-height: 1.5; overflow-wrap: anywhere; } .rc-i b { display: block; }
 .rc .pics { flex: none; width: 124px; min-height: 124px; margin: 0; align-content: flex-start; } .rc .pics:empty { display: grid; place-items: center; align-content: center; border-radius: 10px; border: 1px dashed var(--border-strong); } .rc .pics:empty::after { content: "No photo"; color: var(--text-secondary); font-size: 13px; }
+.pics .ph-add { width: 124px; min-height: 124px; display: grid; place-items: center; align-content: center; gap: 6px; padding: 6px; border-radius: 10px; border: 2px dashed var(--border-strong); background: none; color: var(--text-primary); font: 600 14px var(--font-body); cursor: pointer; }
 .rc .pics img { width: 124px; height: 124px; } .rc .pics img:not(:only-child):not(.big) { width: 58px; height: 58px; } .rc-t:has(.big) { flex-wrap: wrap; } .rc-t:has(.big) .pics { width: 100%; } .rc .pics img.big { width: 100% !important; height: min(80vw, 380px) !important; }
 .sr .rc .done { display: flex; align-items: center; justify-content: center; gap: 10px; background: #15803d; border-color: #15803d; color: #fff; } .sr .rc .done:hover { background: #166534; } .sr .rc .cant { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; background: #fecaca; border-color: #fca5a5; color: #991b1b; } .sr .rc .cant:hover { background: #fca5a5; } .sr .rc .back { width: 100%; min-height: 48px; } .rc .err { color: var(--c-red); font-weight: 600; font-size: 14px; }
 .tag.age { background: var(--bg-raised); color: var(--text-secondary); border-color: var(--border-default); } .tag.late { background: var(--c-red-dim); color: var(--c-red); border-color: var(--c-red-border); }
@@ -569,14 +570,17 @@ html.fix-only .fix { background: none; border: 0; padding: 0; } html.fix-only #f
   }
   // Product pictures: asked for in the background, kept in memory; a card that is already open gets its picture when it comes
   const PIC = new Map(), NAMES = {}, picKey = p => p.source === 'Shopify' ? p.request : p.product;
-  const picHtml = p => { const u = PIC.get(picKey(p)) || []; return u.map(x => `<img src="${esc(x)}" alt="" referrerpolicy="no-referrer">`).join(''); };
+  const picHtml = p => { const u = PIC.get(picKey(p)) || []; return u.map(x => `<img src="${esc(x)}" alt="" referrerpolicy="no-referrer">`).join('') || (canAdd(p) ? '<button class="ph-add"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>' + T('Add photo', 'फोटो जोड़ें') + '</button>' : ''); };
+  // No picture anywhere (looked up, nothing found): staff take one, it shows on every case of this product (Naimuddin, 02-Jan-2027)
+  const canAdd = p => { const u = PIC.get(picKey(p)); return Array.isArray(u) && !u.length && p.source !== 'Shopify' && !/\s\+\s/.test(p.product); };
   const picBox = p => `<div class="pics" data-k="${esc(picKey(p) || '')}">${picHtml(p)}</div>`;
   async function loadPics(list) {
     const need = list.filter(p => picKey(p) && !PIC.has(picKey(p)));
     const uniq = [...new Map(need.map(p => [picKey(p), p])).values()].slice(0, 60);
     if (!uniq.length) return;
     uniq.forEach(p => PIC.set(picKey(p), null));   // asked: not twice at the same time
-    const r = await api('ccScanPhotos', { products: uniq.filter(p => p.source !== 'Shopify').map(picKey), orders: uniq.filter(p => p.source === 'Shopify').map(picKey) });
+    const r = await api('ccScanPhotos', { products: uniq.filter(p => p.source !== 'Shopify').map(picKey), orders: uniq.filter(p => p.source === 'Shopify').map(picKey),
+      requests: Object.fromEntries(uniq.filter(p => p.source !== 'Shopify').map(p => [picKey(p), p.request])) });
     uniq.forEach(p => { const k = picKey(p); if (r.ok) PIC.set(k, (r.photos || {})[k] || []); else PIC.delete(k); });
     if (!r.ok) return;
     Object.assign(NAMES, r.names); document.querySelectorAll('[data-nm]').forEach(d => { d.textContent = NAMES[d.dataset.nm] || ''; });
@@ -585,6 +589,20 @@ html.fix-only .fix { background: none; border: 0; padding: 0; } html.fix-only #f
   }
   document.addEventListener('error', e => { if (e.target.closest && e.target.closest('.pics')) e.target.remove(); }, true);
   document.addEventListener('click', e => { const i = e.target.closest('.pics img'); if (i) i.classList.toggle('big'); });
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('.ph-add'); if (!b || pt || handing) return;
+    const product = b.closest('.pics').dataset.k, got = await askProd(product); if (!got) return;
+    for (;;) {
+      holdOn(T('Saving the photo…', 'फोटो सेव हो रही है…'), product);
+      const r = await api('ccProductPhotoAdd', { product, photo: got.photos[0] });
+      if (r.ok) {
+        PIC.set(product, [r.url]); $('hold').hidden = true;
+        document.querySelectorAll('.pics').forEach(d => { if (d.dataset.k === product) d.innerHTML = picHtml({ product }); });
+        return;
+      }
+      if (await holdAsk(T('Photo not saved', 'फोटो सेव नहीं हुई'), r.error || '', [T('Try again', 'फिर कोशिश करें'), T('Close', 'बंद करें')]) === 1) { $('hold').hidden = true; return; }
+    }
+  });
   const info = p => picBox(p) + `<dl><dt>${p.source === 'Shopify' ? 'Order' : 'Request'}</dt><dd>${esc(p.request)}</dd><dt>Customer</dt><dd>${esc(p.customer || 'Not known')}</dd><dt>Product</dt><dd>${esc(p.product || 'Not known')}</dd>` +
     `<dt>Type</dt><dd>${esc(p.type)}</dd><dt>Courier</dt><dd>${esc(p.courier)} ${esc(p.awb)}</dd></dl>`;
   const wait = t => { $('res').innerHTML = `<div class="res wait"><i></i><div><h3>Please wait, ${t}</h3><p class="m">Keep this page open.</p></div></div>`; $('res').scrollIntoView({ block: 'nearest' }); };
@@ -803,24 +821,33 @@ html.fix-only .fix { background: none; border: 0; padding: 0; } html.fix-only #f
       history.pushState({ part: 1 }, '');            // the phone's Back button closes this question, not the app
     });
   }
+  // The same camera screen for one photo of the product itself
+  function askProd(label) {
+    return new Promise(done => {
+      pt = { photos: [], done, prod: true }; $('pt-p2').textContent = label;
+      $('part').lang = T('en', 'hi'); $('part').querySelectorAll('[data-en]').forEach(e => { e.textContent = T(e.dataset.en, e.dataset.hi); });
+      $('pt-pics').querySelector('h2').textContent = T('Photo of the product', 'प्रोडक्ट की फोटो'); $('pt-save').querySelector('span').textContent = T('Save photo', 'फोटो सेव करें');
+      $('part').hidden = false; $('app').inert = true; $('part').scrollTop = 0; history.pushState({ part: 1 }, ''); ptDraw(); ptShoot();
+    });
+  }
   function ptEnd(v, popped) { const p = pt; if (!p) return; pt = null; ptStop(); $('part').hidden = true; $('app').inert = false; if (!popped) history.back(); p.done(v); }
   window.addEventListener('popstate', () => { if (!pt) return; if (!$('pt-shot').hidden) { ptStop(); history.pushState({ part: 1 }, ''); if (pt.photos.length) ptDraw(); return; } ptEnd(null, true); });
   function ptStop() { ptNo++; if (ptStream) { ptStream.getTracks().forEach(t => t.stop()); ptStream = null; } $('pt-v').srcObject = null; $('pt-shot').hidden = true; }
   const ptName = i => T('Part ', 'पार्ट ') + (i + 1);   // one photo = one part (Naimuddin, 31-Dec-2026)
   function ptDraw() {
     $('pt-ask').hidden = true; $('pt-pics').hidden = false; $('pt-e').textContent = '';
-    $('pt-ph').innerHTML = pt.photos.map((u, i) => `<div><img src="${u}" alt="Photo ${i + 1}"><button class="x" data-i="${i}" aria-label="Remove photo ${i + 1}">&#10005;</button><b>${ptName(i)}</b></div>`).join('') +
-      (pt.photos.length < 8 ? '<button class="add"><svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>' + (pt.photos.length ? T('Next part', 'अगला पार्ट') : T('Take photo', 'फोटो लें')) + '</button>' : '');
+    $('pt-ph').innerHTML = pt.photos.map((u, i) => `<div><img src="${u}" alt="Photo ${i + 1}"><button class="x" data-i="${i}" aria-label="Remove photo ${i + 1}">&#10005;</button>${pt.prod ? '' : `<b>${ptName(i)}</b>`}</div>`).join('') +
+      (pt.photos.length < (pt.prod ? 1 : 8) ? '<button class="add"><svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>' + (pt.photos.length ? T('Next part', 'अगला पार्ट') : T('Take photo', 'फोटो लें')) + '</button>' : '');
     $('pt-ph').querySelectorAll('.x').forEach(b => { b.onclick = () => { pt.photos.splice(+b.dataset.i, 1); ptDraw(); }; });
     const a = $('pt-ph').querySelector('.add'); if (a) a.onclick = ptShoot;
   }
   function ptAdd(src, w, h) {
-    const c = document.createElement('canvas'), k = Math.min(1, 1600 / Math.max(w, h));
+    const c = document.createElement('canvas'), k = Math.min(1, (pt.prod ? 900 : 1600) / Math.max(w, h));
     c.width = Math.round(w * k); c.height = Math.round(h * k); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
     pt.photos.push(c.toDataURL('image/jpeg', 0.8)); ptDraw();
   }
   async function ptShoot() {   // our own camera; none or not allowed: the file picker
-    const my = ++ptNo; $('pt-n').textContent = ptName(pt.photos.length) + ': ' + T('take a photo of this part only', 'सिर्फ इस पार्ट की फोटो लें');
+    const my = ++ptNo; $('pt-n').textContent = pt.prod ? T('Only the product, no address label', 'सिर्फ प्रोडक्ट, पता वाला लेबल नहीं') : ptName(pt.photos.length) + ': ' + T('take a photo of this part only', 'सिर्फ इस पार्ट की फोटो लें');
     try {
       const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
       if (my !== ptNo) { st.getTracks().forEach(t => t.stop()); return; }
@@ -838,7 +865,7 @@ html.fix-only .fix { background: none; border: 0; padding: 0; } html.fix-only #f
     try { i.src = u; await i.decode(); if (pt) ptAdd(i, i.naturalWidth, i.naturalHeight); } catch (x) { $('pt-e').textContent = T('This file is not a photo.', 'यह फाइल फोटो नहीं है।'); }
     URL.revokeObjectURL(u);
   };
-  $('pt-save').onclick = () => { if (!pt) return; if (!pt.photos.length) { $('pt-e').textContent = T('Take a photo of the new spare part.', 'नए पार्ट की फोटो लें।'); return; } ptEnd({ part: 'yes', photos: pt.photos.slice() }); };
+  $('pt-save').onclick = () => { if (!pt) return; if (!pt.photos.length) { $('pt-e').textContent = pt.prod ? T('Take a photo of the product.', 'प्रोडक्ट की फोटो लें।') : T('Take a photo of the new spare part.', 'नए पार्ट की फोटो लें।'); return; } ptEnd({ part: 'yes', photos: pt.photos.slice() }); };
 
   // Printing works only inside our Android printer app (Label-Printer/print.js). Any other phone saves and prints nothing.
   const canPrint = () => !!(window.TomahawkPrint && window.TomahawkPrint.available && window.buildRepairSlipsPdf);
