@@ -123,15 +123,19 @@ public final class Tsc {
     }
     private static int last(String ip) { return Integer.parseInt(ip.substring(ip.lastIndexOf('.') + 1)); }
     static String model(String ip) {
+        String t = page(ip); java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\bDA\\d{3}\\b").matcher(t);
+        if (m.find()) return "TSC " + m.group();
+        return java.util.regex.Pattern.compile("\\bTSC\\b|tscprinters").matcher(t).find() ? "TSC" : "";
+    }
+    /** The device's own web page with its headers, or "". */
+    static String page(String ip) {
         Socket s = null;
         try {
             s = socket(); s.connect(new InetSocketAddress(ip, WEB), 1200); s.setSoTimeout(1500);
             s.getOutputStream().write(("GET / HTTP/1.0\r\nHost: " + ip + "\r\n\r\n").getBytes("US-ASCII"));
             ByteArrayOutputStream o = new ByteArrayOutputStream(); byte[] b = new byte[4096]; int n; InputStream in = s.getInputStream();
             try { while (o.size() < 60000 && (n = in.read(b)) > 0) o.write(b, 0, n); } catch (SocketTimeoutException e) { }
-            String t = o.toString("ISO-8859-1"); java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\bDA\\d{3}\\b").matcher(t);
-            if (m.find()) return "TSC " + m.group();
-            return java.util.regex.Pattern.compile("\\bTSC\\b|tscprinters").matcher(t).find() ? "TSC" : "";
+            return o.toString("ISO-8859-1");
         } catch (IOException e) { return ""; } finally { if (s != null) try { s.close(); } catch (IOException e) { } }
     }
     private Tsc() { }
