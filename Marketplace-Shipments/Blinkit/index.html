@@ -3098,6 +3098,7 @@ var BLINKIT_GSTIN_MAP = {
   '27AAFCG9846E1ZB': { state:'Maharashtra', igst:false },
   '36AAFCG9846E2ZB': { state:'Telangana',   igst:true  },
   '29AAFCG9846E1Z7': { state:'Karnataka',   igst:true  },
+  '24AAFCG9846E1ZH': { state:'Gujarat',     igst:true  },
   '06AAFCG9846E1ZF': { state:'Haryana',     igst:true  },
 };
 // HSN → UOM mapping
@@ -3199,15 +3200,15 @@ function invExtractData(text, words, filename) {
   // RO Number
   var roNum = (t.match(/R\.?O\.?\s*Number\s*[:\-]?\s*(\d{10,20})/i) || t.match(/(\d{13,16})/)||[])[1] || '';
 
-  // Expiry date — actual Blinkit ROs use "DD-MM-YYYY" (e.g. "15-07-2026"), but also
+  // Expiry date — Blinkit ROs print "R.O. expiry date : Feb. 1, 2027" (dot after the month); also
   // support "Month DD, YYYY" and "YYYY-MM-DD" in case the format varies by RO source.
   // Built directly as DD-MM-YYYY here (not via `new Date()`, which misparses ambiguous
   // numeric formats like "15-07-2026" in most browsers).
   var expiryFmt = '';
   var MONTHS = {jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
-  var emWord = t.match(/expiry\s*date\s*[:\-]?\s*([A-Za-z]+)\s+(\d{1,2}),?\s*(\d{4})/i);
-  var emNumDMY = t.match(/expiry\s*date\s*[:\-]?\s*(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/i);
-  var emNumYMD = t.match(/expiry\s*date\s*[:\-]?\s*(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/i);
+  var emWord = t.match(/expiry\s*(?:date)?\s*[:\-]?\s*(?:date\s*[:\-]?\s*)?([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s*(\d{4})/i);
+  var emNumDMY = t.match(/expiry\s*(?:date)?\s*[:\-]?\s*(?:date\s*[:\-]?\s*)?(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/i);
+  var emNumYMD = t.match(/expiry\s*(?:date)?\s*[:\-]?\s*(?:date\s*[:\-]?\s*)?(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/i);
   if (emWord && MONTHS[emWord[1].slice(0,3).toLowerCase()]) {
     var mo = MONTHS[emWord[1].slice(0,3).toLowerCase()];
     expiryFmt = String(emWord[2]).padStart(2,'0') + '-' + String(mo).padStart(2,'0') + '-' + emWord[3];
@@ -3233,7 +3234,7 @@ function invExtractData(text, words, filename) {
 
   // Warehouse name — text between "Delivered To :" and the address
   var warehouse = '';
-  var wm = t.match(/BCPL\s*-\s*([^\n]+?)(?:\s+Blinkit|\s+Survey|\s+Gate|\s+Plot|\s+Building)/i);
+  var wm = t.match(/(?:BCPL|BLINK\s+COMMERCE\s+PRIVATE\s+LIMITED)\s*-\s*([^\n]+?)(?:\s+Blinkit|\s+Survey|\s+Gate|\s+Plot|\s+Building)/i);
   if (!wm) wm = t.match(/Blinkit\s+SPOC\s+Name[\s\S]*?BCPL\s*-\s*([\w\s]+?)(?=\s+Blinkit|\s+Survey|\s+Gate)/i);
   if (wm) warehouse = 'Blinkit ' + wm[1].trim();
   // fallback: look for feeder warehouse name
@@ -3242,9 +3243,11 @@ function invExtractData(text, words, filename) {
     if (wm2) warehouse = wm2[1].trim();
   }
 
+  warehouse = formatWarehouse(warehouse);  // "Ahmedabad A3", same short name as the RO Ledger
+
   // Consignee address — after "Delivered To :" until GST No
   var addr1 = '', addr2 = '';
-  var dtm = t.match(/Delivered\s+To\s*[:\-]?\s*BLINK\s+COMMERCE[^,]*,\s*(.*?)(?=GST\s*No)/is);
+  var dtm = t.match(/Delivered\s+To\s*[:\-]?\s*BLINK\s+COMMERCE(?:\s+PRIVATE\s+LIMITED)?\s*,?\s*(.*?)(?=GST\s*No)/is);
   if (dtm) {
     var addrFull = dtm[1].replace(/\s+/g, ' ').trim();
     // split roughly in half
@@ -3424,7 +3427,8 @@ function invExtractData(text, words, filename) {
     invRenderItems(items);
 
     document.getElementById('invForm').style.display = 'flex';
-    toast('RO parsed — ' + items.length + ' item(s) found', 'ok');
+    if (expiryFmt) toast('RO parsed — ' + items.length + ' item(s) found', 'ok');
+    else toast('RO expiry date not found in this PDF, please check', 'err', 8000);
   });
 }
 
@@ -3644,7 +3648,7 @@ function invBuildHTML(d) {
   var words    = invAmountWords(tax.grand);
   var totalQty = d.items.reduce(function(s,it){ return s+it.qty; },0);
   var fmt      = function(n){ return Number(n).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2}); };
-  var gstRate  = d.igst ? '18%' : '9% + 9%';
+  var gstRate  = d.igst ? 'IGST 18%' : 'CGST 9%<br>SGST 9%';
 
   var rate = d.igst ? 0.18 : 0.18; // landing is always tax-inclusive at 18%
   var sumTaxable = d.items.reduce(function(s,it){ return s + it.landing*it.qty/1.18; }, 0);
@@ -3692,7 +3696,7 @@ function invBuildHTML(d) {
 
   var css = [
     '*{box-sizing:border-box;margin:0;padding:0;color:#000;border-color:#ccc}',
-    'body{font-family:"Calibri","Segoe UI",Arial,sans-serif;font-size:11px;color:#000;background:#fff;padding:8mm 10mm}',
+    'body{font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#000;background:#fff;padding:8mm 10mm}',
 
     /* outer double border — classic Tally */
     '.page{border:1.5px solid #000}',
@@ -3700,53 +3704,53 @@ function invBuildHTML(d) {
     /* ── TITLE BANNER ── */
     '.banner{border-bottom:1px solid #000;padding:3.5mm 4mm 3mm;text-align:left;position:relative}',
 
-    '.banner-co{font-size:17px;font-weight:900;letter-spacing:.02em;line-height:1.1}',
+    '.banner-co{font-size:18px;font-weight:700;line-height:1.2}',
     '.banner-addr{font-size:10px;color:#222;margin-top:2px;line-height:1.65}',
     '.banner-gstin{font-size:10px;font-weight:700;margin-top:2px}',
     '.inv-label{position:absolute;right:4mm;top:50%;transform:translateY(-50%);text-align:right}',
-    '.inv-label-text{font-size:14px;font-weight:900;letter-spacing:.08em;border:1.5px solid #000;padding:2mm 3mm;display:inline-block;color:#000}',
+    '.inv-label-text{font-size:18px;font-weight:700;display:inline-block;color:#000}',
     '.inv-orig{font-size:9px;color:#444;margin-top:2px;text-align:right}',
 
     /* ── META ROW (4 cells) ── */
     '.meta{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;border-bottom:1px solid #000}',
     '.mc{padding:2.5mm 3mm;border-right:1px solid #000}',
     '.mc:last-child{border-right:none}',
-    '.ml{font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#444;margin-bottom:1.5px}',
-    '.mv{font-size:11px;font-weight:700}',
+    '.ml{font-size:10px;font-weight:700;color:#000;margin-bottom:2px}',
+    '.mv{font-size:14px;font-weight:700}',
 
     /* ── PARTIES (seller | consignee) ── */
     '.parties{display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid #000}',
     '.party{padding:2.5mm 3mm}',
     '.party:first-child{border-right:1px solid #000}',
-    '.pl{font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:#444;border-bottom:0.5px solid #ccc;padding-bottom:1mm;margin-bottom:2mm}',
-    '.pn{font-size:12px;font-weight:900;margin-bottom:1.5px}',
+    '.pl{font-size:10px;font-weight:700;color:#000;margin-bottom:1.5mm}',
+    '.pn{font-size:13px;font-weight:700;margin-bottom:1.5px}',
     '.pa{font-size:10px;color:#222;line-height:1.7}',
-    '.pg{font-size:10px;font-weight:700;margin-top:2px}',
+    '.pg{font-size:14px;font-weight:700;margin-top:2mm}',
 
     /* ── ITEMS TABLE ── */
     'table{width:100%;border-collapse:collapse}',
-    'thead th{background:#000;color:#fff;padding:2mm 1.5mm;font-size:9px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;border-right:0.5px solid #444;vertical-align:bottom;white-space:nowrap}',
+    'thead th{background:#fff;color:#000;padding:2mm 1.5mm;font-size:10px;font-weight:700;text-align:left;border-right:1px solid #999;border-bottom:1px solid #000;vertical-align:bottom}',
     'thead th:last-child{border-right:none}',
-    'tbody tr td{border-top:0.5px solid #ddd;border-right:0.5px solid #ddd;padding:2mm 1.5mm;vertical-align:middle;font-size:11px}',
+    'thead th.tc{text-align:center}','thead th.tr{text-align:right}',
+    'tbody tr td{border-top:1px solid #999;border-right:1px solid #999;padding:2mm 1.5mm;vertical-align:middle;font-size:11px}',
     'tbody tr td:last-child{border-right:none}',
-    'tbody tr:nth-child(even) td{background:#f8f8f8}',
     '.tc{text-align:center}',
     '.tr{text-align:right}',
-    '.mono{font-family:"Courier New",monospace;font-size:10px}',
-    '.sub{font-size:9px;color:#555;margin-top:1px}',
+    '.mono{font-size:11px}',
+    '.sub{font-size:10px;color:#000;margin-top:1px}',
 
     /* ── TAX SUMMARY ── */
-    '.tsum td{border-top:1px solid #bbb;border-right:0.5px solid #ddd;padding:2mm 1.5mm;font-size:11px;background:#f5f5f5}',
+    '.tsum td{border-top:1px solid #000;border-right:1px solid #999;padding:2mm 1.5mm;font-size:11px}',
     '.tsum td:last-child{border-right:none}',
-    '.tsum-label{text-align:right;font-size:10px;color:#555;font-style:italic}',
+    '.tsum-label{text-align:right;font-size:11px;font-weight:700}',
     '.tsum-val{text-align:right;font-weight:700}',
-    '.tsum-gst{text-align:center;font-size:9.5px;line-height:1.7;color:#333}',
-    '.tgrand td{background:#000!important;color:#fff!important;padding:2.5mm 1.5mm;font-size:12px;font-weight:900;border:none}',
+    '.tsum-gst{text-align:center;font-size:10px;line-height:1.6}',
+    '.tgrand td{border-top:1px solid #000;padding:2.5mm 1.5mm;font-size:13px;font-weight:700}',
     '.tgrand td:nth-last-child(2){text-align:right}',
     '.tgrand td:last-child{text-align:right}',
 
     /* ── WORDS BAND ── */
-    '.words{border-top:1px solid #000;border-bottom:1px solid #000;padding:2mm 3mm;font-size:10px;background:#f5f5f5;font-style:italic;font-weight:700;line-height:1.5}',
+    '.words{border-top:1px solid #000;border-bottom:1px solid #000;padding:2mm 3mm;font-size:11px;font-weight:700;line-height:1.5}',
 
     /* ── BOTTOM SECTION ── */
     '.bottom{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid #000}',
@@ -3767,7 +3771,7 @@ function invBuildHTML(d) {
   +'<div class="banner">'
     +'<div class="banner-co">INDUSTRIAL TOOLS &amp; HARDWARE</div>'
     +'<div class="banner-addr">Block No. E3, Unit No. 4, Ground Floor, Parasnath Complex, Dapode, Bhiwandi – 421302, Maharashtra</div>'
-    +'<div class="banner-gstin">GSTIN: 27AAAFI9717N1ZV &nbsp;&nbsp;|&nbsp;&nbsp; PAN: AAAFI9717N &nbsp;&nbsp;|&nbsp;&nbsp; Email: onlinesales@bullet.co.in &nbsp;&nbsp;|&nbsp;&nbsp; Ph: +91 89289 49415</div>'
+    +'<div class="banner-addr">PAN: AAAFI9717N, Email: onlinesales@bullet.co.in, Phone: +91 89289 49415</div>'
     +'<div class="inv-label">'
       +'<div class="inv-label-text">TAX INVOICE</div>'
       +'<div class="inv-orig">Original for Recipient</div>'
@@ -3785,16 +3789,16 @@ function invBuildHTML(d) {
   /* ── PARTIES ── */
   +'<div class="parties">'
     +'<div class="party">'
-      +'<div class="pl">Seller / Shipped From</div>'
+      +'<div class="pl">Seller (Shipped From)</div>'
       +'<div class="pn">INDUSTRIAL TOOLS &amp; HARDWARE</div>'
       +'<div class="pa">Block No. E3, Unit No. 4, Ground Floor,<br>Parasnath Complex, Dapode, Bhiwandi – 421302,<br>Maharashtra</div>'
-      +'<div class="pg">GSTIN: 27AAAFI9717N1ZV</div>'
+      +'<div class="pg">Seller GSTIN: 27AAAFI9717N1ZV</div>'
     +'</div>'
     +'<div class="party">'
-      +'<div class="pl">Consignee / Billed To</div>'
-      +'<div class="pn">Blink Commerce Private Limited</div>'
-      +'<div class="pa">'+d.warehouse+'<br>'+d.addr1+(d.addr2?'<br>'+d.addr2:'')+'</div>'
-      +'<div class="pg">GSTIN: '+d.gstin+'</div>'
+      +'<div class="pl">Buyer (Billed To / Shipped To)</div>'
+      +'<div class="pn">BLINK COMMERCE PRIVATE LIMITED</div>'
+      +'<div class="pa">'+d.warehouse+'<br>'+d.addr1+(d.addr2?' '+d.addr2:'')+'</div>'
+      +'<div class="pg">Buyer GSTIN: '+d.gstin+'</div>'
     +'</div>'
   +'</div>'
 
@@ -3839,8 +3843,6 @@ function invBuildHTML(d) {
   /* ── FOOTER ── */
   +'<div class="footer">'
     +'This is a computer-generated invoice and does not require a physical signature.'
-    +'<br>INDUSTRIAL TOOLS &amp; HARDWARE &nbsp;|&nbsp; GSTIN: 27AAAFI9717N1ZV &nbsp;|&nbsp; onlinesales@bullet.co.in'
-    +'<br><span style="color:#bbb">v2.1 — blinkit_label_gen_4</span>'
   +'</div>'
 
   +'</div></body></html>';
@@ -3885,6 +3887,91 @@ function invGeneratePreview() {
   });
 }
 
+// Invoice HTML -> PDF with real text, so Blinkit's upload check can read the
+// invoice number and GSTIN. (A picture of the page has no text in it.)
+// Draws the page's own boxes, lines, signature and text at the same places.
+function invHtmlToPdf(html, fileName) {
+  return new Promise(function(resolve, reject) {
+    var fr = document.createElement('iframe');
+    fr.style.cssText = 'position:fixed;left:-9999px;top:0;width:794px;height:6000px;border:0;background:#fff';
+    document.body.appendChild(fr);
+    var doc = fr.contentWindow.document;
+    doc.open();
+    doc.write(html.replace('</head>', '<style>body,body *{font-family:Arial,Helvetica,sans-serif!important;letter-spacing:0!important}</style></head>'));
+    doc.close();
+    setTimeout(function() {
+      try {
+        var win = fr.contentWindow, K = 210 / 794, PAGE = 1123, GAP = 30;
+        var pdf = new window.jspdf.jsPDF({ orientation:'portrait', unit:'mm', format:'a4', compress:true });
+        pdf.setProperties({ title: fileName.replace(/\.pdf$/, '') });
+        // Long orders: a row or block that does not fit starts the next page
+        var starts = [0];
+        doc.querySelectorAll('tr,.words,.bottom,.footer').forEach(function(el) {
+          var b = el.getBoundingClientRect(), i = starts.length - 1;
+          if (b.bottom - starts[i] + (i ? GAP : 0) > PAGE - GAP && b.top > starts[i]) starts.push(b.top);
+        });
+        for (var n = 1; n < starts.length; n++) pdf.addPage();
+        var pageOf = function(y) { var i = starts.length - 1; while (i && starts[i] > y + 0.5) i--; return i; };
+        var goTo = function(y, i) { pdf.setPage(i + 1); return (y - starts[i] + (i ? GAP : 0)) * K; };
+        var rgb = function(c) { return (c.match(/[\d.]+/g) || [0, 0, 0]).map(Number); };
+        var fill = function(x, y, w, h, color) {
+          var c = rgb(color);
+          if (w <= 0 || h <= 0 || c[3] === 0) return;
+          for (var i = pageOf(y); i < starts.length && starts[i] < y + h; i++) {
+            var top = Math.max(y, starts[i]), end = Math.min(y + h, i + 1 < starts.length ? starts[i + 1] : Infinity);
+            var py = goTo(top, i);
+            pdf.setFillColor(c[0], c[1], c[2]);
+            pdf.rect(x * K, py, w * K, (end - top) * K, 'F');
+          }
+        };
+        var drawText = function(node) {
+          var cs = win.getComputedStyle(node.parentElement), px = parseFloat(cs.fontSize);
+          var lines = [], re = /[^ \t\r\n]+/g, m, rg = doc.createRange();
+          while ((m = re.exec(node.nodeValue))) {
+            rg.setStart(node, m.index); rg.setEnd(node, m.index + m[0].length);
+            Array.prototype.slice.call(rg.getClientRects(), 0, 1).forEach(function(b) {
+              var last = lines[lines.length - 1];
+              if (last && Math.abs(last.y - b.top) < 2) last.s += ' ' + m[0];
+              else lines.push({ x:b.left, y:b.top, h:b.height, s:m[0] });
+            });
+          }
+          var c = rgb(cs.color), bold = parseInt(cs.fontWeight) >= 600, it = cs.fontStyle === 'italic';
+          lines.forEach(function(l) {
+            var str = l.s.replace(/\u00a0/g, ' ');
+            if (!str.trim()) return;
+            if (cs.textTransform === 'uppercase') str = str.toUpperCase();
+            var py = goTo(l.y + l.h * 0.81, pageOf(l.y));
+            pdf.setFont('helvetica', bold ? (it ? 'bolditalic' : 'bold') : (it ? 'italic' : 'normal'));
+            pdf.setFontSize(px * K * 72 / 25.4);
+            pdf.setTextColor(c[0], c[1], c[2]);
+            pdf.text(str, l.x * K, py);
+          });
+        };
+        (function walk(el) {
+          var b = el.getBoundingClientRect(), cs = win.getComputedStyle(el);
+          fill(b.left, b.top, b.width, b.height, cs.backgroundColor);
+          var t = parseFloat(cs.borderTopWidth), r = parseFloat(cs.borderRightWidth), o = parseFloat(cs.borderBottomWidth), l = parseFloat(cs.borderLeftWidth);
+          fill(b.left, b.top, b.width, t, cs.borderTopColor);
+          fill(b.left, b.bottom - o, b.width, o, cs.borderBottomColor);
+          fill(b.left, b.top, l, b.height, cs.borderLeftColor);
+          fill(b.right - r, b.top, r, b.height, cs.borderRightColor);
+          if (el.tagName === 'IMG') {
+            var iy = goTo(b.top, pageOf(b.top));
+            pdf.addImage(el.src, 'PNG', b.left * K, iy, b.width * K, b.height * K);
+          }
+          el.childNodes.forEach(function(n) {
+            if (n.nodeType === 3) drawText(n);
+            else if (n.nodeType === 1) walk(n);
+          });
+        })(doc.body);
+        document.body.removeChild(fr);
+        pdf.save(fileName);
+        resolve();
+      } catch (e) { if (fr.parentNode) document.body.removeChild(fr); reject(e); }
+    }, 800);
+  });
+}
+
 function invConfirmAndDownload() {
   var d = invCollectData();
   if (!d.items.length) { toast('No items','err'); return; }
@@ -3919,36 +4006,10 @@ function invConfirmAndDownload() {
     statusEl.textContent = 'Invoice ' + d.inv_number + ' confirmed & saved';
     statusEl.style.color = '#6dc87a';
     toast('Invoice ' + d.inv_number + ' confirmed & saved', 'ok');
-    // Download as PDF using html2canvas + jsPDF (no print dialog)
-    var iframe = document.createElement('iframe');
-    iframe.style.cssText = 'position:fixed;left:-9999px;top:0;width:794px;height:1123px;border:0;background:#fff';
-    document.body.appendChild(iframe);
-    iframe.contentWindow.document.open();
-    iframe.contentWindow.document.write(html);
-    iframe.contentWindow.document.close();
-    setTimeout(function() {
-      var body = iframe.contentWindow.document.body;
-      html2canvas(body, {
-        scale: 3,
-        useCORS: true,
-        backgroundColor: '#ffffff',
-        width: 794,
-        windowWidth: 794
-      }).then(function(canvas) {
-        document.body.removeChild(iframe);
-        var imgData = canvas.toDataURL('image/jpeg', 0.92);
-        var jsPDF = window.jspdf.jsPDF;
-        var pdf = new jsPDF({ orientation:'portrait', unit:'mm', format:'a4', compress:true });
-        var pdfW = pdf.internal.pageSize.getWidth();
-        var pdfH = pdf.internal.pageSize.getHeight();
-        pdf.addImage(imgData, 'JPEG', 0, 0, pdfW, pdfH);
-        pdf.save('Invoice_' + d.inv_number.replace(/\//g,'-') + '.pdf');
-        toast('Downloaded Invoice_' + d.inv_number.replace(/\//g,'-') + '.pdf', 'ok');
-      }).catch(function(err) {
-        document.body.removeChild(iframe);
-        toast('PDF generation failed: ' + err.message, 'err');
-      });
-    }, 800);
+    var pdfName = 'Invoice_' + d.inv_number.replace(/\//g,'-') + '.pdf';
+    invHtmlToPdf(html, pdfName)
+      .then(function() { toast('Downloaded ' + pdfName, 'ok'); })
+      .catch(function(err) { toast('PDF generation failed: ' + err.message, 'err'); });
     }).catch(function() {
       btn.disabled = false;
       btn.innerHTML = '&#10003; Confirm &amp; Download';
@@ -4057,7 +4118,7 @@ function formatDateSimple(raw) {
 function formatWarehouse(raw) {
   if (!raw) return '';
   var s = String(raw);
-  s = s.replace(/^BCPL\s*[-\u2013]\s*/i, '');
+  s = s.replace(/^(?:BCPL|BLINK\s+COMMERCE\s+PRIVATE\s+LIMITED)\s*[-\u2013]\s*/i, '');  // BCPL = Blink Commerce Private Limited
   s = s.replace(/^Blinkit\s+/i, '');
   s = s.replace(/\s+Warehouse\s*$/i, '');
   s = s.replace(/\s*[-\u2013]?\s*Feeder\s*$/i, '');
@@ -5673,8 +5734,23 @@ function cnDownload(cnNumber) {
     .catch(function() { toast('Network error fetching credit note', 'err'); });
 }
 
+// Older invoices were saved with an empty RO Expiry; fill it from the RO email.
+function invFillExpiry(html) {
+  var ro = (html.match(/RO Number<\/div><div class="mv">(\d+)</) || [])[1];
+  var g = (_roLedgerGroups || []).filter(function(x){ return x.ro_number === ro; })[0];
+  var m = String((g && g.created && g.created.expiration_date) || '').match(/^(\d{4})-(\d\d)-(\d\d)/);
+  return m ? html.replace('RO Expiry</div><div class="mv">\u2014<', 'RO Expiry</div><div class="mv">' + m[3] + '-' + m[2] + '-' + m[1] + '<') : html;
+}
+
 function _docRenderPDF(docNum, html, prefix) {
   toast('Generating PDF…', 'info');
+  if (prefix === 'Invoice') {
+    var pdfName = 'Invoice_' + docNum.replace(/\//g,'-') + '.pdf';
+    invHtmlToPdf(invFillExpiry(html), pdfName)
+      .then(function() { toast('Downloaded ' + pdfName, 'ok'); })
+      .catch(function(err) { toast('PDF failed: ' + err.message, 'err'); });
+    return;
+  }
   var iframe = document.createElement('iframe');
   iframe.style.cssText = 'position:fixed;left:-9999px;top:0;width:794px;height:1123px;border:0;background:#fff';
   document.body.appendChild(iframe);
