@@ -1118,14 +1118,9 @@ html .site-header { background: var(--tmh-bg); }
     <button class="btn btn-secondary btn-sm" onclick="roLedgerLoad()" style="width:auto">&#8635; Refresh</button>
   </div>
 
-  <!-- Stats strip — cards are clickable filters (click again to clear) -->
+  <!-- Stats strip — cards are clickable filters; Active Shipment is the default -->
   <div class="ro-stats-row">
-    <div class="ro-stat-card is-active-view" id="roCardTotal" onclick="roLedgerSetCardFilter('all')" title="Show all ROs">
-      <div class="ro-stat-label">Total ROs</div>
-      <div class="ro-stat-value" id="roLedgerStatTotal"><span class="sk-block sk-num" style="width:48px;height:22px"></span></div>
-      <div class="ro-stat-sub">all detected ROs</div>
-    </div>
-    <div class="ro-stat-card" id="roCardActive" onclick="roLedgerSetCardFilter('active')" title="Filter: created but not yet fulfilled or cancelled">
+    <div class="ro-stat-card is-active-view" id="roCardActive" onclick="roLedgerSetCardFilter('active')" title="Filter: created but not yet fulfilled or cancelled">
       <div class="ro-stat-label">Active Shipment</div>
       <div class="ro-stat-value" id="roLedgerStatActive"><span class="sk-block sk-num" style="width:48px;height:22px"></span></div>
       <div class="ro-stat-sub">not fulfilled or cancelled yet &middot; click to filter</div>
@@ -1134,6 +1129,11 @@ html .site-header { background: var(--tmh-bg); }
       <div class="ro-stat-label">Awaiting Appointment</div>
       <div class="ro-stat-value accent" id="roLedgerStatPending"><span class="sk-block sk-num" style="width:48px;height:22px"></span></div>
       <div class="ro-stat-sub">no STO scheduled yet &middot; click to filter</div>
+    </div>
+    <div class="ro-stat-card" id="roCardTotal" onclick="roLedgerSetCardFilter('all')" title="Show all ROs">
+      <div class="ro-stat-label">Total ROs</div>
+      <div class="ro-stat-value" id="roLedgerStatTotal"><span class="sk-block sk-num" style="width:48px;height:22px"></span></div>
+      <div class="ro-stat-sub">all detected ROs &middot; click to show all</div>
     </div>
   </div>
 
@@ -4060,12 +4060,12 @@ var _roLedgerGroups = [];  // grouped by ro_number
 var _roDetailCurrent = null; // the group currently open in the detail modal
 var _roLedgerPage = 1;
 var _roLedgerPageSize = 10;
-var _roLedgerCardFilter = 'all'; // 'all' | 'pending' | 'active' — driven by clicking the stat cards
+var _roLedgerCardFilter = 'active'; // 'all' | 'pending' | 'active' — driven by clicking the stat cards
 
-// Clicking a stat card filters the table to that slice; clicking the
-// same card again (or the Total card) resets to showing everything.
+// Clicking a stat card filters the table to that slice;
+// the Total card shows everything.
 function roLedgerSetCardFilter(view) {
-  _roLedgerCardFilter = (_roLedgerCardFilter === view || view === 'all') ? 'all' : view;
+  _roLedgerCardFilter = view;
   _roLedgerPage = 1;
   roLedgerRender();
 }
@@ -4386,12 +4386,16 @@ function roLedgerRender() {
   });
 
   // Card filter — narrows the search results further to whichever stat
-  // card is currently selected.
-  if (_roLedgerCardFilter === 'pending') {
-    groups = groups.filter(function(g){ return g.stoRows.length === 0; });
-  } else if (_roLedgerCardFilter === 'active') {
-    groups = groups.filter(roLedgerIsActiveShipment);
+  // card is currently selected. A search with no match in that slice
+  // falls back to all ROs, so an old RO is still found.
+  var view = _roLedgerCardFilter;
+  var matches = groups;
+  if (view === 'pending') {
+    groups = matches.filter(function(g){ return g.stoRows.length === 0; });
+  } else if (view === 'active') {
+    groups = matches.filter(roLedgerIsActiveShipment);
   }
+  if (q && !groups.length && matches.length) { groups = matches; view = 'all'; }
 
   document.getElementById('roLedgerStatTotal').textContent = _roLedgerGroups.length;
   document.getElementById('roLedgerStatPending').textContent =
@@ -4402,13 +4406,17 @@ function roLedgerRender() {
   var cardTotal = document.getElementById('roCardTotal');
   var cardPending = document.getElementById('roCardPending');
   var cardActive = document.getElementById('roCardActive');
-  if (cardTotal) cardTotal.classList.toggle('is-active-view', _roLedgerCardFilter === 'all');
-  if (cardPending) cardPending.classList.toggle('is-active-view', _roLedgerCardFilter === 'pending');
-  if (cardActive) cardActive.classList.toggle('is-active-view', _roLedgerCardFilter === 'active');
+  if (cardTotal) cardTotal.classList.toggle('is-active-view', view === 'all');
+  if (cardPending) cardPending.classList.toggle('is-active-view', view === 'pending');
+  if (cardActive) cardActive.classList.toggle('is-active-view', view === 'active');
 
   if (!groups.length) {
+    var emptyMsg = !_roLedgerGroups.length ? 'No ROs detected yet \u2014 the Worker checks Gmail every 15 minutes.'
+      : q ? 'No RO matches this search.'
+      : view === 'active' ? 'No active shipments right now.'
+      : 'No ROs are waiting for an appointment.';
     document.getElementById('roLedgerTbody').innerHTML =
-      '<tr><td colspan="11" style="padding:3rem;text-align:center;color:var(--muted);font-size:11px">No ROs detected yet \u2014 the Worker checks Gmail every 15 minutes.</td></tr>';
+      '<tr><td colspan="11" style="padding:3rem;text-align:center;color:var(--muted);font-size:11px">' + emptyMsg + '</td></tr>';
     document.getElementById('roLedgerPagerControls').style.display = 'none';
     return;
   }
