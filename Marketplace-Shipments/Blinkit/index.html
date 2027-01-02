@@ -3243,6 +3243,8 @@ function invExtractData(text, words, filename) {
     if (wm2) warehouse = wm2[1].trim();
   }
 
+  warehouse = formatWarehouse(warehouse);  // "Ahmedabad A3", same short name as the RO Ledger
+
   // Consignee address — after "Delivered To :" until GST No
   var addr1 = '', addr2 = '';
   var dtm = t.match(/Delivered\s+To\s*[:\-]?\s*BLINK\s+COMMERCE(?:\s+PRIVATE\s+LIMITED)?\s*,?\s*(.*?)(?=GST\s*No)/is);
@@ -3795,7 +3797,7 @@ function invBuildHTML(d) {
     +'<div class="party">'
       +'<div class="pl">Buyer (Billed To / Shipped To)</div>'
       +'<div class="pn">BLINK COMMERCE PRIVATE LIMITED</div>'
-      +'<div class="pa">'+d.warehouse+'<br>'+d.addr1+(d.addr2?'<br>'+d.addr2:'')+'</div>'
+      +'<div class="pa">'+d.warehouse+'<br>'+d.addr1+(d.addr2?' '+d.addr2:'')+'</div>'
       +'<div class="pg">Buyer GSTIN: '+d.gstin+'</div>'
     +'</div>'
   +'</div>'
@@ -4116,7 +4118,7 @@ function formatDateSimple(raw) {
 function formatWarehouse(raw) {
   if (!raw) return '';
   var s = String(raw);
-  s = s.replace(/^BCPL\s*[-\u2013]\s*/i, '');
+  s = s.replace(/^(?:BCPL|BLINK\s+COMMERCE\s+PRIVATE\s+LIMITED)\s*[-\u2013]\s*/i, '');  // BCPL = Blink Commerce Private Limited
   s = s.replace(/^Blinkit\s+/i, '');
   s = s.replace(/\s+Warehouse\s*$/i, '');
   s = s.replace(/\s*[-\u2013]?\s*Feeder\s*$/i, '');
