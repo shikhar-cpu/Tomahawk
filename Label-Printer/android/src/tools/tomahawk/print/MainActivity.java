@@ -43,7 +43,7 @@ public class MainActivity extends Activity {
     static final int INK = 0xFF181818, QUIET = 0xFF6E6E68, LINE = 0xFFE4E4DE, HERO = 0xFFF7A600, GOOD = 0xFF188A54, BAD = 0xFFC2331A, GROUND = 0xFFFAFAF7;
     static final int PICK = 1; static boolean away;      // away = choosing a file, coming back soon
     SharedPreferences set; LinearLayout body; boolean busy; String note = ""; int noteColor = QUIET;
-    File pdf; String pdfName = ""; int pages, copies = 1; float wmm, hmm; Bitmap look;
+    File pdf; String pdfName = ""; int pages, copies = 1; boolean toA4; float wmm, hmm; Bitmap look;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -70,37 +70,37 @@ public class MainActivity extends Activity {
         text(c, "LABEL PRINTER (4 x 6 inch)", 11, true, QUIET, 0);
         text(c, ip().isEmpty() ? "Not chosen yet" : set.getString("name", "Printer"), 18, true, INK, 4);
         if (!ip().isEmpty()) text(c, ip(), 14, false, QUIET, 0);
+        if (!ip().isEmpty()) button(c, "Print a test label", true, new View.OnClickListener() { public void onClick(View v) { test(); } });
         button(c, ip().isEmpty() ? "Find the printer" : "Change printer", false, new View.OnClickListener() { public void onClick(View v) { find(true); } });
-        // The A4 printer is only added for now, nothing prints on it (user, 31-Dec-2026)
         c = card();
         text(c, "OFFICE PRINTER (A4)", 11, true, QUIET, 0);
         text(c, a4().isEmpty() ? "Not added yet" : set.getString("a4name", "Office printer"), 18, true, INK, 4);
-        if (!a4().isEmpty()) { text(c, a4(), 14, false, QUIET, 0); button(c, "Check the connection", false, new View.OnClickListener() { public void onClick(View v) { checkA4(); } }); }
+        if (!a4().isEmpty()) { text(c, a4(), 14, false, QUIET, 0); button(c, "Print a test page", true, new View.OnClickListener() { public void onClick(View v) { testA4(); } }); button(c, "Check the connection", false, new View.OnClickListener() { public void onClick(View v) { checkA4(); } }); }
         button(c, a4().isEmpty() ? "Add the Epson" : "Change office printer", false, new View.OnClickListener() { public void onClick(View v) { findA4(); } });
         if (!note.isEmpty()) { TextView n = text(body, note, 16, true, noteColor, 14); n.setTag("note"); }
 
         c = card();
         if (pdf == null) {
-            text(c, "Print a label", 18, true, INK, 0);
-            text(c, "Choose a PDF here. Or open it in WhatsApp, press Share and choose Tomahawk Print.", 14, false, QUIET, 4);
+            text(c, "Print a PDF", 18, true, INK, 0);
+            text(c, "A4 goes to the Epson, labels go to the TSC. Choose a PDF here. Or open it in WhatsApp, press Share and choose Tomahawk Print.", 14, false, QUIET, 4);
             button(c, "Choose a PDF", true, new View.OnClickListener() { public void onClick(View v) { choose(); } });
         } else {
             text(c, pdfName, 17, true, INK, 0);
-            text(c, pages + (pages == 1 ? " page" : " pages") + ", " + Math.round(wmm) + " x " + Math.round(hmm) + " mm" + (big() ? ". Made smaller to fit a 4 x 6 inch label" : ""), 14, false, big() ? BAD : QUIET, 2);
+            text(c, pages + (pages == 1 ? " page" : " pages") + ", " + Math.round(wmm) + " x " + Math.round(hmm) + " mm" + (big() && !toA4 ? ". Made smaller to fit a 4 x 6 inch label" : ""), 14, false, big() && !toA4 ? BAD : QUIET, 2);
+            text(c, "PRINT ON", 11, true, QUIET, 12); LinearLayout w = new LinearLayout(this); c.addView(w, new LinearLayout.LayoutParams(-1, -2)); where(w, "TSC\nLabel 4 x 6", false); where(w, "Epson\nA4 paper", true);
             if (look != null) {
                 ImageView im = new ImageView(this); im.setImageBitmap(look); im.setAdjustViewBounds(true); im.setMaxHeight(dp(260)); im.setBackground(box(Color.WHITE, LINE, 6)); im.setPadding(dp(4), dp(4), dp(4), dp(4));
                 LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-2, -2); l.topMargin = dp(12); l.gravity = Gravity.CENTER_HORIZONTAL; c.addView(im, l);
             }
             LinearLayout r = new LinearLayout(this); r.setGravity(Gravity.CENTER_VERTICAL); LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-1, -2); rl.topMargin = dp(12); c.addView(r, rl);
-            TextView t = new TextView(this); t.setText(pages == 1 ? "How many labels" : "Copies of each page"); t.setTextSize(16); t.setTextColor(INK); r.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+            TextView t = new TextView(this); t.setText(toA4 ? "Copies" : pages == 1 ? "How many labels" : "Copies of each page"); t.setTextSize(16); t.setTextColor(INK); r.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
             step(r, "\u2212", -1); TextView n = new TextView(this); n.setText("" + copies); n.setTextSize(22); n.setTypeface(Typeface.DEFAULT_BOLD); n.setTextColor(INK); n.setGravity(Gravity.CENTER); r.addView(n, new LinearLayout.LayoutParams(dp(56), -2)); step(r, "+", 1);
             int all = pages * copies;
-            button(c, "Print " + all + (all == 1 ? " label" : " labels"), true, new View.OnClickListener() { public void onClick(View v) { print(); } });
+            button(c, "Print " + all + (toA4 ? all == 1 ? " page on the Epson" : " pages on the Epson" : all == 1 ? " label on the TSC" : " labels on the TSC"), true, new View.OnClickListener() { public void onClick(View v) { print(); } });
             button(c, "Choose another PDF", false, new View.OnClickListener() { public void onClick(View v) { choose(); } });
         }
         c = card();
-        text(c, "Check the label printer", 18, true, INK, 0);
-        button(c, "Print a test label (4 x 6 inch)", false, new View.OnClickListener() { public void onClick(View v) { test(); } });
+        text(c, "Label roll", 18, true, INK, 0);
         button(c, "New roll: learn the label size", false, new View.OnClickListener() { public void onClick(View v) { learn(); } });
         button(c, set.getBoolean("turned", false) ? "Label direction: turned" : "Label direction: normal", false, new View.OnClickListener() { public void onClick(View v) { set.edit().putBoolean("turned", !set.getBoolean("turned", false)).apply(); draw(); } });
     }
@@ -119,6 +119,11 @@ public class MainActivity extends Activity {
         t.setPadding(dp(10), dp(6), dp(10), dp(6)); t.setBackground(box(main ? HERO : Color.WHITE, main ? HERO : LINE, 10)); t.setClickable(true); t.setFocusable(true); t.setEnabled(!busy); t.setAlpha(busy ? .5f : 1); t.setOnClickListener(go); return t;
     }
     void button(LinearLayout in, String s, boolean main, View.OnClickListener go) { LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-1, -2); l.topMargin = dp(12); in.addView(press(s, main, go), l); }
+    void where(LinearLayout in, String s, final boolean a4) {
+        TextView t = press(s, false, new View.OnClickListener() { public void onClick(View v) { if (a4 && a4().isEmpty()) { say("Add the Epson first", BAD); return; } toA4 = a4; draw(); } });
+        GradientDrawable g = box(Color.WHITE, LINE, 10); if (toA4 == a4) g.setStroke(dp(2), INK); t.setBackground(g); t.setMinHeight(dp(56)); t.setSelected(toA4 == a4);
+        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(0, -2, 1); l.topMargin = dp(6); if (a4) l.leftMargin = dp(8); in.addView(t, l);
+    }
     void step(LinearLayout in, String s, final int d) { in.addView(press(s, false, new View.OnClickListener() { public void onClick(View v) { copies = Math.max(1, Math.min(200, copies + d)); draw(); } }), new LinearLayout.LayoutParams(dp(52), dp(52))); }
     void say(String s, int color) { note = s; noteColor = color; draw(); }
 
@@ -243,14 +248,61 @@ public class MainActivity extends Activity {
                 int w = 600, h = Math.max(1, Math.round(600f * p.getHeight() / p.getWidth())); Bitmap b = Bitmap.createBitmap(w, Math.min(h, 3000), Bitmap.Config.ARGB_8888); b.eraseColor(Color.WHITE); p.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY); got[3] = b;
             } finally { p.close(); } } finally { r.close(); }
             return "";
-        } }, new Runnable() { public void run() { pdf = f; pdfName = nm[0]; pages = (Integer) got[0]; wmm = (Float) got[1]; hmm = (Float) got[2]; look = (Bitmap) got[3]; copies = 1; draw(); } });
+        } }, new Runnable() { public void run() { pdf = f; pdfName = nm[0]; pages = (Integer) got[0]; wmm = (Float) got[1]; hmm = (Float) got[2]; look = (Bitmap) got[3]; copies = 1; toA4 = big() && !a4().isEmpty(); draw(); } });
     }
     void print() {
+        if (toA4) { printA4(pdf, pdfName, copies, pages * copies + (pages * copies == 1 ? " page" : " pages") + " printed on the Epson"); return; }
         if (!ready()) return;
         final int n = copies, all = pages * n; final boolean turned = set.getBoolean("turned", false);
         work("Printing...", new Job() { public String run() throws Exception {
             return printPdf(pdf, ip(), n, turned) ? all + (all == 1 ? " label printed" : " labels printed") : "Sent to the printer";
         } }, null);
+    }
+    // ── the A4 printer ──
+    void printA4(final File f, final String name, final int n, final String done) {
+        if (a4().isEmpty()) { say("Add the Epson first", BAD); return; }
+        if (!onWifi()) { say("Connect this phone to the Wi-Fi first", BAD); return; }
+        final String ip = a4();
+        work("Printing on the Epson...", new Job() { public String run() throws Exception {
+            A4 d = new A4(f); try { return Office.print(ip, d, n, name) ? done : "Sent to the Epson. See if the paper came out."; } finally { d.close(); }
+        } }, null);
+    }
+    /** The test page is made as a PDF, so it goes the same way as every other PDF. */
+    void testA4() {
+        File f = new File(getCacheDir(), "test-a4.pdf");
+        try {
+            android.graphics.pdf.PdfDocument d = new android.graphics.pdf.PdfDocument(); android.graphics.pdf.PdfDocument.Page p = d.startPage(new android.graphics.pdf.PdfDocument.PageInfo.Builder(595, 842, 1).create());
+            testPage(p.getCanvas(), set.getString("a4name", "Office printer")); d.finishPage(p);
+            FileOutputStream o = new FileOutputStream(f); try { d.writeTo(o); } finally { o.close(); d.close(); }
+        } catch (Exception e) { say("The test page could not be made: " + e.getMessage(), BAD); return; }
+        printA4(f, "Tomahawk test page", 1, "Test page printed on the Epson");
+    }
+    static void testPage(Canvas c, String name) {
+        android.graphics.Paint t = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG); t.setColor(Color.BLACK); t.setTypeface(Typeface.DEFAULT_BOLD); t.setTextSize(28); c.drawText("TOMAHAWK test page", 48, 78, t);
+        t.setTypeface(Typeface.DEFAULT); t.setTextSize(14); c.drawText(name + ", A4, 210 x 297 mm", 48, 106, t); c.drawText(new java.text.SimpleDateFormat("d MMM yyyy, h:mm a", java.util.Locale.ENGLISH).format(new java.util.Date()), 48, 128, t);
+        int[] k = { Color.BLACK, 0xFF00AEEF, 0xFFE0087F, 0xFFFFDD00 }; for (int i = 0; i < 4; i++) { t.setColor(k[i]); c.drawRect(48 + i * 125, 152, 48 + (i + 1) * 125, 200, t); }
+        t.setColor(Color.BLACK); c.drawText("If the 4 colours are clear, the printer is ready.", 48, 230, t);
+    }
+    /** A PDF for the A4 printer: the file itself, or its pages as A4 pictures at 300 dpi. */
+    static final class A4 implements Office.Source {
+        static final int W = 2480, H = 3508; final File f; final PdfRenderer r; final int n;
+        A4(File f) throws Exception { this.f = f; r = open(f); n = r.getPageCount(); }
+        public int pages() { return n; }
+        public byte[] pdf() throws Exception { java.io.RandomAccessFile a = new java.io.RandomAccessFile(f, "r"); try { byte[] b = new byte[(int) a.length()]; a.readFully(b); return b; } finally { a.close(); } }
+        public byte[] jpeg(int i) { Bitmap b = picture(i); try { java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(); b.compress(Bitmap.CompressFormat.JPEG, 92, o); return o.toByteArray(); } finally { b.recycle(); } }
+        public byte[] pwg(int i) throws Exception { final Bitmap b = picture(i); try { return Office.pwg(W, H, 300, new Office.Rows() { public void row(int y, int[] to) { b.getPixels(to, 0, W, 0, y, W, 1); } }); } finally { b.recycle(); } }
+        /** Real size in the middle of the sheet, turned when it is wide, made smaller only when it does not fit. */
+        Bitmap picture(int i) {
+            PdfRenderer.Page p = r.openPage(i);
+            try {
+                Bitmap b = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888); b.eraseColor(Color.WHITE); p.render(b, null, place(p.getWidth(), p.getHeight()), PdfRenderer.Page.RENDER_MODE_FOR_PRINT); return b;
+            } finally { p.close(); }
+        }
+        static Matrix place(int w, int h) {
+            boolean wide = w > h; float a = wide ? h : w, b = wide ? w : h, k = Math.min(300 / 72f, Math.min(W / a, H / b)); Matrix m = new Matrix();
+            if (wide) { m.postRotate(90); m.postTranslate(h, 0); } m.postScale(k, k); m.postTranslate((W - a * k) / 2, (H - b * k) / 2); return m;
+        }
+        void close() { r.close(); }
     }
     static PdfRenderer open(File f) throws Exception {
         try { return new PdfRenderer(ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY)); } catch (SecurityException e) { throw new Tsc.Trouble("This PDF has a password"); } catch (java.io.IOException e) { throw new Tsc.Trouble("This file is not a proper PDF"); }
