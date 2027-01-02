@@ -1173,7 +1173,7 @@ html .site-header { background: var(--tmh-bg); }
           <th style="padding:.9rem 1rem;text-align:center;border-bottom:1px solid var(--border);color:var(--muted);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;font-weight:600">No. of SKU</th>
           <th style="padding:.9rem 1rem;text-align:center;border-bottom:1px solid var(--border);color:var(--muted);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;font-weight:600">Total Qty</th>
           <th title="Qty &divide; pcs per box, rounded up for each SKU" style="padding:.9rem 1rem;text-align:center;border-bottom:1px solid var(--border);color:var(--muted);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;font-weight:600">Boxes</th>
-          <th title="Boxes &times; weight of one box" style="padding:.9rem 1rem;text-align:center;border-bottom:1px solid var(--border);color:var(--muted);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;font-weight:600">Weight</th>
+          <th title="Qty &times; weight of one piece (box weight &divide; pcs per box)" style="padding:.9rem 1rem;text-align:center;border-bottom:1px solid var(--border);color:var(--muted);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;font-weight:600">Weight</th>
           <th style="padding:.9rem 1rem;text-align:center;border-bottom:1px solid var(--border);color:var(--muted);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;font-weight:600">Received Qty</th>
           <th style="padding:.9rem 1rem;text-align:right;border-bottom:1px solid var(--border);color:var(--muted);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;font-weight:600">Credit Note</th>
           <th style="padding:.9rem 1rem;text-align:center;border-bottom:1px solid var(--border);color:var(--muted);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;font-weight:600">Cr. Note Qty</th>
@@ -4375,8 +4375,8 @@ function roLedgerItemStats(row) {
 }
 
 // ── Boxes and weight of a shipment (2-Jan-2027) ──
-// Boxes = qty / pcs per box, rounded up for each SKU. Weight = boxes x weight of one box
-// (a part-filled box counts as a full one). Both values come from the Blinkit Mapped SKUs.
+// Boxes = qty / pcs per box, rounded up for each SKU. Weight = qty x weight of one piece
+// (box weight / pcs per box), so a part-filled box counts only for its pieces. Both values come from the Blinkit Mapped SKUs.
 // A SKU without the value gives null ("Missing"), never a guess.
 function roBoxOf(skuId, qty) {
   var id = String(skuId || ''), n = parseInt(qty) || 0;
@@ -4384,7 +4384,7 @@ function roBoxOf(skuId, qty) {
   var per = m ? parseInt(qtyBoxOf(m)) || 0 : 0, kg = m ? parseFloat(cleanKg(m.weight)) || 0 : 0;
   var boxes = !n ? 0 : (per ? Math.ceil(n / per) : null);
   return { name: m ? m.model : id, per: per, boxes: boxes,
-    kg: boxes === 0 ? 0 : (boxes !== null && kg ? boxes * kg : null), noKg: !!n && !kg, part: !!(per && n % per) };
+    kg: boxes === 0 ? 0 : (boxes !== null && kg ? n * kg / per : null), noKg: !!n && !kg, part: !!(per && n % per) };
 }
 function roBoxTotals(items) {
   var t = { any: false, boxes: 0, kg: 0, noBox: [], noKg: [] };
@@ -5516,7 +5516,7 @@ function roLedgerBuildItemsTableHtml(g, items, fromInvoiceFallback) {
     + '<th style="text-align:left;padding:.3rem;color:var(--muted)">UPC</th>'
     + '<th style="text-align:right;padding:.3rem;color:var(--muted)">Sent Qty</th>'
     + '<th style="text-align:right;padding:.3rem;color:var(--muted)" title="Sent Qty / pcs per box, rounded up">Boxes</th>'
-    + '<th style="text-align:right;padding:.3rem;color:var(--muted)" title="Boxes x weight of one box. A part-filled box counts as a full one.">Weight</th>'
+    + '<th style="text-align:right;padding:.3rem;color:var(--muted)" title="Sent Qty x weight of one piece (box weight / pcs per box)">Weight</th>'
     + '<th style="text-align:right;padding:.3rem;color:var(--muted)" title="This SKU\'s own short/rejected qty, summed across every Discrepancy Note filed against this RO">DN Qty</th>'
     + '<th style="text-align:right;padding:.3rem;color:var(--muted)" title="Sent Qty minus DN Qty">Recv Qty</th>'
     + '</tr></thead><tbody>'
