@@ -9857,18 +9857,6 @@ const portalWorker = {
   // every 15 minutes). Runs checkNewRoEmails() automatically with no
   // page load, no manual trigger, no Claude involvement needed.
   async scheduled(event, env, ctx) {
-    // One-time, 2-Jan-2027 (Naimuddin): DRN-261215-04 one step back, from Received (Good) to Arrived. Old rows saved first; exact old values only. Remove after it ran.
-    ctx.waitUntil((async () => {
-      const row = await env.DB.prepare("SELECT * FROM delhivery_orders WHERE id = 432 AND waybill = '44787410020333' AND received_at = '2027-01-01 04:15:51' AND linked_order_id IS NULL AND refunded_at IS NULL").first();
-      const inw = await env.DB.prepare("SELECT * FROM cc_inward_items WHERE id = 70 AND order_id = 'RDRN-261215-04' AND batch_no IS NULL").first();
-      if (!row || !inw) return;
-      await env.DB.batch([
-        env.DB.prepare("INSERT INTO deleted_rows_backup (ref, tbl, row_json) VALUES ('DRN-261215-04', 'delhivery_orders', ?)").bind(JSON.stringify(row)),
-        env.DB.prepare("INSERT INTO deleted_rows_backup (ref, tbl, row_json) VALUES ('DRN-261215-04', 'cc_inward_items', ?)").bind(JSON.stringify(inw)),
-        env.DB.prepare("DELETE FROM cc_inward_items WHERE id = 70 AND order_id = 'RDRN-261215-04' AND batch_no IS NULL"),
-        env.DB.prepare("UPDATE delhivery_orders SET received_at = NULL, received_by = NULL, in_process_at = NULL WHERE id = 432 AND received_at = '2027-01-01 04:15:51'")
-      ]);
-    })().catch(err => console.error('DRN-261215-04 step back:', err.message)));
     ctx.waitUntil(niteshPhone0101(env).catch(err => console.error('nitesh phone:', err.message)));   // one-time, 1-Jan-2027
     ctx.waitUntil(rslipLeft(env).catch(err => console.error('return slips left:', err.message)));   // 1-Jan-2027
     ctx.waitUntil(mergePickupsWRN26122104(env).catch(err => console.error('merge pickups:', err.message)));   // one-time, 29-Dec-2026
