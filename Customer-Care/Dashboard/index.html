@@ -3410,7 +3410,7 @@ window.TMSku = (function () {
     gb.textContent = gn; gb.hidden = !gn;
     document.getElementById('grv-top').title = gn + ' waiting for us' + (ge ? ', ' + ge + ' of them escalation' : '');
     el.innerHTML = TILES.map(function (t) {
-      var n = t.key === 'requests' ? reqToReview().length : t.key === 'queries' ? queries.filter(qryOpen).length : cases.filter(t.test).length;
+      var n = t.key === 'requests' ? reqToReview().length : t.key === 'queries' ? queries.filter(qryOpen).length : listCases().filter(t.test).length;
       var split = '';
       if (t.key === 'verify' && n) {   // "3 verify · 2 arriving · 1 call · 1 RTO · 7 escalate" — one label per group (fixed 23 Dec)
         var g = ATTN_GROUPS.map(function () { return 0; }); cases.filter(t.test).forEach(function (c) { g[attnGroup(c)]++; });
@@ -3431,7 +3431,7 @@ window.TMSku = (function () {
   }
 
   // Courier shown in the row = the leg moving now (same as the Courier column).
-  function rowCourier(c) { return courierName(liveLeg(c) || c.forward || c.reverse); }
+  function rowCourier(c) { return c.mcf ? c.mcf.how || 'Amazon MCF' : courierName(liveLeg(c) || c.forward || c.reverse); }
 
   // ── Column-header filters (23-Nov-2026) ──
   // ▾ at the end of Type / Reference / Status headers. Tick one or more values;
@@ -3506,7 +3506,7 @@ window.TMSku = (function () {
     var tile = TILES.filter(function (t) { return t.key === tileFilter; })[0];
     document.getElementById('panel-title').textContent = tile ? tile.label : 'All cases';
     document.getElementById('rs-btn').hidden = !(tileFilter === 'inprocess' && canEditOrder());   // Print Repair Slip: In process tab only
-    var inTile = cases.filter(tileTest(tileFilter));
+    var inTile = listCases().filter(tileTest(tileFilter));
     colBase.case = inTile; markColFilters('case');
     var rows = inTile.filter(function (c) {
       return colPass('case', c) && (!q || (c.search + (autoFoc(caseRequest(c)) ? ' auto free part' : '')).indexOf(q) !== -1);
@@ -3565,6 +3565,7 @@ window.TMSku = (function () {
   // One case row (9 columns) — used by the cases table and the Escalations group.
   function caseRowEl(c) {
       var tr = document.createElement('tr');
+      if (c.mcf) return mcfRowEl(c, tr);
       tr.className = 'case-row' + (toVerify(c) && !/^filed$/.test((caseHold(c) || {}).status) ? ' attn' : '');
       // Fixed 9 columns (23-Nov-2026): Request ID · Customer · Type · Product ·
       // Reference (courier + AWB of the leg moving now) · Status · What's needed · TAT · Action
@@ -6726,7 +6727,7 @@ window.TMSku = (function () {
   // report". The case popup and the request popup are one page: c = courier case (or
   // null: nothing booked yet), r = website request (or null: manual / old case).
   var openKey = null;
-  function openCase(c) { openOne(c, caseRequest(c), 'case'); }
+  function openCase(c) { if (c.mcf) { openRequest(c.claim); return; } openOne(c, caseRequest(c), 'case'); }
   function openOne(c, r, from) {
     var key = (r && r.claim_id) || c.claim || c.id;
     var redraw = openKey === key && !modal.hidden;
@@ -6834,6 +6835,51 @@ window.TMSku = (function () {
     var ev = outs.filter(function (e) { return !e.mcf || dead.indexOf(e.oid) === -1; }).pop();
     if (!ev && outs.length && !outs.some(function (e) { return e.before; })) return null;   // Amazon cancelled it: nothing is on the way
     return ev || { how: 'Amazon MCF', part: r.foc_part || 'part', ref: '', eta: '' };
+  }
+  // Free part sent by Amazon MCF / warehouse = same as FOC sent (user, 02-Jan-2027): out of New requests, into Going out.
+  // It stays with the team when someone has to act: customer wrote back, message to check, a part failed, is open or came short.
+  function mcfMoved(r) {
+    var m = mcfEv(r);
+    if (!m || r.case_id || isNV(r) || ['closed', 'not_covered'].indexOf(r.status) !== -1) return null;
+    if (cameBack(r) || flagged(r) || mcfOpenList(r).length || mcfFailedList(r).length) return null;
+    return (r.events || []).some(function (e) { return e.kind === 'mcf_reopen' && e.partial; }) ? null : m;
+  }
+  // Arrival date passed (7 days after sending when no date was given): the action buttons are back
+  function mcfLate(m) {
+    var ist = function (t) { return new Date(t + 330 * 60000).toISOString().slice(0, 10); };
+    var due = m.eta || (Date.parse(m.at) ? ist(Date.parse(m.at) + 7 * 864e5) : '');
+    return !due || due < ist(Date.now());
+  }
+  // The same requests as rows of the cases table (no courier booking of ours behind them)
+  function mcfCases() {
+    return requests.map(function (r) {
+      var m = mcfMoved(r); if (!m) return null;
+      var late = mcfLate(m), c = { id: 'MCF:' + r.claim_id, mcf: m, claim: r.claim_id, caseNo: r.claim_id, prev: [], attempt: 1, type: 'Free Of Cost', created: r.created_at,
+        customer: r.name || '', city: r.city || '', product: r.confirmed_product || r.product || '',
+        st: { label: late ? 'Part overdue' : 'Part on the way', tone: late ? 'bad-out' : 'out' } };
+      c.reverse = { created_at: r.created_at }; c.tat = caseTat(c); c.reverse = null;
+      c.search = [r.claim_id, r.prev_claim_id, r.name, r.phone, r.order_id, c.product, m.part, m.ref, 'mcf'].join(' ').toLowerCase();
+      return c;
+    }).filter(Boolean);
+  }
+  function listCases() {
+    var extra = mcfCases();
+    return extra.length ? cases.concat(extra).sort(function (a, b) { return String(b.created || '').localeCompare(String(a.created || '')); }) : cases;
+  }
+  function mcfRowEl(c, tr) {
+    var r = caseRequest(c), m = c.mcf, late = c.st.tone === 'bad-out';
+    tr.className = 'case-row';
+    tr.innerHTML =
+      '<td class="mono">' + esc(c.caseNo) + repeatChip(r) + againChip(r) + issueChip(r) + uploadChip(r) + waitChip(r) + stepsMini(computeSteps(null, r, null)) + '</td>' +
+      '<td class="name-cell" title="' + esc(c.customer + (c.city ? ' · ' + c.city : '')) + '">' + esc(c.customer || '—') + '</td>' +
+      '<td class="name-cell" title="' + esc(c.type) + '">' + esc(c.type) + '</td>' +
+      '<td class="prod-cell" title="' + esc(c.product) + '">' + prodCell(c.product, r.confirmed_sku || (r.confirmed_product ? '' : r.order_skus)) + '</td>' +
+      '<td class="ref-cell" title="' + esc(rowCourier(c) + ' · ' + (m.ref || '—')) + '">' + esc(rowCourier(c)) + '<div class="sub mono">' + esc(m.ref || '—') + '</div></td>' +
+      '<td>' + badgeHtml(c.st) + '</td>' +
+      '<td class="need-cell"><div class="nd-plain">' + (late ? 'Check delivery with the customer' : m.eta ? 'Arriving by ' + esc(fmtDay(m.eta)) : 'On the way to customer') + '</div></td>' +
+      '<td>' + tatCellHtml(c.tat) + '</td><td class="act-cell"></td>';
+    tr.addEventListener('click', function () { openCase(c); });
+    return tr;
   }
   // The customer wrote back after the free part went (30-Dec-2026): it needs a person again
   function cameBack(r) {
@@ -7211,7 +7257,7 @@ window.TMSku = (function () {
       }
     }
     if (r && canActReq()) {
-      var oow = !isFreeReq(r), drn = isDRN(r), open = !r.case_id && !fin, dead = r.case_id && pickupDead(reqPickupLeg(r));
+      var oow = !isFreeReq(r), drn = isDRN(r), sentM = mcfMoved(r), sent = !!sentM && !mcfLate(sentM), open = !r.case_id && !fin && !sent, dead = r.case_id && pickupDead(reqPickupLeg(r));
       var q = '';
       // Delivery issue: two outcomes, both pick the item up from the customer
       if (drn && open) q += '<button type="button" class="case-act primary" id="req-drn-replace" title="Pick it up, then send a new unit (Replacement ready → Send back)">Replace &amp; send back</button>' +
@@ -7231,9 +7277,9 @@ window.TMSku = (function () {
       if ((open || (dead && !fin)) && !nv && !oow && !mcfOpenList(r).length) q += '<button type="button" class="case-act' + (mcfT ? ' soft-lock' : '') + '" id="req-foc"' +
         (mcfT || (r.case_id ? ' title="Send the part instead of re-booking the cancelled pickup ' + esc(r.case_id) + '"' : '')) + '>Send FOC part</button>';
       // Ask for video (30-Dec-2026): same link and same conditions as "Ask again" under Photos & video
-      if (['closed', 'not_covered'].indexOf(r.status) === -1 && !r.case_id) q += '<button type="button" class="case-act" id="req-video">&#127909; Ask for video</button>';
+      if (['closed', 'not_covered'].indexOf(r.status) === -1 && !r.case_id && !sent) q += '<button type="button" class="case-act" id="req-video">&#127909; Ask for video</button>';
       // Waiting on customer / back again: status only, nothing is sent
-      if (!r.case_id && !fin && !(isPending(r) && WAIT_STATUSES.indexOf(r.status) === -1)) q += isPending(r)
+      if (!r.case_id && !fin && !sent && !(isPending(r) && WAIT_STATUSES.indexOf(r.status) === -1)) q += isPending(r)
         ? '<button type="button" class="case-act" id="req-back" title="Moves it back to New requests. Nothing is sent.">Back to review</button>'
         : '<button type="button" class="case-act" id="req-wait" title="Moves it to Pending from customer. Nothing is sent.">Waiting on customer</button>';
       // Out of warranty: "Customer self-shipped" sits in Payments beside "Get quote & send link"
@@ -7676,6 +7722,8 @@ window.TMSku = (function () {
     { key: 'done', label: 'Closed', test: function (r) { return !isBooked(r) && (r.status === 'closed' || r.status === 'not_covered'); } }
     // Free parts the self-help robot booked are normal cases (27-Dec-2026): Going out / Open cases, with the "Auto free part" tag
   ];
+  // Free part already sent by MCF / warehouse: it is in Going out, not in any open tab here
+  REQ_FILTERS.forEach(function (f) { var t = f.test; f.test = function (r) { return t(r) && !mcfMoved(r); }; });
   function reqTest(key) { return REQ_FILTERS.filter(function (f) { return f.key === key; })[0].test; }
   // Pick the opening tab: NV first, then Service, then Warranty (falls back to Warranty if all empty).
   function pickDefaultReqTab() {
